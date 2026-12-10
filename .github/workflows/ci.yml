@@ -35,7 +35,7 @@ jobs:
 
       - name: Run unit tests
         run: |
-          python3 -m pytest src/tests -v
+          PYTHONPATH="$GITHUB_WORKSPACE/third_party/digital-human:$PYTHONPATH" python3 -m pytest src/tests -v
 
       - name: Check Python syntax
         run: |
