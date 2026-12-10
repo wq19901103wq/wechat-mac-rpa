@@ -73,7 +73,9 @@ jobs:
         with:
           python-version: "3.10"
           cache: "pip"
-      - run: pip install -r requirements-dev.txt
+      - name: Install dependencies
+        run: |
+          pip install -r requirements-dev.txt
       - run: |
           pytest src/tests --cov=src --cov-report=xml --cov-report=term
       - uses: actions/upload-artifact@v7

@@ -3,14 +3,14 @@
 ## 更新时间
 2026-05-15
 
-> 本文主体是 2026-05 的历史状态记录，不应作为当前 benchmark 数值来源。当前口径以 README 的“Benchmark 快照”和私有自动报告为准。
+> 本文主体记录 2026 年 5 月的项目状态。旧 README 的成绩见[早期 Benchmark 归档](../archive/README.md#historical-benchmarks)，现行离线实验记录从[结果与日志](RPA_OFFLINE_EXPERIMENTS.md#results)进入。
 
 ## 隐私清理状态（2026-08-15）
 
 - ✅ 仓库内容与当前 Git 历史已匿名化；私人配置统一保存在 Git 忽略的 `data/` 和 `.env` 中。
 - ⏳ **唯一未完成项**：等待 GitHub Support 清理平台管理的缓存、悬空对象和 `refs/pull/*` 残留；处理完成前不得宣称隐私清理全部完成。
 
-## 当前状态
+## 2026 年 5 月状态
 - ✅ 项目架构：双感知管道（SmartPerceptionPipeline 主力 + VisionPipeline 备用）
 - ✅ 微信运行（版本 4.1.8）
 - ✅ OCR 识别正常

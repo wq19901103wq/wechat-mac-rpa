@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
@@ -81,6 +82,28 @@ def test_incremental_reads_capture_latest_send_finalization_once(ledger, history
     insert('group-2', ['new send'])
     assert [item['text'] for item in reader.read()] == ['new send']
     assert reader.cursor == 3
+    assert reader.read() == []
+
+
+def test_pending_row_finalized_later_is_not_lost(ledger):
+    """预写 send_success=NULL 的行在游标越过后 UPDATE 进来，复认必须补发且只发一次。"""
+    path, insert = ledger
+    insert('group-1', ['planned'], success=None)
+    insert('group-1', ['later'], created='2026-07-06 12:01:00')
+    reader = SentReplyLedger(path)
+    assert [item['text'] for item in reader.read()] == ['later']
+    with sqlite3.connect(path) as connection:
+        connection.execute('UPDATE tick_log SET replies_sent_json=?,send_success=1 WHERE id=1',
+                           (json.dumps(['planned']),))
+    assert [item['text'] for item in reader.read()] == ['planned']
+    assert reader.read() == []
+
+
+def test_pending_row_never_finalized_is_not_evidence(ledger):
+    path, insert = ledger
+    insert('group-1', ['planned'], success=None)
+    reader = SentReplyLedger(path)
+    assert reader.read() == []
     assert reader.read() == []
 
 
@@ -182,3 +205,48 @@ def test_recorded_time_does_not_replace_available_observation_time(ledger, histo
     observe('group-1', message)
     insert([{**message, 'observed_at': None}], ['unknown source'])
     assert load_sent_replies(path, history_database=history_path) == []
+
+
+@pytest.fixture
+def archive(tmp_path):
+    path = tmp_path / 'messages.jsonl'
+
+    def write(rows):
+        path.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        return SimpleNamespace(files=[path], check=lambda: None)
+
+    return write
+
+
+@pytest.mark.parametrize('basis,field', [('recorded', 'create_time'), ('first_observed', 'observed_at')])
+def test_full_history_recovers_sends_missing_from_recent_database(ledger, history, archive, basis, field):
+    path, insert = ledger
+    message = dict(text='old message', sender='Alice', sender_type='other', **{field: 1783310300})
+    insert([message], ['old bot reply'], success=0)
+    insert('group-1', ['later'], created='2026-07-06 12:01:00')
+    sources = archive([dict(source_chat_id='group-1', timestamp=1783310300, text='old message',
+                            sender='Alice', is_self=False, time_basis=basis)])
+    reader = SentReplyLedger(path, history_database=history[0], history_sources=sources)
+    assert [item['text'] for item in reader.read()] == ['old bot reply', 'later']
+    assert reader.read() == []
+
+
+@pytest.mark.parametrize('change', [dict(timestamp=1783310301), dict(text='different'),
+    dict(sender='Bob'), dict(is_self=True), dict(is_self=0), dict(source_chat_id=None),
+    dict(time_basis='first_observed'), dict(time_basis='unknown')])
+def test_full_history_does_not_relax_exact_identity_matching(ledger, archive, change):
+    path, insert = ledger
+    insert([dict(create_time=1783310300, text='old message', sender='Alice', sender_type='other')], ['bot'])
+    sources = archive([{**dict(source_chat_id='group-1', timestamp=1783310300, text='old message',
+                               sender='Alice', is_self=False, time_basis='recorded'), **change}])
+    assert SentReplyLedger(path, history_sources=sources).read() == []
+
+
+def test_full_history_conflicts_with_recent_identity_are_not_guessed(ledger, history, archive):
+    path, insert = ledger
+    message = dict(create_time=1783310300, text='same', sender='Alice', sender_type='other')
+    history[1]('group-2', message)
+    insert([message], ['bot'])
+    sources = archive([dict(source_chat_id='group-1', timestamp=1783310300, text='same',
+                            sender='Alice', is_self=False, time_basis='recorded')])
+    assert SentReplyLedger(path, history_database=history[0], history_sources=sources).read() == []

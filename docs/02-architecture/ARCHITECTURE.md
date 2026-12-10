@@ -1,12 +1,14 @@
 # 微信 Mac RPA 架构设计文档
 
-> **重要提示：本文档描述当前生产架构的设计理念和分层结构。具体公共接口以 `API_SURFACE.md` 为准，模块索引以 `MODULE_INDEX.md` 为准。**
+> 本文记录 L1–L5 分层和设计沿革。当前生成调用见 [digital-human 接入](../03-guides/DIGITAL_HUMAN_DRAFT.md)，故障按 [运行排查索引](../04-troubleshooting/INDEX.md) 定位。
+>
+> [项目文档索引](../INDEX.md)
 >
 > 当前实际代码位于 `src/` 目录下，模块化架构（L1-L5）已全部落地。
 >
 > **文档分类**：
-> - `API_SURFACE.md` — 当前实际代码的公共接口（可直接复制粘贴）
-> - `MODULE_INDEX.md` — 按问题/文件索引（改代码前先看这个）
+> - [API_SURFACE.md](API_SURFACE.md) — 各层接口参考，签名以源码为准
+> - [MODULE_INDEX.md](MODULE_INDEX.md) — 按问题和文件查负责模块
 > - `ARCHITECTURE.md` — 架构设计理念、分层规则、设计决策（本文档）
 >
 > 目标：让任何 AI Agent 在 5 分钟内理解系统结构，并能独立修改任一模块。
@@ -85,9 +87,9 @@
 - Session 层暴露视觉实现细节给 Bot 层
 
 **层边界规则（防越界）**：
-- **L3.5 感知层**：只做"截图 → 提取消息"，**禁止做去重、状态管理、回复决策**。去重是 L4 Session/GlobalStore 的职责
-- **L4 会话层**：只做"去重 + 状态管理 + 持久化"。感知细节对 L4 隐藏
-- **跨层重复功能 = Bug**：如果某功能在两层同时出现（如 SmartPipeline 里的 `ImageDedupTracker` 和 GlobalStore 的 `_is_fuzzy_duplicate`），说明边界混乱，必须迁移到正确层
+- **L3.5 感知层**：从截图提取消息，由会话层调用共用组件去重，再由 RPA 处理回复状态。
+- **L4 会话层**：以共用组件处理原始消息去重和持久化，RPA 管理回复状态。
+- **跨层职责**：原始消息去重归共用读取组件，回复决策归 RPA。
 
 ---
 
@@ -538,194 +540,16 @@ class VisionPipeline:
 
 ### 2.8 GlobalStore (L4)
 
-**文件**: `src/session/global_store.py`
-
-**职责**: 全局消息存储 —— 管理所有聊天的消息历史、去重、回复状态和持久化。**这是防止循环发送和消息重复处理的关键层。**
-
-**接口**:
-
-```python
-class GlobalStore:
-    def __init__(self, max_messages: int = 200, state_file: str = "data/global_state.json"):
-        self.chats: Dict[str, ChatState] = {}  # chat_name -> ChatState
-        self.max_messages = max_messages
-        self._state_file = Path(state_file)
-    
-    def merge_tick(self, chat_name: str, messages: List[ChatMessage]) -> Tuple[ChatState, List[ChatMessage]]:
-        """
-        合并 tick 检测到的消息，返回 (state, 未回复的消息列表).
-        
-        去重策略：LCS 序列对齐。
-        1. 取历史末尾 50 条作为窗口
-        2. 用 _match_single（二值匹配）做 DP 求最长公共子序列
-        3. 回溯得到 tick 中匹配 history 的索引集合 matched
-        4. matched 的最右端索引 max_matched 之后的 unmatched → 新消息
-        5. max_matched 之前的 unmatched → 旧的（嵌在匹配序列中的跳过项，通常是 OCR 抖动）
-        6. 如果 matched 为空（完全无序列匹配）→ 回退到逐条 _in_history 检查
-        """
-        pass
-    
-    def mark_replied(self, chat_name: str, target_msg: ChatMessage, reply_text: str):
-        """标记单条消息已回复。"""
-        pass
-    
-    def get_unreplied(self, chat_name: str) -> List[ChatMessage]:
-        """获取某聊天中所有未回复的消息（按时间顺序）"""
-        pass
-    
-    def save(self):
-        """保存状态到磁盘（加锁保护读-改-写操作）"""
-        pass
-```
-
-**去重算法**（`merge_tick` 核心逻辑）：
-
-```python
-def _match_single(a: ChatMessage, b: ChatMessage, chat_name: str) -> bool:
-    """直接比较两条消息是否匹配（二值：匹配/不匹配）。"""
-    # 1. 精确匹配（标准化 sender + 内容 hash）
-    if _msg_id(chat_name, a) == _msg_id(chat_name, b):
-        return True
-    # 2. sender_type 或 message_type 不同 → 不匹配
-    if a.sender_type != b.sender_type or a.message_type != b.message_type:
-        return False
-    # 3. 文字消息：SequenceMatcher >= 0.80
-    if a.message_type == "text":
-        return difflib.SequenceMatcher(None, _normalize_text(a.text), 
-                                       _normalize_text(b.text)).ratio() >= 0.80
-    # 4. 图片/表情/混合：2-gram Jaccard >= 0.08
-    return _jaccard_2gram(a.image_description, b.image_description) >= 0.08
-
-def _lcs_match(history, tick, chat_name) -> set:
-    """LCS 序列对齐：返回 tick 中匹配 history 的索引集合。"""
-    m, n = len(history), len(tick)
-    dp = [[0] * (n + 1) for _ in range(m + 1)]
-    for i in range(1, m + 1):
-        for j in range(1, n + 1):
-            if _match_single(history[i - 1], tick[j - 1], chat_name):
-                dp[i][j] = dp[i - 1][j - 1] + 1
-            else:
-                dp[i][j] = max(dp[i - 1][j], dp[i][j - 1])
-    # 回溯找匹配的 tick 索引
-    matched = set()
-    i, j = m, n
-    while i > 0 and j > 0:
-        if _match_single(history[i - 1], tick[j - 1], chat_name):
-            matched.add(j - 1)
-            i -= 1; j -= 1
-        elif dp[i][j] == dp[i - 1][j]:
-            i -= 1
-        else:
-            j -= 1
-    return matched
-
-def merge_tick(self, chat_name, messages):
-    # ... tick 内去重 ...
-    
-    history_window = state.messages[-50:]  # 取最近 50 条
-    matched = _lcs_match(history_window, messages, chat_name)
-    
-    if not matched:
-        # 完全无序列匹配，回退逐条检查
-        new_messages = [msg for msg in messages if not _in_history(msg)]
-    else:
-        max_matched = max(matched)
-        # max_matched 之前的 unmatched → 旧的（OCR 抖动导致 _match_single 失败）
-        # max_matched 之后的 unmatched → 新的
-        new_messages = [
-            messages[i] for i in range(len(messages))
-            if i not in matched and i > max_matched
-        ]
-    
-    # 添加新消息到历史 + 持久化
-    for msg in new_messages:
-        state.messages.append(msg)
-        state._msg_ids.add(_msg_id(chat_name, msg))
-    
-    # 裁剪旧消息
-    if len(state.messages) > self.max_messages:
-        removed = state.messages[:-self.max_messages]
-        state.messages = state.messages[-self.max_messages:]
-        for msg in removed:
-            state._msg_ids.discard(_msg_id(chat_name, msg))
-    
-    unreplied = [msg for msg in state.messages 
-                 if not msg.replied and msg.sender_type != SenderType.SELF]
-    return state, unreplied
-```
-
-**模糊兜底**（`_is_fuzzy_duplicate`）：
-- 文字消息：按长度动态阈值（短句 0.90，长句 0.80），用 SequenceMatcher 比较最近 10 条历史
-- 图片消息：基于 `image_description` 做 2-gram Jaccard，阈值 0.08
-- 跳过 Bot 自己发的消息（避免用 Bot 回复去重新消息）
-
-**设计要点**:
-- 去重核心在 GlobalStore，同时承担持久化职责
-- LCS 序列对齐优于逐条独立判断：对 OCR/API 描述抖动更鲁棒（如 "说过" vs "said"、emoji 变化）
-- `_msg_id` 使用标准化 sender（私聊对方统一为 chat_name，消除 API 昵称识别不稳定）
-- 50 条 history_window 平衡了召回率和性能
-- 持久化使用"写临时文件 + os.replace"的原子写入，外加 threading.Lock 保护
+[GlobalStore](../../src/session/global_store.py) 继承共用的 `RawMessageStore`，由共用组件负责原始消息去重与持久化。RPA 在此层维护回复状态，返回 Bot 本轮待处理的未回复消息。入口及兼容说明见[共用微信组件](../wechat-reader.md)。
 
 ---
 
 ### 2.9 Reply Policy & Generator (L4)
 
-**文件**: 
-- `src/reply/policy.py` — 回复决策
-- `src/reply/generator.py` — 回复生成
+[ReplyPolicy](../../src/reply/policy.py)筛选可进入生成的消息。[DigitalHumanReplyGenerator](../../src/reply/digital_human.py)通过常驻 worker 调用配置实例的 production 生成入口。配置、上下文和发送边界见 [Digital Human 接入](../03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。
 
-**职责**:
-- `policy`: 决定是否回复
-- `generator`: 生成回复内容
+旧生成器设计可在[历史文档索引](../archive/README.md)查阅。
 
-**接口**:
-
-```python
-class ReplyPolicy:
-    def should_reply(self, msg: ChatMessage, session: ChatState) -> bool:
-        """
-        决策逻辑：
-        1. 自己消息 → False
-        2. 系统消息 → False
-        3. 冷却期内同一聊天 → False
-        4. 群聊且未@我 → False
-        5. 其他 → True
-        """
-        pass
-
-class ReplyGenerator:
-    def __init__(self, llm_client=None, complex_llm_client=None, memory_engine=None):
-        """
-        Args:
-            llm_client: 主 LLM 客户端（deepseek-v4-flash via dashscope）
-            complex_llm_client: 复杂任务 LLM 客户端（OpenClaw/Hermes，连接 127.0.0.1:18790）
-            memory_engine: 记忆引擎（可选，用于个性化回复）
-        """
-        self.llm_client = llm_client
-        self.complex_llm_client = complex_llm_client
-        self.memory_engine = memory_engine
-    
-    def generate(self, msg: ChatMessage, session: ChatState) -> List[str]:
-        """
-        调用 LLM 生成回复。
-        
-        Returns:
-            List[str]: 可能包含多条回复（如需要分段发送）
-            []: 当不应回复时返回空列表
-        
-        系统提示词固定：
-        - 友好自然
-        - 简洁（≤50字）
-        - 群聊@时直接回答
-        """
-        pass
-```
-
-**约束**:
-- `generator` 只做内容生成，不做发送决策
-- 生成失败时返回空列表 `[]`（不回复，不使用兜底话术）
-- `openclaw_client.py` 在 LLM 返回空响应时抛出 `RuntimeError`，由 `reply/generator.py` 的 ReplyGenerator 捕获并跳过回复
-- ReplyGenerator 支持双模型路由：简单任务走 `llm_client`（OpenClaw/Kimi），复杂任务（带 skill/tool 匹配）走 `complex_llm_client`（Hermes）
 
 ---
 
@@ -847,188 +671,29 @@ class WeChatLoginHandler:
 
 ### 2.11 Bot Orchestrator (L5)
 
-**文件**: `src/bot/wechat_bot.py`
+[WeChatBot.tick()](../../src/bot/wechat_bot.py)串联截图感知、消息合并、回复决策、Digital Human 草稿和发送处理。发送结果回写会话状态。遇到未生成、未发送或切聊异常时，从[运行排查索引](../04-troubleshooting/INDEX.md#symptoms)按症状找源码和已有记录。
 
-**职责**: 主循环编排，把各层串起来。
-
-**接口**:
-
-```python
-class WeChatBot:
-    def __init__(self, profile: LayoutProfile, on_message: Optional[Callable] = None):
-        # Bot 层只依赖感知管道，禁止直接持有 Capture/OCR/Layout/Extractor
-        self.perception = SmartPerceptionPipeline(profile)  # 主力：本地预判 + API 兜底
-        # 回退：感知管道初始化失败时使用纯本地 VisionPipeline
-        # self.perception = VisionPipeline(profile)
-        self.global_store = GlobalStore()
-        self.policy = ReplyPolicy()
-        self.generator = ReplyGenerator(
-            llm_client=DashscopeClient(model="deepseek-v4-flash"),     # 主模型
-            complex_llm_client=OpenClawClient(url="http://127.0.0.1:18790"),  # 复杂任务
-        )
-        self.sender = WeChatMessageSender()
-        self.on_message = on_message  # 预留：外部系统集成回调
-        self.running = False
-    
-    def tick(self) -> None:
-        """执行一轮：感知 → 去重 → 决策 → 回复"""
-        pass
-    
-    def run_auto(self, interval: float = 5.0) -> None:
-        while self.running:
-            self.tick()
-            time.sleep(interval)
-    
-    def _get_session(self, chat_name: str) -> ChatState:
-        """获取或创建指定聊天的会话对象。"""
-        pass
-    
-    def send_to_chat(self, chat_name: str, text: str) -> ActionResult:
-        """预留：外部系统调用此接口主动发消息到指定聊天。"""
-        pass
-```
-
-**主循环伪代码**:
-
-```python
-def tick(self) -> None:
-    # 所有视觉细节对 Bot 隐藏，统一走 Pipeline
-    result = self.perception.perceive()
-    if result is None:
-        # 未找到窗口或截图失败，跳过本轮
-        return
-    
-    messages = result.messages
-    chat_name = result.chat_name
-    
-    state, unreplied = self.global_store.merge_tick(chat_name, messages)
-    
-    if not unreplied:
-        return
-    
-    # 推送新消息给外部系统（如 OpenClaw）
-    for msg in unreplied:
-        if self.on_message:
-            self.on_message(msg, state)
-    
-    latest = unreplied[-1]
-    should_send = self.policy.should_reply(latest, state)
-    
-    if should_send:
-        reply = self.generator.generate(latest, state)
-        if reply:
-            action_result = self.sender.send(reply)
-            if action_result.success:
-                self.global_store.mark_replied(chat_name, latest, reply)
-```
-
-**运行一次的数据流**:
-
-```
-[Capture]        screenshot.png
-    ↓
-[OCR]            List<OCRTextElement>
-    ↓
-[LayoutParser]   UILayout
-    ↓
-[Extractor]      List<ChatMessage>
-    ↓
-[Session]        过滤为 new_messages
-    ↓
-[ReplyPolicy]    should_reply ?
-    ↓
-[Generator]      reply_text
-    ↓
-[Sender]         ActionResult
-    ↓
-[Session]        record_sent(reply)
-```
 
 ---
 
 ### 2.12 Logging (L4)
 
-**文件**: `src/logging/bot_logger.py`
+[BotLogger](../../src/logging/bot_logger.py)记录运行事件。日志位置、目录覆盖方式和逐题追踪入口集中在[运行排查索引](../04-troubleshooting/INDEX.md#logs)。
 
-**职责**: 记录 Bot 运行期事件，输出到 `execution.jsonl`。
-
-**接口**:
-
-```python
-class BotLogger:
-    def __init__(self, logs_dir: str = None, max_bytes: int = 5*1024*1024, backup_count: int = 3) -> None: ...
-    def debug(self, msg: str) -> None: ...
-    def info(self, msg: str) -> None: ...
-    def warning(self, msg: str) -> None: ...
-    def error(self, msg: str, exc_info: bool = False) -> None: ...
-    def critical(self, msg: str) -> None: ...
-    def log_tick_start(self, tick_id: int, interval: float) -> None: ...
-    def log_capture(self, tick_id: int, success: bool, window_info: dict = None, error: str = None) -> None: ...
-    def log_ocr(self, tick_id: int, element_count: int, duration_ms: float, sample_texts: List[str]) -> None: ...
-    def log_layout(self, tick_id: int, chat_name: str, title_elem_count: int, input_elem_count: int, timestamp_elem_count: int, self_bubble_count: int, message_candidate_count: int) -> None: ...
-    def log_messages(self, tick_id: int, total_messages: int, new_messages: int, message_details: List[dict]) -> None: ...
-    def log_decision(self, tick_id: int, should_reply: bool, reason: str, latest_text: str, reply_text: str = None, extra: dict = None) -> None: ...
-    def log_send(self, tick_id: int, success: bool, text: str, error: str = None) -> None: ...
-    def log_exception(self, tick_id: int, phase: str, exc: Exception) -> None: ...
-    def log_stats(self, tick_id: int, stats: dict) -> None: ...
-```
-
-**设计要点**:
-- 采用结构化 JSONL 格式，便于后续查询和分析
-- 日志目录默认在 `logs/`，支持自动轮转
 
 ---
 
 ### 2.13 Storage (L4)
 
-> ⚠️ **当前状态**: `src/storage/` 目录尚未创建，持久化功能由 `GlobalStore`（`src/session/global_store.py`）统一承担。以下接口为设计目标，实际实现以 `GlobalStore` 为准。
-
-**目标文件**: `src/storage/chat_history.py`（待拆分）
-
-**职责**: 持久化聊天历史记录，按 `chat_name` 分片存储。
-
-**接口**:
-
-```python
-@dataclass
-class HistoryRecord:
-    text: str
-    sender: str
-    sender_type: str
-    chat_name: str
-    is_at_me: bool = False
-    timestamp: str = ""
-    message_hash: str = ""
-    confidence: float = 0.0
-    bubble_y: int = 0          # 用于位置关联和回声检测
-    source: str = "ocr"
-    tick_id: int = 0
-    screenshot_path: str = ""
-
-class ChatHistory:
-    def __init__(self, storage_dir: str = None) -> None: ...
-    def append_messages(self, chat_name: str, messages: List[ChatMessage], tick_id: int = 0, screenshot_path: str = "") -> List[HistoryRecord]: ...
-    def get_messages(self, chat_name: Optional[str] = None, since: datetime = None, until: datetime = None, limit: int = 500) -> List[HistoryRecord]: ...
-    def get_recent_chats(self, hours: float = 24.0, limit: int = 100) -> Dict[str, List[HistoryRecord]]: ...
-    def get_last_message(self, chat_name: str) -> Optional[HistoryRecord]: ...
-    def get_stats(self) -> dict: ...
-    def export_chat(self, chat_name: str, output_path: str = None) -> str: ...
-```
-
-**设计要点**:
-- 按 `chat_name` 分片为独立 jsonl 文件，避免单文件过大
-- 不实现去重逻辑，去重由 `ChatState` 负责
-- 详细设计见 `LOGGING_DESIGN.md`
+原始聊天落入[共用微信组件](../wechat-reader.md)维护的 SQLite。生成链路通过[近期聊天查询](../../src/reply/chat_history.py)只读访问。运行日志、发送结果与完整调用记录见[运行排查索引](../04-troubleshooting/INDEX.md#logs)。
 
 ---
 
 ## 四、关键设计决策
 
-### 4.1 为什么去重放在 Session 而不是 Storage？
+### 4.1 原始消息与回复状态
 
-- **Storage** 负责持久化，关心的是"这条消息要不要存"
-- **Session** 负责业务状态，关心的是"这条消息要不要回复"
-- 循环发送的根因是"业务决策错误"，不是"存储错误"
+共用读取组件判断消息是否已保存。RPA 用回复状态判断本轮是否仍需回复。
 
 ### 4.2 为什么 LayoutParser 不做过滤？
 
@@ -1043,11 +708,10 @@ class ChatHistory:
 - 聊天滚动时 Y 坐标不可靠，因此去重放弃了坐标匹配，改用**窗口指纹 + 上下文序列**判断重复视图
 - `ActionResult` 列表支持连续发送多条消息后的回声检测
 
-### 4.4 为什么当前只支持单聊天循环？
+### 4.4 聊天切换
 
-- macOS 微信**没有稳定的原生快捷键**用于在不同聊天间切换（`Command+F` 搜索结果不可靠，上下箭头需要已知列表位置）
-- 当前 `MessageSender` 只依赖键盘事件，不需要坐标；但切换聊天必须依赖**坐标点击**
-- 因此多聊天支持需要新增 `UIInteractor`（坐标点击）+ 扩展 `VisionPipeline` 提供聊天列表坐标，属于明确的下一阶段扩展点
+Bot 的 `_try_switch_to_unread_chat()` 从截图识别的未读候选中选择目标，并通过动作层点击。切聊条件与故障定位见[切聊决策排查](../04-troubleshooting/TROUBLESHOOTING.md#no-switch)。
+
 
 ---
 
@@ -1075,49 +739,10 @@ class ProfileSelector:
 - 图片检测（通过 OCR 的 `[图片]` 文本标记）
 - 语音检测（通过 `[语音]` 文本标记 + 时长元素）
 
-### 5.4 支持多聊天切换回复
+### 5.4 Bot 层接口与扩展
 
-当前架构仅支持"单聊天循环"。要支持多聊天，需要：
+聊天切换由[主循环](../../src/bot/wechat_bot.py)调度，界面操作由[动作层](../../src/action/ui_interactor.py)执行。外部调用可从同一主循环文件查 `send_to_chat()`。新的回复集成从[生成桥接索引](MODULE_INDEX.md#reply-runtime)查当前边界。
 
-1. **Action 层新增 `UIInteractor`**：
-   ```python
-   class UIInteractor:
-       def click_chat_item(self, item: ChatListItem) -> bool: ...
-   ```
-2. **Bot 层调整主循环**：
-   - 先 `perception.perceive()` 获取左侧聊天列表（`result.chat_list_items`）
-   - Bot 层决策后，通过 `ui_interactor.click_chat_item(item)` 切换到目标聊天
-   - 再执行一次 `perception.perceive()` 获取该聊天最新消息，然后回复
-
-**原则**：坐标操作完全封装在 Action `UIInteractor` 中；`VisionPipeline` 只负责感知，不承担任何交互动作。
-
-### 5.5 支持 Bot 层外部集成（如 OpenClaw / MCP）
-
-当前 `WeChatBot` 是自包含的闭环系统（`tick()` → `run_auto()`），没有外部集成接口。
-
-要对接外部 Agent 系统（如 OpenClaw），需在 L5 Bot 层增加以下扩展：
-
-1. **事件出口：`on_message` 回调**
-   ```python
-   class WeChatBot:
-       def __init__(self, ..., on_message=None):
-           self.on_message = on_message  # 推送新消息给外部系统
-   ```
-   在 `tick()` 中识别到 `new_messages` 后，通过 `on_message(msg, session)` 把事件流推出去。
-
-2. **外部入口：`send_to_chat()` 主动发送**
-   ```python
-   def send_to_chat(self, chat_name: str, text: str) -> ActionResult:
-       """外部系统调用此接口主动发消息到指定聊天。"""
-   ```
-
-3. **替换回复生成器**
-   `ReplyGenerator` 的接口已经是抽象的，可通过注入不同的 LLM 客户端实现：
-   - `llm_client`: 主模型（deepseek-v4-flash via dashscope，默认）
-   - `complex_llm_client`: 复杂任务模型（OpenClaw → Kimi Code，连接 127.0.0.1:18790）
-   - `memory_engine`: 可选，用于个性化回复
-
-**更远的未来**：可把 `WeChatBot` 包装为 MCP Server，提供工具 `send_wechat_message` 和资源 `wechat://recent_messages/{chat_name}`。
 
 ---
 
@@ -1128,7 +753,7 @@ class ProfileSelector:
 | Capture | 未找到窗口 | 跳过本轮，sleep interval |
 | OCR | 无文本识别 | 继续执行，返回空列表 |
 | Layout | 无法提取 chat_name | 跳过回复，尝试切换到未读聊天 |
-| Session | 检测到回声消息 | `filter_new()` 过滤掉，不回复 |
+| Session | 检测到回声消息 | 由[会话层](MODULE_INDEX.md#session-store)处理 |
 | Generator | LLM 调用失败 | 返回空列表 `[]`，不回复（无兜底话术） |
 | Sender | AppleScript 失败 | 返回 `ActionResult(success=False)`，不重试 |
 
@@ -1136,71 +761,6 @@ class ProfileSelector:
 
 ---
 
-## 七、文件结构（目标）
+## 七、文件定位
 
-```
-wechat-mac-rpa/
-├── src/
-│   ├── __init__.py
-│   ├── models/
-│   │   ├── __init__.py
-│   │   └── base.py              # Point, Rect, ChatMessage, etc.
-│   ├── capture/
-│   │   ├── __init__.py
-│   │   └── window_capture.py
-│   ├── ocr/
-│   │   ├── __init__.py
-│   │   └── vision_ocr.py
-│   ├── layout/
-│   │   ├── __init__.py
-│   │   ├── profile.py
-│   │   └── layout_parser.py
-│   ├── message/
-│   │   ├── __init__.py
-│   │   └── extractor.py
-│   ├── session/
-│   │   ├── __init__.py
-│   │   └── global_store.py
-│   ├── reply/
-│   │   ├── __init__.py
-│   │   ├── policy.py
-│   │   └── generator.py
-│   ├── action/
-│   │   ├── __init__.py
-│   │   ├── message_sender.py
-│   │   └── ui_interactor.py
-│   ├── perception/
-│   │   ├── __init__.py
-│   │   └── vision_pipeline.py   # 视觉感知管道
-│   ├── bot/
-│   │   ├── __init__.py
-│   │   └── wechat_bot.py        # 主循环
-│   ├── logging/
-│   │   ├── __init__.py
-│   │   └── bot_logger.py
-│   └── storage/
-│       ├── __init__.py
-│       └── chat_history.py
-├── tests/
-│   ├── fixtures/
-│   │   ├── errors/              # 错误用例库
-│   │   └── current.png
-│   ├── test_capture.py
-│   ├── test_ocr.py
-│   ├── test_layout.py
-│   ├── test_message.py
-│   ├── test_session.py
-│   ├── test_sender.py
-│   ├── test_bot.py
-│   ├── test_logging.py          # BotLogger 测试
-│   └── test_chat_history.py     # ChatHistory 测试
-├── ARCHITECTURE.md              # 本文档
-├── LOGGING_DESIGN.md            # 日志与历史记录设计
-└── LESSONS_LEARNED.md
-```
-
----
-
-**最后更新**: 2026-05-03
-**文档状态**: 已覆盖全部模块，重构已完成
-**状态**: ✅ L1-L5 模块化架构已全部落地。核心架构更新：SmartPerceptionPipeline（本地预判+API兜底）、双模型架构（deepseek-v4-flash + OpenClaw/Hermes）、兜底话术废弃（返回空列表）
+源码按职责和现象查[模块索引](MODULE_INDEX.md)，此前的项目布局和迁移设计查[历史文档索引](../archive/README.md)。

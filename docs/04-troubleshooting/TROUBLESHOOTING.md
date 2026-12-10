@@ -1,8 +1,6 @@
 # Tick 异常深度 Troubleshooting
 
-> 当你已经确定**某个具体 tick 异常**（action 不符合预期、消息丢失、昵称误判等），按本文档系统化诊断。
->
-> 如果你只是想快速扫描最近 100 个 tick 的整体健康状况，先看 `TICK_INVESTIGATION_GUIDE.md`。
+先从 [运行日志入口](INDEX.md#logs) 定位已有 tick 记录，再按 [症状速查表](#2-症状速查表) 找线索。第 3 节保留既有验证方法，具体验证按 [项目授权规则](../../AGENTS.md) 执行。
 
 ---
 
@@ -23,9 +21,9 @@
 │    定位问题类别     │
 └─────────────────────┘
     │
-    ├──→ 匹配到已知症状 → 按 §3 深度验证 → 确认根因 → 修复/记录
+    ├──→ 匹配到已知症状 → 查对应字段与负责模块 → 记录原因或待查项
     │
-    └──→ 未匹配 → 进入 §4 全面数据提取 → 人工分析 → 更新速查表
+    └──→ 未匹配 → 按已有记录和源码记录问题与待查项
 ```
 
 ---
@@ -74,6 +72,7 @@ print(f"ocr: {len(d['ocr_elements'])} | "
 
 ## 2. 症状速查表
 
+<a id="chat-title"></a>
 ### 症状 A：chat_name 为空
 
 **识别**：`bot_chat_name == ''` 且 `layout_title_elements == []`
@@ -94,6 +93,7 @@ for e in d['ocr_elements']:
 
 ---
 
+<a id="missing-messages"></a>
 ### 症状 B：messages 数量明显少于预期
 
 **识别**：`extraction_messages` 数量 < `extraction_clusters` 数量，或 messages 为空但 clusters 有数据
@@ -115,6 +115,7 @@ for c in d['extraction_clusters']:
 
 ---
 
+<a id="wrong-sender"></a>
 ### 症状 C：昵称误判（sender 不对）
 
 **识别**：`extraction_messages` 中 sender 是对方消息内容的一部分（如 `sender='S' text='OK'`）
@@ -132,7 +133,10 @@ for m in d['extraction_messages']:
 
 ---
 
+<a id="no-switch"></a>
 ### 症状 D：action='none' 但预期应有 switch
+
+如果已经切换但切错聊天，对照同一时段的聊天列表 OCR、目标聊天和切换后的标题，再追 [界面动作](../../src/action/ui_interactor.py)。
 
 **识别**：`action='none'`、`switch_reason='无未读项'`、但 `unread` 中有非空值
 
@@ -154,7 +158,10 @@ for i, (u, n) in enumerate(zip(unread, nicknames)):
 
 ---
 
+<a id="no-send"></a>
 ### 症状 E：action='none' 但预期应有 send
+
+已有草稿时，用 `tick_log` 区分生成决策、发送结果和实际发出的内容。见 [日志入口](INDEX.md#logs)。
 
 **识别**：`bot_should_reply=False`、但 `extraction_messages` 中有新的 OTHER 消息
 
@@ -174,6 +181,7 @@ for m in d['extraction_messages']:
 
 ---
 
+<a id="empty-ocr"></a>
 ### 症状 F：OCR 为空但 clusters 有旧数据
 
 **识别**：`ocr_elements=[]`、`candidates=[]`、但 `clusters>0`
@@ -184,6 +192,7 @@ for m in d['extraction_messages']:
 
 ---
 
+<a id="screenshot-path"></a>
 ### 症状 G：screenshot_path 指向 /tmp 而非 data/screenshots
 
 **识别**：`screenshot_path` 包含 `/tmp/wechat_capture` 而不是 `data/screenshots/`
@@ -212,6 +221,7 @@ else:
     print(f"⚠️ 路径异常或文件不存在: {sp}")
 ```
 
+<a id="capture-window"></a>
 ### 症状 H：微信已打开但截图失败、隐藏或提示禁止捕获
 
 **识别**：微信已登录且窗口未最小化，但 Bot 持续报告“未能获取微信窗口画面”，或截图时微信窗口消失、系统提示禁止捕获。
@@ -376,7 +386,4 @@ analyze_tick("data/debug/tick_<timestamp>_<id>.json")
 
 ## 5. 根因确认后
 
-1. **如果是配置问题**（如 title_y_max 过小）→ 修改 `profile.py` → 添加回归测试 → 提交
-2. **如果是代码 bug**（如 cluster[0] 误判）→ 修复代码 → 添加单元测试 → 提交
-3. **如果是预期行为**（如腾讯新闻免回复过滤）→ 更新本文档速查表，减少同类误报
-4. **如果是未知问题** → 保存 fixture 截图到 `tests/fixtures/` → 添加回归测试 → 更新速查表
+配置问题定位到对应 `LayoutProfile`，代码问题定位到负责模块，预期行为记录适用条件。按 [项目规则](../../AGENTS.md) 处理修改。已保存的真实聊天和截图留在本机私有目录。

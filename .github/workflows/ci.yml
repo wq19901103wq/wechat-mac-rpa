@@ -14,8 +14,13 @@ jobs:
         python-version: ["3.10"]
 
     steps:
+      - name: Rewrite submodule URL for CI
+        run: git config --global url."https://github.com/wq19901103wq/digital-human.git".insteadOf "git@github.com:wq19901103wq/digital-human.git"
+
       - name: Checkout repository
         uses: actions/checkout@v7.0.0
+        with:
+          submodules: recursive
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
@@ -28,9 +33,43 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
-      - name: Run unit tests
+      # 重建后的 DH tip 删掉了 digital_human/ 目录；RPA 靠该 shim 把
+      # digital_human.* 解析到 submodule 的 src/ 包（本地 worktree 保留同名文件）。
+      - name: Restore digital_human namespace shim for CI
         run: |
-          python3 -m pytest src/tests -v
+          mkdir -p third_party/digital-human/digital_human
+          printf '%s\n' \
+            '"""Import digital-human alongside applications that also own a src package."""' \
+            'from pathlib import Path' \
+            '' \
+            '__path__ = [str(Path(__file__).resolve().parents[1] / "src")]' \
+            > third_party/digital-human/digital_human/__init__.py
+
+      - name: Run unit tests
+        # 以下测试依赖 gitignored 的本地私有数据（data/ 实验档案、报告、真实草稿与
+        # cases.db），CI 空环境无法提供，仅适合本地运行，故在 CI 排除。
+        run: |
+          PYTHONPATH="$GITHUB_WORKSPACE/third_party/digital-human:$PYTHONPATH" python3 -m pytest src/tests -v \
+            --ignore=src/tests/test_admin_reply_ab_plan.py \
+            --ignore=src/tests/test_adversarial_stage2_holdout.py \
+            --ignore=src/tests/test_ai_exposure_guard.py \
+            --ignore=src/tests/test_c0_factory.py \
+            --ignore=src/tests/test_canonical_iteration.py \
+            --ignore=src/tests/test_evaluate_few_shot_ranker.py \
+            --ignore=src/tests/test_evaluate_reply_guard.py \
+            --ignore=src/tests/test_group_chat_judge_review.py \
+            --ignore=src/tests/test_human_ai_judge.py \
+            --ignore=src/tests/test_human_ai_judge_benchmark_v2_runner.py \
+            --ignore=src/tests/test_judge_config.py \
+            --ignore=src/tests/test_judge_feature_classifier_experiment.py \
+            --ignore=src/tests/test_label_few_shot_ranker_samples.py \
+            --ignore=src/tests/test_perception_recovery.py \
+            --ignore=src/tests/test_persona_few_shot.py \
+            --ignore=src/tests/test_reply.py \
+            --ignore=src/tests/test_seal_youzi_stage2_quota.py \
+            --ignore=src/tests/test_strict_historical_judge_acceptance.py \
+            --ignore=src/tests/test_unread_badge.py \
+            --ignore=src/tests/test_youzi_identity_review.py
 
       - name: Check Python syntax
         run: |

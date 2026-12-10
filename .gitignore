@@ -54,12 +54,19 @@ prompts/persona.md
 *.sqlite
 *.sqlite3
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite*-wal
+*.sqlite*-shm
+*.sqlite*-journal
 
 # PID 文件
 bot.pid
 
 # 敏感配置
 .env
+.env.*
 *.env
 !.env.example
 
@@ -97,10 +104,18 @@ src/tests/test_memory_search_regression.py
 
 # 内部提示词与纪律守则
 AGENTS.md
-prompts/
+prompts/*
 !prompts/persona.md.example
 !prompts/fact_check.md
 !prompts/fact_verify.md
+!prompts/reply_review.md
+!prompts/reply_review_context.md
+!prompts/reply_review_verify.md
+!prompts/online_lookup.md
+!prompts/online_rules.json
+!prompts/online_information_review.md
+!prompts/online_information_prepare.md
+config/digital_human.json
 backups/
 .privacy-rewrite.git/
 bandit-report.json

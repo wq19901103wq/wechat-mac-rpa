@@ -1,5 +1,7 @@
 # Reply Module Spec
 
+> 历史文档，记录旧生成器、工具路由和双模型策略。现行入口见 [Digital Human 回复桥接](../MODULE_INDEX.md#reply-runtime)和[回复触发策略](../../../src/reply/policy.py)。
+
 ## 1. 模块职责
 根据未读消息和历史上下文，生成 Bot 回复内容。支持工具调用、Skill 路由、双模型切换。
 

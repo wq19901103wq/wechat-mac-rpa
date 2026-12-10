@@ -1,5 +1,7 @@
 # 微信 Bot 记忆系统设计文档
 
+> 历史设计稿。现行检索见[记忆检索说明](MEMORY_SEARCH_SPEC.md)和[记忆引擎](../../src/memory/engine.py)。
+
 ## 1. 概述
 
 当前 Bot 仅有短期工作记忆（GlobalStore 保存最近 200 条原始消息），存在以下问题：

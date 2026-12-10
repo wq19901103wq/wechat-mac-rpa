@@ -2,6 +2,8 @@
 
 > 记录开发过程中的关键问题和修复方案，避免重复踩坑
 
+回复语气、本人示例、工具使用及审核边界的迭代教训见 [回复质量踩坑记录](../03-guides/reply-quality/PITFALLS.md)；完整专题见 [知识库索引](../03-guides/reply-quality/README.md)。本页继续维护工程类问题。
+
 ---
 
 ## 一、OCR 识别与解析
@@ -16,7 +18,7 @@ title_y_max = 95          # 覆盖 y=90 的标题，排除 y≥100 的消息区
 title_x_max_ratio = 0.95  # 排除右侧图标区域
 ```
 
-**原则**: 标题栏识别宁窄勿宽，必须排除窗口装饰元素。修复后添加回归测试 `test_regression_title_y_max_extracts_chat_name` 确保 y=90 的标题能被捕获。
+标题栏识别区域应排除窗口装饰。该次修复的历史用例 `test_regression_title_y_max_extracts_chat_name` 覆盖了 y=90 的标题。
 
 ### 1.2 输入框和消息区可以用 y 坐标精确分割
 
@@ -124,120 +126,19 @@ def _is_echo(self, identity, sent):
 
 ---
 
-## 四、测试
+## 2026-05-16 OCR 事故
 
-### 4.1 测试必须验证准确性，不是"能跑通"
+本地像素检测用于发现变化。把粗略 OCR 候选直接写入会话历史，曾把聊天列表上的日期和数字送进模型。详见 [OCR 事故复盘](FIX_PROTOCOL.md)。
 
-**错误标准**:
-- ❌ "解析成功，返回了 6 条消息"
-- ❌ "没有抛异常"
+## 2026-05-17 提示词实验经验
 
-**正确标准**:
-- ✅ 聊天名称准确率 >= 95%
-- ✅ 发送者类型识别率 >= 90%
-- ✅ 时间戳过滤率 = 100%
-- ✅ 输入框残留过滤率达标
+### 从单例提炼可迁移的规则
 
-### 4.2 错误截图必须立即归档为测试用例
+最初针对单张截图调提示词，修掉一条误判后，其他类型的头像又出现误判。当时用既有多类型样本定位到头像边界和侧栏总数两个共性问题，并据此调整措辞。
 
-**问题**: 早期没有系统保存错误截图，导致修复后无法回归验证。
+### 当时的 benchmark 做法
 
-**修复**: 建立 `tests/fixtures/errors/` 目录，每个错误包含：
-- `error_XXX.png`: 原始截图
-- `error_XXX.json`: 期望结果 + 问题描述
-
-### 4.3 测试用例必须包含预期数据
-
-**问题**: 批量导入 20 张截图时，很多用例缺少 `expected` 数据，只能验证"不报错"。
-
-**原则**: 每个测试用例必须有完整的期望输出，包括聊天名称、消息列表、发送者类型。
-
----
-
-## 五、修复纪律（2026-05-16 新增）
-
-### 5.1 不要把设计特性当 bug 修
-
-**问题**: 本地路径 `_run_local_only` 返回 `messages=[]` 是刻意设计——只做变化检测，消息提取走 API。但我看到"messages=0条"就当成 bug，强行添加了本地消息提取。
-
-**后果**: 本地 OCR 的粗糙结果（聊天列表日期 "05/06"、未读数字 "1000"、图标文字 "i0i0"）全部混进了 session 历史和 LLM prompt，导致回复混乱。
-
-**原则**:
-- 看到"异常"代码，先假设是设计特性，查注释/spec/git history 确认
-- 不确定就问用户，不要猜
-
-### 5.2 一修一改，禁止顺手多改
-
-**问题**: 用户确认的方案是"扩大 message_region + sender 重试从头来"，但我顺便多写了本地消息提取逻辑，没有汇报。
-
-**后果**: 引入了一个未经评审的架构级改动（改变本地路径的输出契约）。
-
-**原则**:
-- 一个提交只解决一个问题
-- 涉及契约变更必须汇报并获得确认
-
-### 5.3 修复后必须验证副作用
-
-**问题**: 改完后只验证了"能回复了"，没检查 prompt 质量。
-
-**后果**: 垃圾内容在 prompt 里待了很久才被发现。
-
-**原则**:
-- 感知层改动 → 必须抽查 1 个 tick 的 prompt，确认上文干净
-- 发送层改动 → 必须检查 `[Sender] verify` 日志，确认没发到错误窗口
-- 生成层改动 → 必须检查 prompt 是否泄露隐私或混入无关记忆
-
-### 5.4 修复协议已建立
-
-完整流程见 [FIX_PROTOCOL.md](FIX_PROTOCOL.md)。
-
----
-
-## 六、快速参考
-
-### 启动自动模式
-```bash
-cd ~/wechat-mac-rpa
-python3 -m src.bot.wechat_bot
-```
-
-### 关键文件
-| 文件 | 说明 |
-|------|------|
-| `src/bot/wechat_bot.py` | L5 主循环编排（唯一入口） |
-| `src/perception/smart_pipeline.py` | L3.5 智能感知管道（主力：本地预判 + qwen3.6-flash API 兜底） |
-| `src/perception/vision_pipeline.py` | L3.5 纯本地 OCR 管道（备用回退） |
-| `src/layout/layout_parser.py` + `src/message/extractor.py` | L3 布局解析与消息提取 |
-| `src/reply/policy.py` + `src/reply/generator.py` | L4 回复策略与生成 |
-| `tests/` 目录 | 各模块独立测试 |
-| `docs/02-architecture/ARCHITECTURE.md` | 架构设计文档 |
-
-### 发送消息的正确方式
-```python
-subprocess.run(['pbcopy'], input=text.encode('utf-8'), timeout=2)
-# AppleScript: keystroke "v" using command down + return
-```
-
----
-
-## 七、Prompt Engineering 经验（2026-05-17 新增）
-
-### 7.1 严禁 case-by-case 修 prompt
-
-**反模式**: 看到一个误判截图，立刻在 prompt 里加一条特殊规则。
-
-**后果**: 修好了 A，破坏了 B、C、D——因为没有回归测试验证。
-
-**正解**:
-- ✅ 先收集一批测试 case（覆盖各种头像类型、有/无未读、单聊/群聊）
-- ✅ 跑 benchmark，看整体指标，找到系统性根因
-- ✅ 从根因出发写通用规则，再跑 benchmark 验证
-
-### 7.2 Prompt 工程必须有 benchmark
-
-**原则**: 没有 benchmark 的 prompt 修改都是盲改。
-
-**本次建立的 benchmark**:
+当时的样本目录：
 ```
 src/tests/fixtures/unread_badge/
   case_001_tencent_news_tp/    # 服务号，有未读（true positive）
@@ -251,7 +152,7 @@ src/tests/fixtures/unread_badge/
 - Recall（召回率）：真的有未读的有多少被识别出来
 - 不能只盯一个 case，要看整体分布
 
-### 7.3 语气词对模型行为影响巨大
+### 用词影响模型理解
 
 **本次迭代记录**:
 
@@ -267,31 +168,19 @@ src/tests/fixtures/unread_badge/
 
 **教训**: 同样的语义，措辞越严厉、后果越具体，模型遵守度越高。"【排除】"≈建议，"【严禁】"≈命令，"【严禁 - 违反则XX】"≈强约束。
 
-### 7.4 真实 API 评测必须做，但用缓存避免重复调用
+### 当时的真实调用与缓存
 
-**策略**:
-- 开发阶段：每次改 prompt 后跑一次 `--run-api`，结果缓存到 `api_result.json`
-- 回归阶段：跑缓存版本，秒级完成
-- 集成测试默认 skip，手动触发时跑真实 API
+当时的真实调用约耗时 1–2 分钟，结果写入 `api_result.json`。读取缓存只需数秒。
 
-**本次代码**:
-```bash
-# 真实 API（约 1-2 分钟，消耗额度）
-python3 src/tests/test_chat_list_unread_benchmark.py --run-api
-
-# 缓存回归（秒级）
-python3 -m pytest src/tests/test_chat_list_unread_benchmark.py -v
-```
-
-### 7.5 不要擅自添加未经用户确认的内容
+### 规则变更应来自明确需求
 
 **反模式**: 用户只说"删除黑色"，我顺手加了"头像外右上角""群聊拼贴头像内部不是未读角标"等自己脑补的内容。
 
 **后果**: 用户指出"我没有这么说，这么说也不是事实"——prompt 里的每一条描述都必须是事实，不能是猜测。
 
-**原则**: prompt 修改必须经过用户确认，哪怕只是一句话。prompt 是产品契约，不是个人随笔。
+修改和验证的现行授权见[项目规则](../../AGENTS.md)。
 
 ---
 
 **更新时间**: 2026-05-17
-**状态**: Prompt Engineering 流程已建立（benchmark + 缓存 + 回归测试）；未读角标识别 Precision 100%（23/23 case 通过）
+当时的未读角标结果为 23/23，精确率 100%。
