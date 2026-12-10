@@ -14,8 +14,13 @@ jobs:
         python-version: ["3.10"]
 
     steps:
+      - name: Rewrite submodule URL for CI
+        run: git config --global url."https://github.com/wq19901103wq/digital-human.git".insteadOf "git@github.com:wq19901103wq/digital-human.git"
+
       - name: Checkout repository
         uses: actions/checkout@v7.0.0
+        with:
+          submodules: recursive
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
