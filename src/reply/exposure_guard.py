@@ -10,6 +10,11 @@ from contextlib import contextmanager
 from contextvars import copy_context
 from pathlib import Path
 
+if __package__:
+    from . import pipeline_log
+else:
+    import pipeline_log
+
 
 _PROMPT = Path(__file__).resolve().parents[2] / "prompts/reply_review.md"
 _logger = logging.getLogger(__name__)
@@ -76,14 +81,19 @@ class ContextPrefetch:
 
 def _analyze_context(client, prompt, payload):
     started = time.monotonic()
-    raw = client.chat([dict(role="system", content=prompt),
-                       dict(role="user", content=json.dumps(payload, ensure_ascii=False))], json_mode=True)
-    context = json.loads(raw)
-    if (not isinstance(context, dict) or not isinstance(context.get("events"), list)
-            or not isinstance(context.get("targets"), list)):
-        raise ValueError("回复审查返回无效上下文分析")
-    return dict(analysis=context, raw=raw, model=client.model_name, seconds=time.monotonic() - started,
-                prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest())
+    messages = [dict(role="system", content=prompt),
+                dict(role="user", content=json.dumps(payload, ensure_ascii=False))]
+    with pipeline_log.step("review.context", dict(messages=messages, model=client.model_name)) as record:
+        raw = client.chat(messages, json_mode=True)
+        record.result = dict(raw=raw)
+        context = json.loads(raw)
+        if (not isinstance(context, dict) or not isinstance(context.get("events"), list)
+                or not isinstance(context.get("targets"), list)):
+            raise ValueError("回复审查返回无效上下文分析")
+        record.result = dict(analysis=context, raw=raw, model=client.model_name,
+                             seconds=time.monotonic() - started,
+                             prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest())
+        return record.result
 
 
 def review_replies(client, replies, online_input, target_indices, generation_messages, *, parallel=False, prefetch=None,
@@ -117,6 +127,7 @@ def review_replies(client, replies, online_input, target_indices, generation_mes
         payload = {"generation_material": generation_messages, **payload}
     if direct_context:
         context_review = dict(skipped=True, seconds=0.0, prefetched=False, wait_seconds=0.0)
+        pipeline_log.note("review.context", dict(reason="direct_context"), status="skipped")
     else:
         context_prompt = overrides.get("context", _CONTEXT_PROMPT.read_text(encoding="utf-8"))
         context_input = {key: value for key, value in payload.items() if key != "replies"}
@@ -135,27 +146,45 @@ def review_replies(client, replies, online_input, target_indices, generation_mes
         payload["review_stage"] = "primary"
     if parallel:
         with ThreadPoolExecutor(max_workers=2) as pool:
-            primary = pool.submit(copy_context().run, _review_once, client, prompt, payload, replies)
-            verification = pool.submit(copy_context().run, _review_once, client, verify_prompt, payload, replies)
+            primary = pool.submit(copy_context().run, _review_once, client, prompt, payload, replies, "primary")
+            verification = pool.submit(copy_context().run, _review_once, client, verify_prompt,
+                                       payload, replies, "verify")
             result = primary.result()
             if result["decision"] == "allow":
                 verified = verification.result()
                 result = {**verified, "reviews": [result, verified]}
     else:
-        result = _review_once(client, prompt, payload, replies)
+        try:
+            result = _review_once(client, prompt, payload, replies, "primary")
+        except Exception:
+            pipeline_log.note("review.verify", dict(reason="primary_failed"), status="skipped")
+            raise
         if result["decision"] == "allow":
             verify_payload = {**payload, "review_stage": "verify"} if shared_prefix else payload
-            verified = _review_once(client, verify_prompt, verify_payload, replies)
+            verified = _review_once(client, verify_prompt, verify_payload, replies, "verify")
             result = {**verified, "reviews": [result, verified]}
+        else:
+            pipeline_log.note("review.verify", dict(reason="primary_blocked"), status="skipped")
     return {**result, "context_review": context_review,
             "parallel": parallel, "seconds": time.monotonic() - started}
 
 
-def _review_once(client, prompt, payload, replies):
+def _review_once(client, prompt, payload, replies, stage):
     started = time.monotonic()
-    raw = client.chat([dict(role="system", content=prompt),
-                       dict(role="user", content=json.dumps(payload, ensure_ascii=False))], json_mode=True)
-    result = json.loads(raw)
+    messages = [dict(role="system", content=prompt),
+                dict(role="user", content=json.dumps(payload, ensure_ascii=False))]
+    with pipeline_log.step("review." + stage, dict(messages=messages, model=client.model_name)) as record:
+        raw = client.chat(messages, json_mode=True)
+        record.result = dict(raw=raw)
+        result = json.loads(raw)
+        _validate_review(result, replies)
+        record.result = {**result, "model": client.model_name,
+                         "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(), "raw": raw,
+                         "seconds": time.monotonic() - started}
+        return record.result
+
+
+def _validate_review(result, replies):
     if (not isinstance(result, dict) or result.get("decision") not in ("allow", "block")
             or not isinstance(result.get("issues"), list)
             or (result["decision"] == "allow") != (not result["issues"])):
@@ -174,6 +203,3 @@ def _review_once(client, prompt, payload, replies):
         if (quote not in target
                 and re.sub(r"\s+", "", quote) not in re.sub(r"\s+", "", target)):
             raise ValueError("回复审查返回无效问题依据")
-    return {**result, "model": client.model_name,
-            "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(), "raw": raw,
-            "seconds": time.monotonic() - started}

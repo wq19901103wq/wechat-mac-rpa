@@ -1,10 +1,6 @@
 # 模块索引 (Module Index)
 
-> **本文档描述的是当前已落地的生产架构（Current Production Architecture）。**
->
-> AI 开发时的快速导航页。
-> 
-> 规则：如果你不知道该改哪个文件，先查此表。
+> 按问题和文件找负责模块。运行故障从 [症状和日志](../04-troubleshooting/INDEX.md) 进入，默认回复生成见 [digital-human 桥接](#reply-runtime)。其他主题见 [项目文档索引](../INDEX.md)。
 
 ---
 
@@ -23,16 +19,15 @@
 ### "回复时机错了"
 | 现象 | 可能原因 | 修改文件 |
 |------|---------|---------|
-| 自己发的话又回复 | 去重/回声检测失效 | `src/session/global_store.py` |
-| 对同一句话反复回复 | `merge_tick()` 去重不严格 | `src/session/global_store.py` |
-| 群聊没@也回复 | `@检测` 或 `群聊判断` 错误 | `src/reply/policy.py` |
-| 回复太频繁 | cooldown 时间太短 | `src/session/global_store.py` |
+| 自己发的话又回复 | 发送者识别或未回复列表 | [消息提取](../../src/message/extractor.py) · [回复状态](#session-store) |
+| 对同一句话反复回复 | 原始消息重复入库，或已回复状态未记录 | [共用微信组件](../wechat-reader.md) · [回复状态](#session-store) |
+| 群聊没 @ 也回复、回复过于频繁 | 群聊触发条件、回复冷却、生成决策 | [触发策略](../../src/reply/policy.py) · [Bot 编排](../../src/bot/wechat_bot.py) |
 
 ### "发送内容错了"
 | 现象 | 可能原因 | 修改文件 |
 |------|---------|---------|
-| 回复内容太长/太啰嗦 | 系统提示词 | `src/reply/generator.py` |
-| 回复不相关 | LLM prompt 或上下文 | `src/reply/generator.py` |
+| 回复太长、不像本人、与上文不相关 | 生成提示词、上下文或 few-shot | [回复质量关键词索引](../03-guides/reply-quality/README.md#关键词索引) · [digital-human 桥接](#reply-runtime) |
+| 草稿正常但被拦、线上信息补充异常 | 审核决策或信息补充 | [审核边界](../03-guides/reply-quality/REVIEW_BOUNDARIES.md) · [调用记录](../03-guides/DIGITAL_HUMAN_DRAFT.md#私有数据库调用记录) |
 
 ### "发送动作异常"
 | 现象 | 可能原因 | 修改文件 |
@@ -46,14 +41,13 @@
 | 现象 | 可能原因 | 修改文件 |
 |------|---------|---------|
 | 不知道 Bot 为什么没回复 | execution.jsonl 缺少 decision 日志 | `src/logging/bot_logger.py` |
-| 历史记录丢失/找不到 | GlobalStore 分片写入逻辑错误 | `src/session/global_store.py` |
-| 单文件过大加载慢 | 未按 chat_name 分片 jsonl | `src/session/global_store.py` |
+| 原始历史找不到、生成没读到近期消息 | SQLite 路径、消息采集、近期上下文查询 | [共用微信组件](../wechat-reader.md) · [近期查询](../../src/reply/chat_history.py) |
+| 回复状态或未回复列表异常 | SQLite 中的消息和回复状态 | [回复状态](#session-store) |
 
 ### "Benchmark 回归失败"
 | 现象 | 可能原因 | 修改文件 |
 |------|---------|---------|
-| Reply Quality 失败 | Prompt 变更导致回复质量下降 | `src/reply/generator.py` |
-| Tool Decision 失败 | 新增工具导致过度调用 search_memory | `src/reply/generator.py` prompt |
+| C0 / Judge 分数回落或运行慢 | 生成、样本、资料准备或评分 | [离线实验指南](../03-guides/RPA_OFFLINE_EXPERIMENTS.md) |
 | OCR Quality 失败 | 感知层 prompt/API 变更 | `src/perception/smart_pipeline.py` |
 | Memory Search 失败 | Wiki 别名缺失或 BM25 参数变更 | `src/memory/engine.py` |
 | Chat List Unread 失败 | 未读角标识别逻辑变更 | `src/perception/smart_pipeline.py` |
@@ -66,7 +60,7 @@
 - **定位**: L1 领域模型
 - **改什么**: 基础数据结构变更
 - **不改什么**: 业务逻辑
-- **Spec**: [specs/MODELS_SPEC.md](specs/MODELS_SPEC.md)
+- [模型入口](../../src/models/base.py) · [共用微信数据模型](../wechat-reader.md)
 
 ### `src/capture/window_capture.py`
 - **定位**: L2 截图
@@ -107,25 +101,29 @@
 - **改什么**: 聚合视觉链路、错误处理、聊天切换预留接口
 - **不改什么**: 去重策略、回复生成
 
+<a id="session-store"></a>
 ### `src/session/global_store.py`
-- **定位**: L4 会话/去重/持久化
-- **改什么**: `merge_tick()` 去重算法（LCS 序列对齐）、`_match_single()` 匹配逻辑、`_is_fuzzy_duplicate()` 模糊兜底、持久化格式
-- **不改什么**: 回复生成
-- **注意**: 该文件同时承担会话状态管理和 JSON 持久化职责，所有去重策略集中于此
-- **Spec**: [specs/SESSION_SPEC.md](specs/SESSION_SPEC.md)
+
+[GlobalStore](../../src/session/global_store.py) 提供 RPA 的回复状态、未回复列表与发送标记。去重、原始消息模型和 SQLite 由[共用微信组件](../wechat-reader.md)负责。
 
 ### `src/reply/policy.py`
 - **定位**: L4 决策
 - **改什么**: 回复触发条件、@检测、私聊/群聊区分
 - **不改什么**: 发送执行
-- **Spec**: [specs/REPLY_SPEC.md](specs/REPLY_SPEC.md)（含 generator + policy）
+- [触发策略](../../src/reply/policy.py) · [未回复与未发送排查](../04-troubleshooting/TROUBLESHOOTING.md#no-send)
+
+<a id="reply-runtime"></a>
+### digital-human 回复生成桥接
+
+- RPA 侧入口在 [dh_runtime.py](../../src/reply/dh_runtime.py) 和 [dh_worker.py](../../src/reply/dh_worker.py)。默认配置和 DH 侧入口见 [RPA 与 DH 的调用边界](../03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。
+- 生成、审核、发送和耗时的记录入口见 [私有数据库调用记录](../03-guides/DIGITAL_HUMAN_DRAFT.md#私有数据库调用记录)。
 
 ### `src/reply/generator.py`
-- **定位**: L4 生成
+- **定位**: L4 旧生成器
 - **改什么**: Prompt 工程、LLM 调用
 - **不改什么**: 去重逻辑
 - **注意**: 兜底回复已废弃（返回空列表），不再生成固定话术
-- **Spec**: [specs/REPLY_SPEC.md](specs/REPLY_SPEC.md)（含 generator + policy）
+- [旧生成器设计](specs/REPLY_SPEC.md)
 
 ### `src/reply/session_memory.py`
 - **定位**: L4 会话缓存
@@ -158,7 +156,7 @@
 - **定位**: L5 编排
 - **改什么**: 主循环流程、错误处理、多会话管理
 - **原则**: 保持薄（thin），只负责调用各层，不包业务逻辑
-- **Spec**: [specs/BOT_SPEC.md](specs/BOT_SPEC.md)
+- [现行主循环](../../src/bot/wechat_bot.py) · [Bot 编排设计](ARCHITECTURE.md#211-bot-orchestrator-l5)
 
 ### `src/badcase/case_generator.py`
 - **定位**: L5 辅助工具
@@ -178,7 +176,7 @@
 - **定位**: L4 长期记忆
 - **改什么**: Wiki 更新 prompt、BM25 搜索参数、别名发现规则、外挂 overrides 格式
 - **不改什么**: 消息去重、回复生成
-- **Spec**: [specs/MEMORY_SPEC.md](specs/MEMORY_SPEC.md)
+- [记忆检索实现与参数入口](../03-guides/MEMORY_SEARCH_SPEC.md) · [记忆模块设计](specs/MEMORY_SPEC.md)
 
 ### `src/tools/tool_registry.py`
 - **定位**: L4 工具注册
@@ -217,15 +215,7 @@
 - **定位**: L4 可观测性
 - **改什么**: 日志级别、execution.jsonl 事件类型、埋点位置
 - **不改什么**: 业务决策逻辑
-- **排查必读: [../03-guides/LOGGING_DESIGN.md](../03-guides/LOGGING_DESIGN.md)`
-
-### `src/session/global_store.py`
-- **定位**: L4 持久化 + 会话去重
-- **改什么**: 分片策略、查询接口、去重算法、旧版迁移逻辑、截图保留策略
-- **不改什么**: 业务决策逻辑
-- **排查必读: [../03-guides/LOGGING_DESIGN.md](../03-guides/LOGGING_DESIGN.md)`
-
-> 注：`src/storage/chat_history.py` 在 ARCHITECTURE.md 中标注为"待拆分/尚未创建"，当前持久化职责由 `src/session/global_store.py` 承担。
+- [运行日志入口](../04-troubleshooting/INDEX.md#logs)
 
 ### Benchmark 测试文件
 - `src/benchmarks/ocr_quality.py` — 私有 OCR 质量评估核心（代表性/回归分层）
@@ -258,12 +248,9 @@ models/base.py
     │       ↑
     │   perception/smart_pipeline.py  ← 主力：本地预判 + API 兜底
     │       ↑
-    │   session/global_store.py
+│   session/global_store.py    ← 回复状态，继承共用微信组件的原始消息存储
     │   reply/policy.py
-    │   llm/openclaw_client.py      ← Kimi 本地代理
-    │   utils/qwen_client.py          ← DashScope API
-    │       ↑
-    │   reply/generator.py
+    │   reply/digital_human.py    ← 默认回复生成，经 dh_runtime / dh_worker 调用 Digital Human
     │   action/message_sender.py
     │   action/ui_interactor.py
     │       ↑
@@ -273,8 +260,7 @@ models/base.py
     │
     ├── badcase/                    ← L5 辅助，独立不进入生产链
     │
-    ├── logging/bot_logger.py
-    └── session/global_store.py     ← L4 持久化+去重（storage/chat_history 待拆分）
+    └── logging/bot_logger.py
 ```
 
 **注意**: 箭头方向表示 "被依赖"。没有循环依赖。

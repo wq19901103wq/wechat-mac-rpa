@@ -1,5 +1,7 @@
 # Models Module Spec
 
+> 历史文档，记录共用微信组件拆分前的领域模型。现行入口见[模型代码](../../../src/models/base.py)和[共用微信组件](../../wechat-reader.md)。
+
 ## 1. 模块职责
 定义全项目共享的领域模型（Domain Models）。**本模块只包含数据定义，不含业务逻辑。**
 

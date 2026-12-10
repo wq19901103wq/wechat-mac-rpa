@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, redirect_stdout
+import hashlib
 import json
 import logging
 import os
@@ -13,12 +14,34 @@ import traceback
 from dotenv import load_dotenv
 
 import dh_profile
+import pipeline_log
 from exposure_guard import ContextPrefetch, capture_generation, review_replies
 from sent_ledger import SentReplyLedger
+from online_lookup import OnlineLookupBackground
 
 
 def emit(value):
     print(json.dumps(value, ensure_ascii=False, allow_nan=False), flush=True)
+
+
+def bind_raw_chat_ids(runtime):
+    inputs = getattr(runtime, 'inputs', None)
+    binding = getattr(inputs, 'self_account_binding', None)
+    if binding is None:
+        return
+    mapping = inputs._source_chats
+    aliases = {}
+    for canonicals in mapping.values():
+        for canonical in canonicals:
+            kind, account, raw = canonical.split(':', 2)
+            if (kind in ('group', 'private') and account == binding['account']
+                    and raw and raw not in mapping):
+                aliases.setdefault(raw, set()).add(canonical)
+    inputs._source_chats = {**mapping, **aliases}
+    encoded = json.dumps({key: sorted(value) for key, value in aliases.items()}, sort_keys=True)
+    runtime.binding = {**runtime.binding, 'raw_chat_ids': dict(
+        policy='bound_account_raw_chat_id_v1', account=binding['account'], count=len(aliases),
+        sha256=hashlib.sha256(encoded.encode()).hexdigest())}
 
 
 @contextmanager
@@ -31,7 +54,7 @@ def request_trace(directory, runtime, request, *, kind="draft"):
         dict(kind=kind, data_ref=runtime.binding["data"],
              candidate_ref=runtime.binding["generator"], cache={"enabled": False}))
     try:
-        with trace.operation("generation" if kind == "draft" else kind, kind, 0, request):
+        with trace.operation("generation" if kind == "draft" else kind, kind, 0, request), pipeline_log.capture_native():
             yield trace.ref
     except BaseException:
         trace.finish("failed")
@@ -61,6 +84,8 @@ def main():
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     runtime = None
     ledger = None
+    lookup = None
+    judges = {}
     pool = ThreadPoolExecutor(max_workers=1)
     pending = active = None
     try:
@@ -73,10 +98,12 @@ def main():
             raise ValueError("DH worker 初始化协议不符")
         config = initialization["config"]
         fields = {"instance", "instances_root", "env_file", "settings_file", "generator", "data",
-                  "sent_replies_db", "sent_replies_history_db", "source_chat_ids"}
+                  "sent_replies_db", "sent_replies_history_db", "source_chat_ids", "online_lookup", "review_client"}
         if set(config) != fields or any(not isinstance(config[key], str) or not config[key].strip()
                 for key in ("instance", "instances_root", "env_file")):
             raise ValueError("DH worker 初始化配置不符")
+        if config["review_client"] is not None and config["review_client"] not in ("private", "group"):
+            raise ValueError("DH worker 审核客户端不符")
         vars(args).update(config)
         for key in ("sent_replies_db", "sent_replies_history_db"):
             if getattr(args, key) is not None:
@@ -98,10 +125,25 @@ def main():
             if args.data is not None:
                 options['data_ref'] = args.data
             if args.sent_replies_db is not None:
-                ledger = SentReplyLedger(args.sent_replies_db, args.source_chat_ids,
-                    history_database=args.sent_replies_history_db)
-                options['sent_replies'] = ledger.read()
+                options['sent_replies'] = []
             runtime = DraftRuntime(args.instance, **options)
+            bind_raw_chat_ids(runtime)
+            if args.sent_replies_db is not None:
+                ledger = SentReplyLedger(args.sent_replies_db, args.source_chat_ids,
+                    history_database=args.sent_replies_history_db, history_sources=runtime.inputs.sources)
+                runtime.update_sent_replies(ledger.read())
+            if args.online_lookup is not None:
+                if args.sent_replies_history_db is None:
+                    raise ValueError("线上检索要求明确聊天记录数据库")
+                identity = getattr(getattr(runtime.generator, '_builder', None), 'identity', None)
+                lookup = OnlineLookupBackground(runtime.generator._background,
+                    args.sent_replies_history_db, args.online_lookup,
+                    self_name=identity.name if identity is not None else None,
+                    review_client=runtime.generator._llm[args.review_client] if args.review_client else None,
+                    sent_reply_index=getattr(getattr(runtime, 'inputs', None), '_sent_reply_index', None),
+                    source_chat_ids=ledger.mapping if ledger is not None else args.source_chat_ids)
+                runtime.generator._background = lookup
+                runtime.binding = {**runtime.binding, 'online_lookup': lookup.binding}
             try:
                 dh_profile.install(namespace="src")
             except (ModuleNotFoundError, AttributeError):
@@ -123,7 +165,10 @@ def main():
                             break
                     raise ValueError("DH worker 输入超过协议限制")
                 request = json.loads(line)
-                with redirect_stdout(sys.stderr):
+                with pipeline_log.bind(request.get("pipeline_context")), \
+                        pipeline_log.step("worker." + request["operation"],
+                                          dict(request=request, binding=runtime.binding)) as record, \
+                        pipeline_log.capture_native(), redirect_stdout(sys.stderr):
                     if request["operation"] == "draft":
                         if ledger is not None:
                             evidence = ledger.read()
@@ -143,6 +188,12 @@ def main():
                             if trace_ref is not None:
                                 result["trace_ref"] = trace_ref
                             result["generation_messages"] = messages
+                            if lookup is not None and lookup.generation_messages:
+                                result["generation_messages"] = lookup.generation_messages
+                                result["lookup_calls"] = lookup.calls
+                                result["recalled_lookup_calls"] = lookup.recalled_calls
+                                result["information_reviews"] = lookup.information_reviews
+                                result["selected_reply_scene"] = lookup.selected_reply_scene
                         except Exception:
                             # draft 失败：取消预取并清空引用，避免陈旧 future 占住单线程池
                             if pending is not None and pending.future is not None:
@@ -171,8 +222,25 @@ def main():
                             result["client_identity"] = client.cache_identity()
                         if context_options:
                             result["context_review"]["client_identity"] = context_options["context_client"].cache_identity()
+                    elif request["operation"] == "score":
+                        from src.infrastructure.config import load_settings, sha256_file, valid_name
+                        from src.iteration.versions import judge_dir
+                        from src.judge.judge import build_judge
+
+                        info = judge_dir(valid_name(request["judge_ref"]))
+                        judge_ref = info["id"]
+                        config_sha256 = sha256_file(info["dir"] / "config.json")
+                        result = record.result = dict(judge_ref=judge_ref, config_sha256=config_sha256)
+                        if judge_ref not in judges:
+                            judges[judge_ref] = (config_sha256, build_judge(load_settings(), info))
+                        loaded_sha256, judge = judges[judge_ref]
+                        if loaded_sha256 != config_sha256:
+                            raise ValueError("Judge 配置在评分期间变化")
+                        result["identified_ai"] = judge.is_ai(request["case"], request["replies"])
+                        result["last_verdict"] = getattr(judge, "last_verdict", None)
                     else:
                         raise ValueError("未知 DH worker 操作")
+                    record.result = result
                 emit(dict(id=request["id"], result=result))
             except Exception as exc:
                 traceback.print_exc(file=sys.stderr)

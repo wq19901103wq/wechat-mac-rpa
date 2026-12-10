@@ -1,6 +1,8 @@
 # 回复质量评价体系
 
-> **历史口径，不再控制当前 Judge/C0 数据划分与采用门槛。** 现行唯一流程见 `JUDGE_C0_CANONICAL_WORKFLOW.md`；若本文的 40 场景、参与判断或多 Benchmark 口径与其冲突，以现行流程为准。
+> **历史口径。** 本文保留早期的 40 场景、参与判断和多 Benchmark 设计。[历史流程与实验账单](JUDGE_C0_CANONICAL_WORKFLOW.md) 记录后续变迁。现行规则见 [本机 AGENTS.md](../../AGENTS.md#c0--judge-迭代流程)，批跑入口见 [RPA 离线实验](RPA_OFFLINE_EXPERIMENTS.md)。
+
+> 2026-11-17 用户纠正与经验索引见 [回复质量知识库](reply-quality/README.md)。本文历史实验中的“无依据解释”“无依据的现实行动或承诺”等依据门槛已废止；未知不等于冲突，具体事情也不另设依据要求。保留历史数据不代表继续采用旧标准，当前按 [审核边界](reply-quality/REVIEW_BOUNDARIES.md#b01) 判断。
 
 ## 核心标准
 

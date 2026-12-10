@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from src.models.base import ChatMessage, SenderType
-from src.reply.dh_runtime import WorkerRuntime
+from src.reply.dh_runtime import WorkerRequestError, WorkerRuntime
 
 
 _logger = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ def load_digital_human_config(path: Path | None = None) -> dict:
         if config.get(key):
             value = Path(config[key]).expanduser()
             result[key] = (value if value.is_absolute() else _ROOT / value).resolve()
-    for key in ("generator_ref", "data_ref", "source_chat_ids", "direct_context"):
+    for key in ("generator_ref", "data_ref", "source_chat_ids", "direct_context", "online_lookup"):
         if config.get(key) is not None:
             result[key] = config[key]
     return result
@@ -109,7 +109,7 @@ class DigitalHumanDraftClient:
     def __init__(self, repository: Path, instance: str, *, timeout: float = 600,
                  instances_root=None, settings_file=None, env_file=None, review_client=None,
                  generator_ref=None, data_ref=None, sent_replies_db=None, source_chat_ids=None,
-                 sent_replies_history_db=None, direct_context=False):
+                 sent_replies_history_db=None, direct_context=False, online_lookup=None):
         started = time.perf_counter()
         if (not isinstance(instance, str) or not instance.strip() or type(timeout) not in (int, float)
                 or timeout <= 0 or not math.isfinite(timeout)):
@@ -127,7 +127,9 @@ class DigitalHumanDraftClient:
             runtime = _load_runtime(repository)
             options = {key: value for key, value in dict(generator_ref=generator_ref, data_ref=data_ref,
                 sent_replies_db=sent_replies_db, source_chat_ids=source_chat_ids,
-                sent_replies_history_db=sent_replies_history_db).items() if value is not None}
+                sent_replies_history_db=sent_replies_history_db, online_lookup=online_lookup).items() if value is not None}
+            if online_lookup is not None and review_client is not None:
+                options['review_client'] = review_client
             self._runtime = runtime(instance, timeout=timeout,
                 instances_root=instances_root or repository / "instances",
                 settings_file=settings_file, env_file=env_file or repository / ".env", **options)
@@ -140,8 +142,11 @@ class DigitalHumanDraftClient:
         except Exception as exc:
             self.close()
             raise DigitalHumanError(f"DH 初始化失败：{exc}") from exc
+        except BaseException:
+            self.close()
+            raise
 
-    def draft(self, online_input: dict, *, target_indices=None) -> dict:
+    def draft(self, online_input: dict, *, target_indices=None, keep_worker_on_request_error=False) -> dict:
         started = time.perf_counter()
         self._review_messages = []
         if self._runtime is None:
@@ -175,6 +180,8 @@ class DigitalHumanDraftClient:
                                          "draft": (time.perf_counter() - started) * 1000}
             return response
         except Exception as exc:
+            if keep_worker_on_request_error and isinstance(exc, WorkerRequestError):
+                raise
             self.close()
             if isinstance(exc, DigitalHumanError):
                 raise
@@ -204,13 +211,13 @@ class DigitalHumanReplyGenerator:
     def __init__(self, repository: Path, instance: str, *, timeout: float = 900, tool_registry=None,
                  instances_root=None, settings_file=None, env_file=None, review_client=None,
                  generator_ref=None, data_ref=None, sent_replies_db=None, source_chat_ids=None,
-                 sent_replies_history_db=None, direct_context=False):
+                 sent_replies_history_db=None, direct_context=False, online_lookup=None):
         self.repository, self.instance, self.timeout = repository, instance, timeout
         self.runtime_config = {key: value for key, value in dict(instances_root=instances_root,
             settings_file=settings_file, env_file=env_file, review_client=review_client,
             generator_ref=generator_ref, data_ref=data_ref, sent_replies_db=sent_replies_db,
             source_chat_ids=source_chat_ids, sent_replies_history_db=sent_replies_history_db,
-            direct_context=direct_context).items() if value is not None}
+            direct_context=direct_context, online_lookup=online_lookup).items() if value is not None}
         self.tool_registry = tool_registry
         self.llm_client = None
         self._client = None
@@ -252,14 +259,25 @@ class DigitalHumanReplyGenerator:
             observed = any(row.observed_at is not None for row in history[-200:])
             if not observed:
                 history = history[:max(target_positions) + 1]
-            if min(target_positions) < len(history) - 200:
-                raise DigitalHumanError("待回复消息超过 DH 的 200 条上下文限制")
             source_ids = {row.chatroom_id for row in history if row.chatroom_id}
             if len(source_ids) > 1:
                 raise DigitalHumanError("需要唯一的原始聊天 ID；不能使用 OCR 合成 ID")
+            window_start = max(0, len(history) - 200)
+            target_positions = [position for position in target_positions if position >= window_start]
+            skipped = len(messages) - len(target_positions)
+            if skipped:
+                _logger.info("跳过 %d 条超出 DH 上下文窗口的旧待回复消息，保留历史；继续处理 %d 条",
+                             skipped, len(target_positions))
+                self.last_generation_trace.append({"type": "expired_reply_targets", "tick_id": tick_id,
+                                                   "skipped": skipped, "retained": len(target_positions)})
+            if not target_positions:
+                self.last_raw_response = json.dumps({"status": "silence", "reason": "targets_outside_context_window",
+                                                     "skipped": skipped})
+                self.last_generation_failed = False
+                return []
             online_input = messages_input(history[-200:], source_chat_id=next(iter(source_ids), None),
                 source_chat_ids=self.runtime_config.get("source_chat_ids"), is_group=is_group)
-            target_indices = [position - max(0, len(history) - 200) for position in target_positions]
+            target_indices = [position - window_start for position in target_positions]
             cutoff = min(online_input["context"][index]["timestamp"] for index in target_indices) - 24 * 60 * 60
             retained = [index for index, row in enumerate(online_input["context"])
                         if index >= min(target_indices) or row["timestamp"] >= cutoff]
@@ -273,8 +291,8 @@ class DigitalHumanReplyGenerator:
             self.last_raw_response = json.dumps(response, ensure_ascii=False)
             binding = response["binding"]
             self.last_active_llm = f"digital-human:{binding['instance']}/{binding['generator']}/{binding['data']}"
-            self.last_generation_trace = [{"type": "digital_human_draft", "tick_id": tick_id,
-                                           "response": response, "capture_scope": "draft_protocol"}]
+            self.last_generation_trace.append({"type": "digital_human_draft", "tick_id": tick_id,
+                                              "response": response, "capture_scope": "draft_protocol"})
             if response["replies"]:
                 started = time.perf_counter()
                 try:

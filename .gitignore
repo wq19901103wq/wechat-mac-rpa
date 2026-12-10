@@ -111,6 +111,10 @@ prompts/*
 !prompts/reply_review.md
 !prompts/reply_review_context.md
 !prompts/reply_review_verify.md
+!prompts/online_lookup.md
+!prompts/online_rules.json
+!prompts/online_information_review.md
+!prompts/online_information_prepare.md
 config/digital_human.json
 backups/
 .privacy-rewrite.git/

@@ -1,5 +1,7 @@
 import hashlib
 import json
+import os
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from dataclasses import replace
@@ -326,6 +328,17 @@ def test_direct_context_keeps_full_source_and_independent_verification(primary, 
     if primary == 'allow':
         assert '独立质检员' in model.chat.call_args_list[1].args[0][0]['content']
     assert result['context_review'] == dict(skipped=True, seconds=0.0, prefetched=False, wait_seconds=0.0)
+    with sqlite3.connect(os.environ['WECHAT_REPLY_TRACE_DB']) as db:
+        rows = db.execute('SELECT kind, status, result_json FROM reply_steps ORDER BY started_at').fetchall()
+    assert rows[0][:2] == ('review.context', 'skipped')
+    assert rows[1][:2] == ('review.primary', 'ok')
+    assert json.loads(rows[1][2])['decision'] == primary
+    if primary == 'allow':
+        assert rows[2][:2] == ('review.verify', 'ok')
+        assert json.loads(rows[2][2])['decision'] == verification
+    else:
+        assert rows[2][:2] == ('review.verify', 'skipped')
+        assert json.loads(rows[2][2]) == dict(reason='primary_blocked')
 
 
 @pytest.mark.parametrize('failure', [TimeoutError('review timed out'), 'not JSON',
@@ -470,15 +483,20 @@ class ExposureRuntime:
         self.generator = SimpleNamespace(_llm={'private': self.model, 'group': self.model})
         self.closed = False
 
-    def draft(self, request):
+    def draft(self, request, *, review=None):
         value = request['input']
+        generation_messages = []
         if self.replies:
-            self.generator._llm[value['chat_type']].chat([
+            generation_messages = [
                 dict(role='system', content='本人是小钱，尚未进行转账'),
-                dict(role='user', content=json.dumps(value, ensure_ascii=False))], json_mode=True)
+                dict(role='user', content=json.dumps(value, ensure_ascii=False))]
+            self.generator._llm[value['chat_type']].chat(generation_messages, json_mode=True)
         return dict(request_id=request['request_id'], binding=dict(self.binding), draft_only=True, sent=False,
                     status='draft' if self.replies else 'silence', replies=list(self.replies), input_sha256='c' * 64,
-                    input_payload_sha256=input_digest(value))
+                    input_payload_sha256=input_digest(value), generation_messages=generation_messages)
+
+    def review(self, client, **review):
+        return review_replies(self.generator._llm[client], **review)
 
     def close(self):
         self.closed = True
@@ -525,12 +543,9 @@ def test_review_failure_keeps_unread_and_draft_trace_without_closing_runtime(gen
     else:
         original_draft = runtime.draft
         def without_evidence(request):
-            clients = runtime.generator._llm
-            runtime.generator._llm = {'private': runtime.model, 'group': runtime.model}
-            try:
-                return original_draft(request)
-            finally:
-                runtime.generator._llm = clients
+            result = original_draft(request)
+            result.pop('generation_messages')
+            return result
         runtime.draft = without_evidence
     target = message()
     assert generator.generate([target], [target]) == []

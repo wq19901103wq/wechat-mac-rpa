@@ -42,6 +42,38 @@ def _history_index(database):
         connection.close()
 
 
+def _extend_history(index, database, sources):
+    connection = sqlite3.connect(database, uri=True)
+    try:
+        wanted = set()
+        for (raw,) in connection.execute('SELECT session_input_messages_json FROM tick_log'):
+            try:
+                messages = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            if isinstance(messages, list):
+                wanted.update(key for message in messages if isinstance(message, dict)
+                              if (key := _observation(message)) is not None)
+    finally:
+        connection.close()
+    sources.check()
+    with sources.files[0].open() as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            basis = {None: 'create_time', 'recorded': 'create_time',
+                     'first_observed': 'observed_at'}.get(row.get('time_basis'))
+            identity = row.get('source_chat_id')
+            if basis is None or type(row.get('is_self')) is not bool or not isinstance(identity, str) or not identity:
+                continue
+            key = _observation(dict(text=row.get('text'), sender=row.get('sender'),
+                sender_type='self' if row['is_self'] else 'other', **{basis: row.get('timestamp')}))
+            if key in wanted:
+                index.setdefault(key, set()).add(identity)
+    sources.check()
+
+
 def _row_evidence(created, inputs, replies, mapping, history):
     inputs, replies = json.loads(inputs), json.loads(replies)
     if not isinstance(inputs, list) or not isinstance(replies, list):
@@ -72,7 +104,7 @@ def _row_evidence(created, inputs, replies, mapping, history):
 class SentReplyLedger:
     """Follow the bot's serial insert/send/update cycle, overlapping its latest tick."""
 
-    def __init__(self, database, source_chat_ids=None, *, history_database=None):
+    def __init__(self, database, source_chat_ids=None, *, history_database=None, history_sources=None):
         mapping = {} if source_chat_ids is None else source_chat_ids
         if not isinstance(mapping, dict) or any(
             not isinstance(k, str) or not k or not isinstance(v, str) or not v
@@ -81,6 +113,8 @@ class SentReplyLedger:
         self.mapping = dict(mapping)
         self.history = _history_index(history_database)
         self.database = Path(database).resolve().as_uri() + "?mode=ro"
+        if history_sources is not None:
+            _extend_history(self.history, self.database, history_sources)
         self.cursor = 0
         self._frontier = set()
         # 预写未终结行（send_success IS NULL）：游标已越过但发送结果可能稍后 UPDATE 进来，

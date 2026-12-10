@@ -1,6 +1,7 @@
 from unittest.mock import Mock
 from pathlib import Path
 import runpy
+import signal
 
 import pytest
 
@@ -75,6 +76,74 @@ def test_run_bot_logs_startup_failure_and_releases_lock(monkeypatch, tmp_path):
     assert not pid_file.exists()
     with lock_type(str(pid_file)):
         assert pid_file.read_text() == str(run_bot.os.getpid())
+
+
+def test_stop_handler_is_active_during_initialization(monkeypatch, tmp_path):
+    pid_file = tmp_path / 'bot.pid'
+    lock_type = run_bot.SingleInstanceLock
+    monkeypatch.setattr(run_bot, 'SingleInstanceLock', lambda: lock_type(str(pid_file)))
+    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+
+    def initialize(**kwargs):
+        handler = signal.getsignal(signal.SIGTERM)
+        assert callable(handler), '停止信号必须在初始化前注册'
+        handler(signal.SIGTERM, None)
+        pytest.fail('收到停止信号后不应继续初始化')
+
+    monkeypatch.setattr(run_bot, 'WeChatBot', initialize)
+    try:
+        run_bot.main()
+        assert not pid_file.exists()
+        assert {sig: signal.getsignal(sig) for sig in previous} == previous
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+def test_shutdown_completes_cleanup_after_repeated_signal_and_save_failure(monkeypatch, tmp_path):
+    pid_file = tmp_path / 'bot.pid'
+    lock_type = run_bot.SingleInstanceLock
+    monkeypatch.setattr(run_bot, 'SingleInstanceLock', lambda: lock_type(str(pid_file)))
+    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+    bot = Mock()
+    bot.run_auto.side_effect = lambda **kwargs: signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+    cleanup_states = []
+
+    def close():
+        handlers = [signal.getsignal(sig) for sig in previous]
+        cleanup_states.append((bot.running, handlers))
+        if all(handler == signal.SIG_IGN for handler in handlers):
+            signal.raise_signal(signal.SIGTERM)
+
+    bot.generator.close.side_effect = close
+    bot.save_sessions.side_effect = OSError('test save failed')
+    monkeypatch.setattr(run_bot, 'WeChatBot', Mock(return_value=bot))
+    try:
+        run_bot.main()
+        bot.generator.close.assert_called_once()
+        bot.save_sessions.assert_called_once()
+        bot.memory_engine.shutdown.assert_called_once()
+        assert cleanup_states == [(False, [signal.SIG_IGN, signal.SIG_IGN])]
+        assert not pid_file.exists()
+        assert {sig: signal.getsignal(sig) for sig in previous} == previous
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+@pytest.mark.parametrize('failure', [KeyboardInterrupt, RuntimeError])
+def test_failed_bot_initialization_closes_allocated_resources(isolated_bot, monkeypatch, failure):
+    client = Mock()
+    memory = Mock()
+    monkeypatch.setattr('src.reply.digital_human.DigitalHumanDraftClient', Mock(return_value=client))
+    monkeypatch.setattr('src.bot.wechat_bot.MemoryEngine', Mock(return_value=memory))
+    monkeypatch.setattr('src.bot.wechat_bot.WeChatMessageSender', Mock(side_effect=failure('test stop')))
+
+    with pytest.raises(failure, match='test stop'):
+        WeChatBot(PROFILE_WECHAT_MAC_1760X1280, perception=Mock())
+
+    client.close.assert_called_once()
+    memory.shutdown.assert_called_once()
 
 
 def test_default_entry_uses_screenshot_pipeline(isolated_bot):

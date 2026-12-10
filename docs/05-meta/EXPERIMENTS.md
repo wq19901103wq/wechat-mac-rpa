@@ -1,64 +1,27 @@
-# RPA 实验记录模板
+# RPA 历史实验记录
 
-> 任何影响去重、布局解析、消息识别、发送逻辑的修改，都建议先记录实验假设和预期，再执行验证。
+> **存档。** 下文保留各轮当时的配置、执行方法和结论。新实验从[现行 SOP](../03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop)进入，版本和题集查[实例指针与 Data 清单](../03-guides/RPA_OFFLINE_EXPERIMENTS.md#current-experiment-data)。
 
-> **正式基线说明（2026-09-09）**：正式 C0 是 `config/current_c0.json` 中已采用且可复现的 `c0-a67799c5ac488f5d`；正式 Judge 是 `config/current_judge.json` 中已采用、可运行的大模型匿名 A/B 直接盲判 `judge-82c00309727a90a9`，并强绑定该 C0。本文后面出现的 `72` 维、`73` 维、`523` 维、“线性小模型基线”或“大模型抽特征＋小模型二分类”都只是实验分支内部的版本名，不是正式 Judge，也没有切换线上默认值。基于旧版或来源无法确认的 C0 得出的 Judge 采用/淘汰结论只保留为历史证据。
-
----
-
-## 快速开始
-
-每次实验复制以下模板，填写后保存到本文件末尾。
-
-```markdown
-## YYYY-MM-DD - [实验名称]
-
-### 背景
-[为什么做这个实验？当前遇到什么问题？]
-
-### 假设
-[你预期什么改动会带来什么效果？]
-
-### 改动内容
-- 文件: `src/xxx.py`
-- 具体修改: [一句话描述]
-
-### 验证方法
-- [ ] 跑 `python3 scripts/doc_lint.py && python3 scripts/doc_review.py`
-- [ ] 跑 `python3 tests/test_integration.py`
-- [ ] 跑 `python3 -m pytest src/tests/ -v`
-- [ ] 手动截图验证 [N] 轮
-- [ ] 其他: [说明]
-
-### 结果
-| 指标 | 改动前 | 改动后 |
-|------|--------|--------|
-| [如: 回声误识别次数] | x | y |
-| [如: 滚动去重准确率] | x | y |
-
-### 结论
-- ✅ 假设成立 / ❌ 假设不成立 / ⚠️ 部分成立
-- 下一步: [继续优化 / 回滚 / 尝试新方向]
-```
+> **2026-09-09 基线快照。** 当时采用的 C0 是 `c0-a67799c5ac488f5d`，Judge 是绑定该 C0 的匿名 A/B 盲判 `judge-82c00309727a90a9`，配置分别记录在 `config/current_c0.json` 和 `config/current_judge.json`。当轮的 `72` 维、`73` 维、`523` 维等为实验分支。
 
 ---
 
 ## 历史记录
 
-### 2026-11-11 - Judge 质量特征组（Q01–Q11）开发对照（进行中：限额阻塞，已排自动续跑）
+### 2026-11-11 - Judge 质量特征组（Q01–Q11）开发对照
 
 #### 背景与唯一变量
-- 承接 [回复问题清单](03-guides/REPLY_QUALITY_ISSUES.md) 的 Q01–Q11 共 11 类问题，假设整组问题布尔特征加入特征分类器可提升开发判断正确率。
+- 承接 [回复问题清单](../03-guides/REPLY_QUALITY_ISSUES.md) 的 Q01–Q11 共 11 类问题，假设整组问题布尔特征加入特征分类器可提升开发判断正确率。
 - 唯一变量：`scripts/run_judge_feature_classifier_experiment.py` 的 `BOOLEAN_FIELDS` 追加 11 个字段（`wrong_addressee`、`social_tone_misread`、`unnecessary_inquiry`、`missed_pending_question`、`paraphrase_agreement_without_contribution`、`self_repetition`、`mechanical_repetition`、`address_term_mismatch`、`unsupported_detail`、`forced_humor_or_defense`、`inappropriate_participation`），判定口径与边界写入提取提示词。训练集（1200）、开发集（160）、稳定 Judge 冻结预测、对比口径与晋级门槛均不变。
 - 已验证：新 schema 下旧检查点条目被 `validate_option_features` 拒绝，防止新旧特征混用；训练与对比代码未改。
 
 #### 验证方法
 - 全新检查点 `quality_issue_feature_checkpoint.json` 全量提取 1360 条（旧缓存因 schema 变更不复用）；`train` 训练学习曲线；`compare-stable-judge-classifier` 与冻结稳定 Judge 预测配对比较（160/160 覆盖 + 总体净改善 ≥ 1）。
 
-#### 当前状态（2026-11-11）
+#### 当时状态（2026-11-11）
 - 速度预检发现 codex 账户用量限额耗尽（账户提示 2026-11-13 21:05 恢复）；不切换供应商以保持与既有基线同条件。
 - 已排自动续跑：`scripts/run_quality_issue_feature_autoresume.sh`（nohup 分离，PID 记录在 `data/reports/private/judge_feature_classifier_v1/quality_issue_autoresume.pid`），睡到 11/13 21:20 本地后循环续跑提取（至多 30 次、间隔 30 分钟），完成后自动 train 与 compare；日志 `quality_issue_autoresume.log`，状态文件 `quality_issue_autoresume_status.json`。
-- 结果（准确率变化、11 个特征实际使用情况、采用结论）待续跑完成后补记。
+- 这份快照没有收录准确率变化、特征使用情况或采用结论。
 
 ### 2026-09-09 - production top-3 vs LR top-3 端到端开发评估
 
@@ -917,34 +880,3 @@ Base 为总体 `128/160 = 80.00%`，其中私聊 `64/80 = 80.00%`、群聊 `64/8
 - ❌ 不采用。本版虽净改善 `+3/160`，但高置信新增错误为 `8`，没有达到必须为 `0` 的硬门槛。
 - 不进入固定 `240` 题，不修改线上 Judge、C0、Bot 或默认配置。
 - 下一步不能只继续增加训练样本。必须先解决 `3` 条特征抽取错误和 `5` 条异常系数错误，否则更多样本可能复制现有偏差。
-
-### 示例：2026-04-15 - 窗口指纹去重验证
-
-#### 背景
-旧的 Y 坐标去重在聊天滚动时失效，因为消息位置会变化。
-
-#### 假设
-用"窗口指纹 + 上下文序列"替代 Y 坐标去重，可以在滚动场景下保持准确率。
-
-#### 改动内容
-- 文件: `ARCHITECTURE.md` (目标架构文档)
-- 具体修改: 将 `filter_new()` 的 Y 坐标依赖替换为 `_hash_messages()` + `_is_seen_with_context()`
-
-#### 验证方法
-- [x] 跑 lint + doc_review
-- [x] 人工 checklist 审查
-- [ ] 实际代码实现验证（目标架构尚未落地）
-
-#### 结果
-| 指标 | 改动前 | 改动后 |
-|------|--------|--------|
-| 文档自洽 | 部分问题 | 通过 |
-
-#### 结论
-- ⚠️ 部分成立
-- 目标架构文档已自洽，但需要在 `src/session/chat_session.py` 实际落地后才能验证真实效果。
-- 下一步: 按目标架构实现 `ChatSession.filter_new()`。
-
----
-
-*新实验请在上面添加，保持最新记录在最上方。*

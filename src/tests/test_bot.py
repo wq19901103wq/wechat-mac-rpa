@@ -214,6 +214,47 @@ class TestWeChatBot:
         else:
             client.review.assert_called_once()
 
+    @pytest.mark.parametrize('outcome', ['old_only', 'draft', 'failure'])
+    def test_tick_advances_past_old_backlog_without_losing_history(self, bot, tmp_path, outcome):
+        history = [ChatMessage(f'message {i}', 'A', SenderType.OTHER if i in (0, 199) else SenderType.SELF,
+                               'example', observed_at=100 + i) for i in range(1000)]
+        if outcome != 'old_only':
+            history[-1].sender_type = SenderType.OTHER
+        state = ChatState('_chats_example', 'example', False, history)
+        bot.global_store = GlobalStore(state_file=str(tmp_path / 'global_state.json'))
+        bot.global_store.chats['example'] = state
+        bot.perception.perceive.return_value = PerceptionResult('example', history[-1:], [], '')
+        bot.policy.should_reply = Mock(return_value=True)
+        bot._try_switch_to_unread_chat = Mock(return_value='')
+        bot.sender = Mock(silent_mode=False)
+        bot.sender.send.return_value = ActionResult(success=True, sent_text='DH reply')
+        client = Mock()
+        client.draft.return_value = dict(replies=['DH reply'],
+                                        binding=dict(instance='test', generator='g-test', data='d-test'))
+        client.review.return_value = dict(decision='allow', issues=[])
+        if outcome == 'failure':
+            client.draft.side_effect = DigitalHumanError('DH unavailable')
+        bot.generator._client = client
+
+        bot.tick()
+        if outcome == 'failure':
+            assert len(bot.global_store.get_unreplied('example')) == 3
+            assert bot.generator.last_generation_failed is True
+            bot.sender.send.assert_not_called()
+        else:
+            bot.tick()
+            assert bot.global_store.get_unreplied('example') == []
+            assert bot.generator.last_generation_failed is False
+            if outcome == 'old_only':
+                client.draft.assert_not_called()
+                bot.sender.send.assert_not_called()
+            else:
+                client.draft.assert_called_once()
+                client.review.assert_called_once_with(['DH reply'], client.draft.call_args.args[0], [199])
+                bot.sender.send.assert_called_once_with('DH reply', chat_name='example')
+        assert state.messages == history
+        assert len(state.messages) == 1000
+
     def test_tick_replies_to_new_message(self, bot, tmp_path):
         """有新消息且 policy 允许时发送回复"""
         msg = ChatMessage(text="在吗", sender="A", sender_type=SenderType.OTHER, chat_name="测试群")
@@ -578,6 +619,16 @@ class TestWeChatBot:
 
         bot.global_store.mark_replied.assert_called_once_with("测试群", msg, "第一条")
         bot._update_tick_send_result.assert_called_once_with(2, ["第一条"], success=False)
+        import json
+        import os
+        import sqlite3
+        with sqlite3.connect(os.environ['WECHAT_REPLY_TRACE_DB']) as db:
+            rows = db.execute('SELECT trace_id, kind, request_json, result_json FROM reply_steps ORDER BY started_at').fetchall()
+        assert [row[1] for row in rows] == ['reply', 'send', 'send']
+        assert len({row[0] for row in rows}) == 1
+        assert [json.loads(row[2])['text'] for row in rows[1:]] == ['第一条', '第二条']
+        assert [json.loads(row[3])['success'] for row in rows[1:]] == [True, False]
+        assert json.loads(rows[2][3])['error'] == '发送失败'
 
     def test_generation_failure_keeps_message_unreplied(self, bot, tmp_path):
         msg = ChatMessage(

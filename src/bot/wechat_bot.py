@@ -25,10 +25,11 @@ from src.models.base import ActionResult, ChatMessage, PerceptionResult, SenderT
 from src.perception.smart_pipeline import SmartPerceptionPipeline
 from src.reply.digital_human import DigitalHumanReplyGenerator, load_digital_human_config
 from src.reply.policy import ReplyPolicy
+from src.reply import pipeline_log
 from src.session.global_store import GlobalStore
 from src.tools import get_registry, register_builtin_tools
 from wechat_reader.capture_lease import exclusive_capture
-from src.utils.chat_utils import _is_group_chat_name, _normalize_chat_name
+from src.utils.chat_utils import _chat_names_match, _is_group_chat_name, _normalize_chat_name
 from src.utils.debug_logger import DebugLogger
 
 
@@ -53,6 +54,21 @@ class WeChatBot:
     def __init__(self, profile=None, on_message: Optional[Callable] = None, llm_client=None,
                  debug_mode: bool = False, use_openclaw: bool = True, perception=None,
                  enable_chat_switch: bool = True):
+        try:
+            self._initialize(profile, on_message, llm_client, debug_mode, use_openclaw,
+                             perception, enable_chat_switch)
+        except BaseException:
+            for name, method in (("generator", "close"), ("memory_engine", "shutdown")):
+                resource = getattr(self, name, None)
+                if resource is not None:
+                    try:
+                        getattr(resource, method)()
+                    except Exception:
+                        _logging.exception("Bot 初始化中止，释放 %s 失败", name)
+            raise
+
+    def _initialize(self, profile, on_message, llm_client, debug_mode, use_openclaw, perception,
+                    enable_chat_switch: bool = True):
         # 先初始化 logger，后续各步骤都可能需要记录日志
         self.logger: BotLogger = get_logger()
         if perception is not None:
@@ -526,7 +542,16 @@ class WeChatBot:
                     self.replay_archive.capture_generator_pre_state(tick_id, self.generator)
                 except Exception as e:
                     raise DecisionPointCutoff("生产回放生成前状态归档失败，已安全停止") from e
-            replies = self.generator.generate(to_reply, all_messages, is_group=is_group, tick_id=tick_id)
+            with pipeline_log.step("reply", dict(chat_name=chat_name, is_group=is_group,
+                    messages=all_messages, targets=to_reply),
+                    session_id=getattr(self, 'session_id', None), tick_id=tick_id) as record:
+                reply_trace_context = pipeline_log.context()
+                replies = self.generator.generate(to_reply, all_messages, is_group=is_group, tick_id=tick_id)
+                record.result = dict(replies=replies,
+                    trace=getattr(self.generator, 'last_generation_trace', []),
+                    generation_failed=getattr(self.generator, 'last_generation_failed', False),
+                    raw_response=getattr(self.generator, 'last_raw_response', ''),
+                    exposure_block=getattr(self.generator, 'last_exposure_block', None))
             t_gen_ms = (time.time() - t_gen_start) * 1000
             reply_text = " | ".join(replies) if replies else ""
             # 先封存生成决策，再写 tick_log、发送或推进状态。
@@ -713,7 +738,10 @@ class WeChatBot:
             send_skipped = False  # 静默模式跳过（非真实失败），应视为已处理避免卡循环
             sent_replies = []
             for i, reply in enumerate(replies):
-                action_result = self.sender.send(reply, chat_name=chat_name)
+                with pipeline_log.bind(reply_trace_context), pipeline_log.step(
+                        "send", dict(chat_name=chat_name, text=reply, index=i)) as record:
+                    action_result = self.sender.send(reply, chat_name=chat_name)
+                    record.result = action_result
                 if action_result.success:
                     sent_replies.append(reply)
                     self.logger.log_send(tick_id, success=True, text=reply)
@@ -925,22 +953,19 @@ class WeChatBot:
         if not getattr(self, 'enable_chat_switch', True):
             return ""
 
-        current_chat = _normalize_chat_name(result.chat_name)
-        no_reply = {_normalize_chat_name(c) for c in self.no_reply_chats}
         unread_items = [
             item for item in result.chat_list_items
             if item.unread_count
-            and _normalize_chat_name(item.nickname) != current_chat
-            and _normalize_chat_name(item.nickname) not in no_reply
+            and not _chat_names_match(item.nickname, result.chat_name)
+            and not any(_chat_names_match(item.nickname, name) for name in self.no_reply_chats)
         ]
         if not unread_items:
             return ""
 
         target = max(unread_items, key=lambda item: int(item.unread_count) if item.unread_count.isdigit() else 0)
         target_name = target.nickname
-        target_norm = _normalize_chat_name(target_name)
         now = time.time()
-        if target_norm == self._last_switch_target and (now - self._last_switch_time) < self._switch_debounce_seconds:
+        if _chat_names_match(target_name, self._last_switch_target) and (now - self._last_switch_time) < self._switch_debounce_seconds:
             self.logger.info(f"防抖: {target_name} 最近已切换，跳过")
             return ""
         if result.window_rect is None:
@@ -952,7 +977,7 @@ class WeChatBot:
             self.logger.info(f"点击失败: '{target_name}'")
             return ""
 
-        self._last_switch_target = target_norm
+        self._last_switch_target = target_name
         self._last_switch_time = now
         self.logger.info(f"🔄 切换聊天: {target_name!r} (未读 {target.unread_count})")
         self.debug_logger.log_bot_decision(switch_target=target_name, switch_reason=f"未读 {target.unread_count}")

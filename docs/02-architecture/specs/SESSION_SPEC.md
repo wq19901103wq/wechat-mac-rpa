@@ -1,5 +1,7 @@
 # Session (GlobalStore) Module Spec
 
+> 历史 JSON 会话设计。现行实现见[会话模块索引](../MODULE_INDEX.md#session-store)和[共用微信组件](../../wechat-reader.md)。
+
 ## 1. 模块职责
 管理所有聊天的消息历史和回复状态，提供统一去重、增量持久化。
 

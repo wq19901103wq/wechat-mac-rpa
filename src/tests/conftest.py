@@ -14,6 +14,18 @@ os.environ.setdefault(
 )
 
 
+@pytest.fixture(autouse=True)
+def isolated_reply_trace_database(monkeypatch, tmp_path):
+    monkeypatch.setenv("WECHAT_REPLY_TRACE_DB", str(tmp_path / "reply_traces/trace.db"))
+
+
+@pytest.fixture(autouse=True)
+def isolated_ui_lock(monkeypatch, tmp_path):
+    from wechat_reader import capture_lease
+
+    monkeypatch.setattr(capture_lease, "Path", lambda _: Path(tmp_path))
+
+
 @pytest.fixture
 def synthetic_private_case_config(monkeypatch, tmp_path):
     from scripts import private_case_config

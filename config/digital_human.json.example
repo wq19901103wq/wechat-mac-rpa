@@ -5,5 +5,7 @@
   "instance": "YOUR_INSTANCE",
   "timeout_seconds": 900,
   "review_client": "group",
-  "direct_context": false
+  "direct_context": false,
+  "sent_replies_history_db": "data/db/chat_history.db",
+  "online_lookup": null
 }

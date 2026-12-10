@@ -23,6 +23,51 @@ def input_digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+@pytest.mark.parametrize('bound_account', [None, 'self-a', 'self-b'])
+def test_worker_raw_chat_ids_follow_explicit_account_and_preserve_existing_mappings(monkeypatch, bound_account):
+    worker_path = Path(__file__).parents[1] / 'reply/dh_worker.py'
+    monkeypatch.syspath_prepend(str(worker_path.parent))
+    spec = importlib.util.spec_from_file_location('test_dh_worker', worker_path)
+    worker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(worker)
+    mapping = {
+        'imported-group': {'group:self-a:123@chatroom', 'group:self-b:123@chatroom'},
+        'imported-private': {'private:self-a:wxid_friend'},
+        'imported-heldout': {'group:self-a:heldout@chatroom'},
+        'imported-conflict': {'group:self-a:existing@chatroom'},
+        'existing@chatroom': {'group:self-b:existing@chatroom'},
+        'ambiguous': {'group:self-a:123@chatroom', 'group:self-b:123@chatroom'},
+        'imported-collision': {'group:self-a:collision', 'private:self-a:collision'},
+    }
+    original = {key: set(value) for key, value in mapping.items()}
+    inputs = SimpleNamespace(_source_chats=mapping, self_account_binding=(
+        dict(account=bound_account) if bound_account else None))
+    runtime = SimpleNamespace(inputs=inputs, binding=dict(generator='g-test'))
+    worker.bind_raw_chat_ids(runtime)
+    assert mapping == original
+    for key, value in original.items():
+        assert inputs._source_chats[key] == value
+    assert 'unknown' not in inputs._source_chats
+    assert 'same display name' not in inputs._source_chats
+    if bound_account is None:
+        assert inputs._source_chats is mapping
+        assert 'raw_chat_ids' not in runtime.binding
+        return
+    assert inputs._source_chats['123@chatroom'] == {f'group:{bound_account}:123@chatroom'}
+    if bound_account == 'self-a':
+        assert inputs._source_chats['wxid_friend'] == {'private:self-a:wxid_friend'}
+        assert inputs._source_chats['heldout@chatroom'] == {'group:self-a:heldout@chatroom'}
+        assert inputs._source_chats['collision'] == original['imported-collision']
+    else:
+        assert 'wxid_friend' not in inputs._source_chats
+        assert 'heldout@chatroom' not in inputs._source_chats
+        assert 'collision' not in inputs._source_chats
+    aliases = {key: sorted(value) for key, value in inputs._source_chats.items() if key not in original}
+    assert runtime.binding['raw_chat_ids'] == dict(policy='bound_account_raw_chat_id_v1',
+        account=bound_account, count=len(aliases),
+        sha256=hashlib.sha256(json.dumps(aliases, sort_keys=True).encode()).hexdigest())
+
+
 @pytest.mark.parametrize('failed', [False, True])
 @pytest.mark.parametrize('kind', ['draft', 'review'])
 def test_worker_request_trace_is_optional_uncached_and_finishes(tmp_path, monkeypatch, failed, kind):
@@ -308,14 +353,42 @@ def test_time_window_preserves_all_targets_and_later_observed_self(endpoint):
         generator.close()
 
 
-def test_observed_target_outside_latest_context_window_is_rejected(endpoint):
+def test_observed_target_outside_latest_context_window_is_handled_without_drafting(endpoint):
     target = message(observed_at=150)
     history = [target] + [message(sender_type=SenderType.SELF, observed_at=151 + i) for i in range(200)]
     generator = DigitalHumanReplyGenerator(endpoint, 'test')
+    client = Mock()
+    generator._client = client
     try:
         assert generator.generate([target], history) == []
-        assert generator.last_generation_failed
-        assert '200 条上下文限制' in json.loads(generator.last_raw_response)['error']
+        assert generator.last_generation_failed is False
+        client.draft.assert_not_called()
+        client.review.assert_not_called()
+        client.close.assert_not_called()
+        assert len(history) == 201 and history[0] is target
+        assert not target.replied
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize('observed', [False, True])
+@pytest.mark.parametrize('history_size', [201, 1000])
+def test_old_backlog_does_not_block_targets_in_latest_window(endpoint, observed, history_size):
+    history = [message(text=f'message {i}', **(
+        {'observed_at': 100 + i} if observed else {'create_time': 100 + i}))
+        for i in range(history_size)]
+    window_start = history_size - 200
+    targets = [history[0], history[window_start - 1], history[window_start], history[-1]]
+    generator = DigitalHumanReplyGenerator(endpoint, 'test')
+    try:
+        assert generator.generate(targets, history) == ['synthetic draft']
+        assert generator.last_generation_failed is False
+        online_input = json.loads(generator.last_user_prompt)
+        assert [row['text'] for row in online_input['context']] == [row.text for row in history[-200:]]
+        review = generator._client._runtime.generator._llm['private'].chat.call_args.args[0]
+        assert json.loads(review[1]['content'])['target_indices'] == [0, 199]
+        assert len(history) == history_size and len(targets) == 4
+        assert all(not row.replied for row in targets)
     finally:
         generator.close()
 
@@ -436,6 +509,29 @@ def test_invalid_binding_and_timeout(endpoint):
         DigitalHumanDraftClient(endpoint, 'test', timeout=float('inf'))
 
 
+def test_interrupted_binding_validation_closes_runtime(monkeypatch, worker_repository):
+    from src.reply.digital_human import _load_runtime
+
+    class InterruptedBinding:
+        def __iter__(self):
+            raise KeyboardInterrupt('test stop')
+
+    runtime = _load_runtime(worker_repository)(
+        'test', timeout=10, instances_root=worker_repository / 'instances',
+        env_file=worker_repository / '.env')
+    process = runtime._process
+    try:
+        runtime.binding = InterruptedBinding()
+        monkeypatch.setattr('src.reply.digital_human._load_runtime',
+                            lambda repository: lambda *args, **kwargs: runtime)
+        with pytest.raises(KeyboardInterrupt, match='test stop'):
+            DigitalHumanDraftClient(worker_repository, 'test')
+        assert runtime._process is None
+        assert process.poll() is not None
+    finally:
+        runtime.close()
+
+
 def test_bot_adapter_initialization_failure_is_reported_at_construction(endpoint):
     with pytest.raises(DigitalHumanError, match='初始化失败'):
         DigitalHumanReplyGenerator(endpoint, 'bad_ready')
@@ -448,6 +544,7 @@ def worker_repository(tmp_path):
     (tmp_path / 'src/__init__.py').write_text('')
     (package / '__init__.py').write_text('')
     (tmp_path / '.env').write_text('DH_SETTINGS_FILE=worker-settings\n')
+    (tmp_path / 'messages.jsonl').write_text('')
     (package / 'draft.py').write_text('''
 import hashlib
 import json
@@ -505,6 +602,9 @@ class Client:
 class DraftRuntime:
     def __init__(self, instance, **options):
         from types import SimpleNamespace
+        from pathlib import Path
+        self.inputs = SimpleNamespace(sources=SimpleNamespace(
+            files=[Path(__file__).parents[2] / 'messages.jsonl'], check=lambda: None))
         self.binding = dict(instance=instance, generator='g-test', data='d-test',
             config_sha256='a'*64, sources_sha256='b'*64)
         client = Client()
@@ -524,6 +624,8 @@ class DraftRuntime:
             os._exit(1)
         if mode == 'timeout':
             time.sleep(10)
+        if mode == 'request-error':
+            raise ValueError('synthetic request failure')
         client = self.generator._llm['private']
         self.client.direct_context = mode.startswith('direct_')
         if self.client.direct_context:
@@ -574,6 +676,160 @@ def test_shared_worker_isolates_imports_environment_and_reuses_runtime(worker_re
         _load_runtime(worker_repository / 'absent')
 
 
+@pytest.mark.parametrize('with_case_trace', [False, True])
+@pytest.mark.parametrize('failed', [False, True])
+def test_worker_pipeline_database_records_wire_requests_and_original_errors(worker_repository, with_case_trace, failed):
+    import sqlite3
+    from src.reply import pipeline_log
+
+    package = worker_repository / 'src/infrastructure'
+    package.mkdir()
+    (package / '__init__.py').write_text('')
+    (package / 'tracing.py').write_text('''
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+_sink = ContextVar('sink', default=None)
+
+@contextmanager
+def step(kind, request):
+    event = dict(kind=kind, request=request, status='running')
+    sink = _sink.get()
+    if sink: sink(event)
+    try:
+        yield event
+    except BaseException as error:
+        event.update(status='failed', error=dict(type=type(error).__name__, message=str(error)))
+        raise
+    else:
+        event['status'] = 'ok'
+    finally:
+        if sink: sink(None)
+
+def note(kind, data):
+    sink = _sink.get()
+    if sink: sink(dict(kind=kind, data=data, status='ok'))
+
+class CaseTrace:
+    ref = 'synthetic-case-trace'
+    def __init__(self, *args): pass
+    def finish(self, status): pass
+    @contextmanager
+    def operation(self, *args):
+        token = _sink.set(lambda event: None)
+        try: yield
+        finally: _sink.reset(token)
+''')
+    (package / 'config.py').write_text('''
+from hashlib import sha256
+
+def load_settings(): return {}
+def sha256_file(path): return sha256(path.read_bytes()).hexdigest()
+def valid_name(name): return name
+''')
+    for name in ('iteration', 'judge'):
+        module = worker_repository / 'src' / name
+        module.mkdir()
+        (module / '__init__.py').write_text('')
+    (worker_repository / 'src/iteration/versions.py').write_text('''
+from pathlib import Path
+
+def judge_dir(ref):
+    assert ref == 'j-0045'
+    return dict(id=ref, dir=Path(__file__).parent)
+''')
+    judge_config = worker_repository / 'src/iteration/config.json'
+    judge_config.write_text('{}')
+    (worker_repository / 'src/judge/judge.py').write_text('''
+from src.infrastructure import tracing
+
+class Judge:
+    def is_ai(self, case, replies):
+        assert case['human_reply'] == ['synthetic human']
+        assert replies == ['synthetic draft']
+        tracing.note('blind_mapping', dict(candidate_option='A', human_option='B'))
+        tracing.note('features', dict(valid=True, parsed={'test': 1}))
+        self.last_verdict = dict(identified_ai=True, small_model_probability_a=0.25)
+        return True
+
+def build_judge(settings, info): return Judge()
+''')
+    source = worker_repository / 'src/generator/draft.py'
+    original = source.read_text()
+    original = 'from src.infrastructure import tracing\n' + original
+    original = original.replace('    def chat(self, messages, **kwargs):', '''    def chat(self, messages, **kwargs):
+        with tracing.step('llm', dict(protocol='synthetic', body=dict(model='test',
+                messages=messages, temperature=0, **kwargs))) as event:
+            if messages[0]['content'] == 'actual generation evidence':
+                tracing.note('fewshot', dict(selected_ids=['human-1', 'human-2', 'human-3']))
+                if 'trace-fail' in messages[1]['content']:
+                    raise ValueError('original worker failure: invalid generation format')
+            value = self._chat(messages, **kwargs)
+            event['response'] = dict(text=value)
+            return value
+
+    def _chat(self, messages, **kwargs):''')
+    source.write_text(original)
+    with DigitalHumanDraftClient(worker_repository, 'test', timeout=10) as client:
+        with pipeline_log.step('reply', {}, session_id='session-wire', tick_id=17):
+            if with_case_trace:
+                with pytest.raises(RuntimeError) if failed else nullcontext():
+                    client._runtime.call('draft', request=dict(request_id='trace-case', input=dict(
+                        text='trace-fail' if failed else 'test', chat_type='private')),
+                        trace_dir=str(worker_repository / 'case-traces'))
+            elif failed:
+                with pytest.raises(DigitalHumanError):
+                    client.draft(dict(text='trace-fail', chat_type='private'))
+            else:
+                online_input = dict(text='concurrent', chat_type='private')
+                response = client.draft(online_input, target_indices=[0])
+                assert client.review(response['replies'], online_input, [0])['decision'] == 'allow'
+                score = client._runtime.call('score', judge_ref='j-0045',
+                    case=dict(case_id='frozen-case', human_reply=['synthetic human']), replies=response['replies'])
+                assert score == dict(judge_ref='j-0045', config_sha256=hashlib.sha256(b'{}').hexdigest(),
+                    identified_ai=True, last_verdict=dict(identified_ai=True, small_model_probability_a=0.25))
+    with sqlite3.connect(os.environ['WECHAT_REPLY_TRACE_DB']) as db:
+        db.row_factory = sqlite3.Row
+        rows = [dict(row) for row in db.execute('SELECT * FROM reply_steps ORDER BY started_at')]
+    assert len({row['trace_id'] for row in rows}) == 1
+    assert all(row['session_id'] == 'session-wire' and row['tick_id'] == 17 for row in rows)
+    root = next(row for row in rows if row['kind'] == 'reply')
+    bridge = next(row for row in rows if row['kind'] == 'bridge.draft')
+    worker = next(row for row in rows if row['kind'] == 'worker.draft')
+    assert bridge['parent_step_id'] == root['step_id']
+    assert worker['parent_step_id'] == bridge['step_id']
+    assert json.loads(worker['request_json'])['binding']['generator'] == 'g-test'
+    llm = next(row for row in rows if row['kind'] == 'llm'
+               and json.loads(row['request_json'])['body']['messages'][0]['content'] == 'actual generation evidence')
+    body = json.loads(llm['request_json'])['body']
+    assert body['messages'][0]['content'] == 'actual generation evidence'
+    assert body['temperature'] == 0 and body['model'] == 'test'
+    fewshot = next(row for row in rows if row['kind'] == 'fewshot')
+    assert json.loads(fewshot['result_json'])['selected_ids'] == ['human-1', 'human-2', 'human-3']
+    assert llm['status'] == worker['status'] == ('failed' if failed else 'ok')
+    if failed:
+        assert json.loads(worker['error_json'])['message'] == 'original worker failure: invalid generation format'
+        assert json.loads(llm['error_json'])['type'] == 'ValueError'
+    else:
+        assert json.loads(worker['result_json'])['replies'] == ['synthetic draft']
+        if not with_case_trace:
+            assert len([row for row in rows if row['kind'] == 'llm']) == 4
+            review = next(row for row in rows if row['kind'] == 'worker.review')
+            for stage in ('primary', 'verify'):
+                check = next(row for row in rows if row['kind'] == 'review.' + stage)
+                assert check['parent_step_id'] == review['step_id']
+                assert json.loads(check['result_json'])['decision'] == 'allow'
+            bridge_score = next(row for row in rows if row['kind'] == 'bridge.score')
+            worker_score = next(row for row in rows if row['kind'] == 'worker.score')
+            assert bridge_score['parent_step_id'] == root['step_id']
+            assert worker_score['parent_step_id'] == bridge_score['step_id']
+            assert worker_score['process_id'] == worker['process_id'] != root['process_id']
+            assert json.loads(worker_score['request_json'])['request']['case']['case_id'] == 'frozen-case'
+            assert json.loads(worker_score['result_json']) == score
+            for kind in ('blind_mapping', 'features'):
+                assert next(row for row in rows if row['kind'] == kind)['parent_step_id'] == worker_score['step_id']
+
+
 def test_shared_worker_keeps_private_configuration_out_of_process_arguments(worker_repository, monkeypatch):
     from src.reply import dh_runtime
     commands = []
@@ -599,7 +855,193 @@ def test_shared_worker_keeps_private_configuration_out_of_process_arguments(work
         assert state['settings'] == str(worker_repository / 'private-settings-marker')
 
 
-def test_shared_worker_binds_send_evidence_and_generator_once(worker_repository, tmp_path, monkeypatch):
+@pytest.mark.parametrize('self_name', ['配置中的本人', None])
+@pytest.mark.parametrize('review_client', [None, 'group'])
+@pytest.mark.parametrize('with_source,with_ledger', [(False, False), (True, False), (True, True)])
+def test_online_lookup_config_reaches_generator_worker_and_review(worker_repository, tmp_path, self_name, review_client, with_source, with_ledger):
+    import sqlite3
+    data = worker_repository / 'src/data'
+    data.mkdir()
+    (data / '__init__.py').write_text('')
+    (data / 'online.py').write_text('class OnlineCase(dict): pass\n')
+    context = worker_repository / 'src/generator/context'
+    context.mkdir()
+    (context / '__init__.py').write_text('')
+    (context / 'web_tools.py').write_text('''
+class WebTools:
+    binding = {'provider': 'test'}
+    def search(self, query):
+        raise AssertionError('replay must not use web')
+''')
+    (worker_repository / 'src/generator/draft.py').write_text('''
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from src.data.online import OnlineCase
+
+class ReplyIndex:
+    def __init__(self): self.ready = not WITH_LEDGER
+    def annotate(self, source, messages):
+        assert self.ready
+        assert source == 'raw-fat'
+        assert messages[0]['is_self'] is True
+        messages[0]['reply_source'] = 'confirmed_bot'
+
+def check_lookup_sources(calls):
+    rows = [row for call in calls for match in call['result'].get('matches', [])
+            for row in match['messages']]
+    old_replies = [row for row in rows if row['text'] == 'old bot reply']
+    assert old_replies
+    assert all(row.get('reply_source') == ('confirmed_bot' if WITH_SOURCE else None)
+               for row in old_replies)
+    assert all('reply_source' not in row for row in rows if row['text'] != 'old bot reply')
+
+def check_self_profile(payload, material):
+    case = payload['conversation']
+    expected = bool(SELF_NAME and case.get('chat_type') == 'private'
+        and case.get('source_chat_id') == 'source-test' and case['context'][-1]['timestamp'] >= 950)
+    assert ('test self profile marker' in material) == expected
+    return expected
+
+class Background:
+    tool_mode = True
+    def check(self): pass
+    def message(self, case, client): return dict(role='system', content='test identity')
+    def cache_binding(self, case): return {}
+    def parse(self, raw, forced, allow_tool): return json.loads(raw)
+
+class Client:
+    model_name = 'test'
+    def __init__(self, name): self.name = name
+    def cache_identity(self): return dict(model='test', client=self.name)
+    def chat(self, messages, **kwargs):
+        if messages[0]['content'].startswith('你为微信接话准备必要信息'):
+            assert self.name == 'private'
+            payload = json.loads(messages[-1]['content'])
+            assert payload.get('speaker_identity') == (dict(self_name=SELF_NAME) if SELF_NAME else None)
+            assert 'test identity' in payload['background_material']
+            Client.expected_self_profile = check_self_profile(payload, payload['background_material'])
+            if payload['tool_results']:
+                assert '多伦多' in messages[-1]['content']
+                check_lookup_sources(payload['tool_results'])
+                return json.dumps(dict(information='检索原话已回答多伦多。'))
+            return '{"tool_call":{"name":"search_chat_history","arguments":{"query":"小胖","top_k":1}}}'
+        if (messages[1]['content'].startswith('{')
+                and 'previous_checks' in json.loads(messages[1]['content'])):
+            assert self.name == (REVIEW_CLIENT or 'private')
+            payload = json.loads(messages[1]['content'])
+            assert payload.get('speaker_identity') == (dict(self_name=SELF_NAME) if SELF_NAME else None)
+            assert ('test self profile marker' in json.dumps(payload.get('self_profile', []))) == Client.expected_self_profile
+            check_lookup_sources(payload['tool_results'])
+            return json.dumps(dict(checks=[dict(reply='多伦多啊', evidence=[dict(source='tool:0', quote='多伦多')],
+                analysis='本人询问地点，检索原话回答多伦多。', decision='accept', reason='')]))
+        if '独立质检员' in messages[0]['content'] or '独立审查员' in messages[0]['content']:
+            assert self.name == (REVIEW_CLIENT or 'private')
+            payload = json.loads(messages[1]['content'])
+            material = json.dumps(payload['generation_material'], ensure_ascii=False)
+            assert '多伦多' in material and 'test identity' in material and 'tool_result' in material
+            lookup_payloads = [json.loads(turn['content']) for turn in payload['generation_material']
+                               if turn['content'].startswith('{') and 'tool_results' in json.loads(turn['content'])]
+            assert lookup_payloads
+            for lookup_payload in lookup_payloads:
+                check_lookup_sources(lookup_payload['tool_results'])
+            check_self_profile(payload, material)
+            return '{"decision":"allow","issues":[]}'
+        if 'tool_result' in messages[-1]['content']:
+            assert self.name == 'private'
+            assert '多伦多' in messages[-1]['content']
+            check_lookup_sources(json.loads(messages[-1]['content'])['tool_results'])
+            return json.dumps(dict(analysis='检索原话已说明地点，回答对方。', replies=['多伦多啊']))
+        return '{"tool_call":{"name":"search_chat_history","arguments":{"query":"小胖","top_k":1}}}'
+
+class DraftRuntime:
+    def __init__(self, instance, **options):
+        if WITH_SOURCE:
+            self.inputs = SimpleNamespace(_sent_reply_index=ReplyIndex(), sources=SimpleNamespace(
+                files=[Path(__file__).parents[2] / 'messages.jsonl'], check=lambda: None))
+        self.binding = dict(instance=instance, generator='g-test', data='d-test',
+            config_sha256='a'*64, sources_sha256='b'*64)
+        self.generator = SimpleNamespace(_background=Background(),
+            _llm={name: Client(name) for name in ('private', 'group')})
+        self.generator._builder = SimpleNamespace(
+            identity=SimpleNamespace(name=SELF_NAME) if SELF_NAME else None)
+        self.original_builder = self.generator._builder
+    def update_sent_replies(self, evidence):
+        assert evidence == []
+        self.inputs._sent_reply_index.ready = True
+    def draft(self, request):
+        assert self.generator._builder is self.original_builder
+        case = OnlineCase(request['input'])
+        background = self.generator._background
+        client = self.generator._llm['private']
+        messages = [background.message(case, client), dict(role='user', content='他去哪了')]
+        replies = background.generate(case, messages, client, False, lambda: None)['replies']
+        return dict(request_id=request['request_id'], binding=self.binding, draft_only=True,
+            sent=False, status='draft', replies=replies)
+    def close(self): pass
+''')
+    draft_path = worker_repository / 'src/generator/draft.py'
+    draft_path.write_text('SELF_NAME = ' + repr(self_name) + '\nREVIEW_CLIENT = ' + repr(review_client)
+                         + '\nWITH_SOURCE = ' + repr(with_source)
+                         + '\nWITH_LEDGER = ' + repr(with_ledger) + '\n' + draft_path.read_text())
+    history = tmp_path / 'lookup.db'
+    with sqlite3.connect(history) as db:
+        db.execute('CREATE TABLE chatrooms (id INTEGER PRIMARY KEY, chatroom_id TEXT, display_name TEXT, chat_type TEXT)')
+        db.execute("INSERT INTO chatrooms VALUES (1,'private-fat','小胖','private')")
+        db.execute('CREATE TABLE messages (id INTEGER PRIMARY KEY, chatroom_id INTEGER, wxid TEXT, '
+                   'sender_display_name TEXT, is_self INTEGER, content TEXT, create_time REAL, '
+                   'observed_at REAL, created_at REAL, is_revoked INTEGER, message_type TEXT)')
+        db.execute("INSERT INTO messages VALUES (1,1,'fat','小胖',0,'多伦多',900,900,900,0,'text')")
+        db.execute("INSERT INTO messages VALUES (2,1,'self','自己',1,'old bot reply',890,890,890,0,'text')")
+    profile = tmp_path / 'self-profile.json'
+    profile.write_text(json.dumps(dict(self_name='配置中的本人', facts=[dict(
+        value='test self profile marker', source='user update', known_at=950,
+        chat_type='private', source_chat_ids=['source-test'])])))
+    config = tmp_path / 'lookup.json'
+    ledger = tmp_path / 'ledger.db'
+    if with_ledger:
+        with sqlite3.connect(ledger) as db:
+            db.execute('CREATE TABLE tick_log (id INTEGER PRIMARY KEY, created_at TEXT, '
+                       'session_input_messages_json TEXT, replies_sent_json TEXT, send_success INTEGER)')
+    config.write_text(json.dumps(dict(repository=str(worker_repository), instance='test',
+        direct_context=True, review_client=review_client, timeout_seconds=10, sent_replies_history_db=str(history),
+        sent_replies_db=str(ledger) if with_ledger else None,
+        source_chat_ids={'private-fat': 'raw-fat'},
+        online_lookup=dict(history_days=7, max_calls=3, web_enabled=False, self_profile_file=str(profile)))))
+    generator = DigitalHumanReplyGenerator(**load_digital_human_config(config))
+    try:
+        result = generator.generate([message(text='他去哪了', create_time=1000)], [])
+        assert result == ['多伦多啊']
+        response = json.loads(generator.last_raw_response)
+        assert response['lookup_calls'][0]['result']['matches'][0]['source_chat_id'] == 'private-fat'
+        assert response['binding']['online_lookup']['parameters']['web_enabled'] is False
+        assert response['binding']['online_lookup']['history_reply_source']['enabled'] is with_source
+        assert len(response['binding']['online_lookup']['preparation_sha256']) == 64
+        assert len(response['binding']['online_lookup']['self_profile_sha256']) == 64
+        assert 'prompt_rules' not in response['binding']['online_lookup']
+        assert response['binding']['online_lookup'].get('review_client') == (
+            dict(model='test', client=review_client) if review_client else None)
+        assert response['information_reviews'][0]['decision'] == 'accept'
+        assert generator.last_generation_trace[-1]['decision'] == 'allow'
+        result = generator.generate([message(text='他去哪了', create_time=1000),
+            message(text='还是说那个地方', create_time=1010)], [])
+        assert result == ['多伦多啊']
+        response = json.loads(generator.last_raw_response)
+        assert response['lookup_calls'] == []
+        assert response['recalled_lookup_calls'][0]['input_cutoff'] == 1000
+        assert response['recalled_lookup_calls'][0]['result']['matches'][0]['source_chat_id'] == 'private-fat'
+        assert response['information_reviews'][0]['checks'][0]['evidence'][0]['source'] == 'tool:0'
+        assert generator.last_generation_trace[-1]['decision'] == 'allow'
+        response = generator._client.draft(dict(chat_type='private', source_chat_id='group',
+            context=[dict(text='他去哪了', timestamp=1000)]))
+        assert response['replies'] == ['多伦多啊']
+        assert response['information_reviews'][0]['decision'] == 'accept'
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize('source', ['recent', 'archive'])
+def test_shared_worker_binds_send_evidence_and_generator_once(worker_repository, tmp_path, monkeypatch, source):
     import sqlite3
     database = tmp_path / 'cases.db'
     with sqlite3.connect(database) as connection:
@@ -615,7 +1057,11 @@ def test_shared_worker_binds_send_evidence_and_generator_once(worker_repository,
         connection.execute('CREATE TABLE messages (chatroom_id INTEGER, observed_at REAL, create_time REAL, '
                            'content TEXT, sender_display_name TEXT, is_self INTEGER)')
         connection.execute("INSERT INTO chatrooms VALUES (1,'_chats_same_name_a')")
-        connection.execute("INSERT INTO messages VALUES (1,1783310300.25,NULL,'observed','Alice',0)")
+        if source == 'recent':
+            connection.execute("INSERT INTO messages VALUES (1,1783310300.25,NULL,'observed','Alice',0)")
+    if source == 'archive':
+        (worker_repository / 'messages.jsonl').write_text(json.dumps(dict(source_chat_id='group-1',
+            timestamp=1783310300.25, text='observed', sender='Alice', is_self=False, time_basis='first_observed')))
     monkeypatch.setattr('src.reply.digital_human._ROOT', tmp_path)
     config_path = tmp_path / 'digital_human.json'
     config_path.write_text(json.dumps(dict(repository=str(worker_repository), instance='test',
@@ -631,7 +1077,7 @@ def test_shared_worker_binds_send_evidence_and_generator_once(worker_repository,
                  '["new bot reply"]'))
         second = client.draft(dict(text='second', chat_type='private'))
         third = client.draft(dict(text='third', chat_type='private'))
-        assert 'sent_replies' not in first['binding']
+        assert first['binding']['sent_replies'] == dict(sent_count=1)
         assert second['binding']['sent_replies'] == dict(sent_count=2)
         assert client.binding == second['binding'] == third['binding']
         state = json.loads(client._runtime.clients['private'].chat([dict(content='inspect')]))
@@ -719,14 +1165,33 @@ def test_shared_worker_does_not_wait_for_silent_draft_or_reuse_it_next_turn(pref
         generator.close()
 
 
-@pytest.mark.parametrize('fault', ['exit', 'timeout'])
-def test_shared_worker_failure_closes_process_without_fallback(worker_repository, fault):
+@pytest.mark.parametrize('keep_worker', [False, True])
+def test_worker_request_error_reuses_process_only_when_requested(worker_repository, keep_worker):
+    from src.reply.dh_runtime import WorkerRequestError
+
+    with DigitalHumanDraftClient(worker_repository, 'test', timeout=10) as client:
+        process = client._runtime._process
+        failure = WorkerRequestError if keep_worker else DigitalHumanError
+        with pytest.raises(failure, match='DH worker 失败：ValueError'):
+            client.draft(dict(text='request-error', chat_type='private'),
+                         keep_worker_on_request_error=keep_worker)
+        if keep_worker:
+            assert client.draft(dict(text='next', chat_type='private'))['pid'] == process.pid
+        else:
+            assert client._runtime is None and process.poll() is not None
+
+
+@pytest.mark.parametrize('fault', ['exit', 'timeout', 'wrong-request'])
+@pytest.mark.parametrize('keep_worker', [False, True])
+def test_shared_worker_failure_closes_process_without_fallback(worker_repository, monkeypatch, fault, keep_worker):
     client = DigitalHumanDraftClient(worker_repository, 'test', timeout=10)
     runtime = client._runtime
     process = runtime._process
     runtime.timeout = 0.05
+    if fault == 'wrong-request':
+        monkeypatch.setattr(runtime, '_receive', lambda _: dict(type='error', id='wrong', error='ValueError'))
     with pytest.raises(DigitalHumanError):
-        client.draft(dict(text=fault, chat_type='private'))
+        client.draft(dict(text=fault, chat_type='private'), keep_worker_on_request_error=keep_worker)
     assert client._runtime is None and runtime._process is None and process.poll() is not None
     with pytest.raises(DigitalHumanError, match='关闭'):
         client.draft(dict(text='after', chat_type='private'))
@@ -782,7 +1247,7 @@ def test_bot_adapter_reuses_runtime_and_cuts_off_later_reply(endpoint, is_group)
     assert generator._client is None and runtime.closed
 
 
-@pytest.mark.parametrize('boundary', ['missing_id', 'synthetic_id', 'mixed_ids', 'missing_target', 'too_many_targets',
+@pytest.mark.parametrize('boundary', ['missing_id', 'synthetic_id', 'mixed_ids', 'missing_target',
                                      'missing_time', 'unknown_role', 'unknown_type'])
 def test_bot_adapter_rejects_unsupported_input_without_drafting(endpoint, monkeypatch, boundary):
     target = message()
@@ -795,8 +1260,6 @@ def test_bot_adapter_rejects_unsupported_input_without_drafting(endpoint, monkey
         context.insert(0, message(chatroom_id='another-chat'))
     elif boundary == 'missing_target':
         context = [message()]
-    elif boundary == 'too_many_targets':
-        context.extend(message(create_time=101+i) for i in range(200))
     elif boundary == 'missing_time':
         target.create_time = None
     elif boundary == 'unknown_role':
@@ -806,8 +1269,7 @@ def test_bot_adapter_rejects_unsupported_input_without_drafting(endpoint, monkey
     factory = Mock()
     monkeypatch.setattr('src.reply.digital_human.DigitalHumanDraftClient', factory)
     generator = DigitalHumanReplyGenerator(endpoint, 'test')
-    targets = [target, context[-1]] if boundary == 'too_many_targets' else [target]
-    assert generator.generate(targets, context) == []
+    assert generator.generate([target], context) == []
     assert generator.last_generation_failed is True
     factory.assert_called_once()
     factory.return_value.draft.assert_not_called()

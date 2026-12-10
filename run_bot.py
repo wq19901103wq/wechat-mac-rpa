@@ -67,47 +67,66 @@ class SingleInstanceLock:
 
 def main():
     with SingleInstanceLock():
-        print("=" * 60)
-        print("🤖 wechat-twin Bot")
-        print("=" * 60)
-        print("配置:")
-        digital_human = load_digital_human_config()
-        print(f"  • 私聊/群聊: digital-human production ({digital_human['instance']})")
-        print(f"  • 仓库: {digital_human['repository']}")
-        print(f"  • 请求超时: {digital_human['timeout']}s；失败不回退旧生成器")
-        print("  • 消息来源: 微信窗口截图 / OCR")
-        interval = 5.0
-        print(f"  • 轮询: 每 {interval:.0f} 秒")
-
-        try:
-            bot = WeChatBot(
-                profile=PROFILE_WECHAT_MAC_1760X1280,
-            )
-        except Exception:
-            get_logger().error("Bot 启动失败", exc_info=True)
-            raise
+        bot = None
 
         def _request_stop(signum, _frame):
-            print(f"\n👋 收到信号 {signum}，将在当前 tick 结束后停止...")
-            bot.running = False
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                signal.signal(sig, signal.SIG_IGN)
+            if bot is not None:
+                bot.running = False
+            print(f"\n👋 收到信号 {signum}，正在中断当前处理并停止...")
+            raise KeyboardInterrupt
 
-        signal.signal(signal.SIGTERM, _request_stop)
-        signal.signal(signal.SIGINT, _request_stop)
+        previous_handlers = {sig: signal.signal(sig, _request_stop)
+                             for sig in (signal.SIGTERM, signal.SIGINT)}
 
         try:
+            print("=" * 60)
+            print("🤖 wechat-twin Bot")
+            print("=" * 60)
+            print("配置:")
+            digital_human = load_digital_human_config()
+            print(f"  • 私聊/群聊: digital-human production ({digital_human['instance']})")
+            print(f"  • 仓库: {digital_human['repository']}")
+            print(f"  • 请求超时: {digital_human['timeout']}s；失败不回退旧生成器")
+            print("  • 消息来源: 微信窗口截图 / OCR")
+            interval = 5.0
+            print(f"  • 轮询: 每 {interval:.0f} 秒")
+
+            try:
+                bot = WeChatBot(
+                    profile=PROFILE_WECHAT_MAC_1760X1280,
+                )
+            except Exception:
+                get_logger().error("Bot 启动失败", exc_info=True)
+                raise
+
             bot.run_auto(interval=interval)
         except KeyboardInterrupt:
-            bot.running = False
+            pass
         finally:
-            print("\n👋 正在保存状态并停止后台任务...")
+            for sig in previous_handlers:
+                signal.signal(sig, signal.SIG_IGN)
             try:
-                bot.generator.close()
-            except Exception as e:
-                _logger.warning("关闭 digital-human 失败: %s", e)
-            bot.save_sessions()
-            if hasattr(bot, 'memory_engine') and bot.memory_engine:
-                bot.memory_engine.shutdown()
-            bot.running = False
+                if bot is not None:
+                    bot.running = False
+                    print("\n👋 正在保存状态并停止后台任务...")
+                    try:
+                        bot.generator.close()
+                    except Exception as e:
+                        _logger.warning("关闭 digital-human 失败: %s", e)
+                    try:
+                        bot.save_sessions()
+                    except Exception as e:
+                        _logger.warning("保存状态失败: %s", e)
+                    try:
+                        if getattr(bot, 'memory_engine', None) is not None:
+                            bot.memory_engine.shutdown()
+                    except Exception as e:
+                        _logger.warning("关闭记忆后台任务失败: %s", e)
+            finally:
+                for sig, handler in previous_handlers.items():
+                    signal.signal(sig, handler)
 
 
 if __name__ == "__main__":

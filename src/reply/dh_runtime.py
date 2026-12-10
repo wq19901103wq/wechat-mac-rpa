@@ -12,9 +12,17 @@ import time
 from threading import Lock, Thread
 import uuid
 
+from . import pipeline_log
+
 
 _logger = logging.getLogger(__name__)
 _LIMIT = 16 * 1024 * 1024
+
+
+class WorkerRequestError(RuntimeError):
+    def __init__(self, remote_type):
+        self.remote_type = remote_type
+        super().__init__("DH worker 失败：" + str(remote_type))
 
 
 class _RemoteClient:
@@ -32,7 +40,7 @@ REVIEW_TIMEOUT_SECONDS = 300
 class WorkerRuntime:
     def __init__(self, repository, instance, *, timeout, instances_root, settings_file=None, env_file=None,
                  generator_ref=None, data_ref=None, sent_replies_db=None, source_chat_ids=None,
-                 sent_replies_history_db=None):
+                 sent_replies_history_db=None, online_lookup=None, review_client=None):
         self.timeout = timeout
         self._lock = Lock()
         self._responses = queue.Queue()
@@ -46,7 +54,7 @@ class WorkerRuntime:
             generator=generator_ref, data=data_ref,
             sent_replies_db=str(sent_replies_db) if sent_replies_db is not None else None,
             sent_replies_history_db=str(sent_replies_history_db) if sent_replies_history_db is not None else None,
-            source_chat_ids=source_chat_ids)
+            source_chat_ids=source_chat_ids, online_lookup=online_lookup, review_client=review_client)
         try:
             self._process = subprocess.Popen(command, cwd=repository, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
@@ -61,8 +69,9 @@ class WorkerRuntime:
             self.client_identity = ready["client_identity"]
             self.clients = {key: _RemoteClient(self, key, model)
                 for key, model in ready["models"].items()}
-            _logger.info("DH worker ready pid=%s source=%s data=%s sent_replies=%s",
-                         self._process.pid, self.source, self.binding.get("data"), self.binding.get("sent_replies"))
+            _logger.info("DH worker ready pid=%s source=%s data=%s sent_replies=%s online_lookup=%s",
+                         self._process.pid, self.source, self.binding.get("data"), self.binding.get("sent_replies"),
+                         bool(self.binding.get("online_lookup")))
         except BaseException:
             self.close()
             raise
@@ -105,11 +114,12 @@ class WorkerRuntime:
         self._process.stdin.flush()
 
     def call(self, operation, *, timeout=None, **payload):
-        with self._lock:
+        with self._lock, pipeline_log.step("bridge." + operation, payload) as record:
             if self._process is None or self._process.poll() is not None:
                 raise RuntimeError("DH worker 已关闭")
             request_id = uuid.uuid4().hex
-            self._send(dict(id=request_id, operation=operation, **payload))
+            self._send(dict(id=request_id, operation=operation,
+                            pipeline_context=pipeline_log.context(), **payload))
             wait = self.timeout if timeout is None else timeout
             deadline = time.monotonic() + wait
             while True:
@@ -126,7 +136,8 @@ class WorkerRuntime:
                     self.close()
                     raise ValueError("DH worker 响应请求不符")
                 if response.get("type") == "error":
-                    raise RuntimeError("DH worker 失败：" + str(response.get("error")))
+                    raise WorkerRequestError(response.get("error"))
+                record.result = response["result"]
                 return response["result"]
 
     def draft(self, request, *, review=None):

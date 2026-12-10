@@ -2,7 +2,7 @@
 
 First off, thanks for taking the time to contribute! 🎉
 
-This document outlines how to contribute to the project.
+See [AGENTS.md](AGENTS.md) for the project workflow and authorization to run tests. Use the [documentation index](docs/INDEX.md#maintenance) to find where to maintain project guidance.
 
 ## Ways to Contribute
 
@@ -19,9 +19,8 @@ This document outlines how to contribute to the project.
 2. **Clone** your fork: `git clone https://github.com/<your-username>/wechat-mac-rpa.git`
 3. **Create a branch**: `git checkout -b feature/your-feature-name`
 4. **Make your changes**
-5. **Run tests**: `python3 -m pytest src/tests -v`
-6. **Commit**: Use clear, descriptive commit messages
-7. **Push** and open a Pull Request
+5. **Commit** with a clear, descriptive message
+6. **Push** and open a Pull Request
 
 ## Development Setup
 
@@ -40,9 +39,6 @@ pip install -r requirements-dev.txt
 # Copy config template
 cp .env.example .env
 # Edit .env with your API keys
-
-# Run tests
-python3 -m pytest src/tests/ -v
 ```
 
 ## Code Style
@@ -81,7 +77,6 @@ How the bot should format its response.
 - Keep PRs focused — one feature or fix per PR
 - Include a clear description of what changed and why
 - If adding a new feature, update relevant documentation
-- Make sure all tests pass before submitting
 - If your PR addresses an issue, reference it: `Fixes #123`
 
 ## Reporting Bugs

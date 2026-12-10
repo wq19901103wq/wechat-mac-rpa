@@ -1,5 +1,7 @@
 # Bot Module Spec
 
+> 历史文档，记录原 `WeChatBot` 构造参数和主循环。现行流程见 [Bot 编排设计](../ARCHITECTURE.md#211-bot-orchestrator-l5)和[主循环代码](../../../src/bot/wechat_bot.py)。
+
 ## 1. 模块职责
 主循环编排器：协调感知层、会话层、回复层、动作层，执行 `tick()` → `perceive` → `merge` → `decide` → `reply` → `send` 的完整链路。
 

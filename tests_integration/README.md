@@ -1,5 +1,7 @@
 # 微信 OCR 测试套件
 
+测试、截图和复现的执行授权见本机 [AGENTS.md](../AGENTS.md)。
+
 ## 测试框架
 
 当前测试基于 `pytest`，覆盖 `src/` 模块化架构和 `tests_integration/` 外部测试套件。
@@ -11,7 +13,7 @@
 python3 -m pytest src/tests/ -v
 ```
 
-### 运行 OCR 质量 Benchmark（推荐）
+### 运行 OCR 质量 Benchmark
 ```bash
 # 使用私有缓存（不调用 API）
 python3 scripts/run_private_benchmarks.py
@@ -39,15 +41,16 @@ python3 tests_integration/test_integration.py
 
 真实 Fixture 存放在 Git 忽略的 `data/private_benchmarks/ocr/fixtures/`，不会进入公开仓库。
 
-## 当前测试用例
+## 测试用例入口
 
-| 测试套件 | 位置 | 数量 | 说明 |
-|---------|------|------|------|
-| 内部单元测试 | `src/tests/` | 148+ | 模块化架构各层单元测试 |
-| OCR 质量 Benchmark | `src/benchmarks/ocr_quality.py` | 33 | 私有真实截图与缓存评估 |
-| 真实场景回归 | `tests_integration/test_real_scene_extraction.py` | - | 基于真实截图的回归验证 |
+| 测试套件 | 位置 | 说明 |
+|---------|------|------|
+| 内部单元测试 | `src/tests/` | 模块化架构各层单元测试 |
+| OCR 质量 Benchmark | `src/benchmarks/ocr_quality.py` | 私有真实截图与缓存评估 |
+| 真实场景回归 | `tests_integration/test_real_scene_extraction.py` | 基于真实截图的回归验证 |
 
-## 当前私有缓存快照
+<a id="historical-ocr-cache"></a>
+## 历史私有缓存快照
 
 | 指标 | 数值 |
 |------|------|
@@ -58,22 +61,11 @@ python3 tests_integration/test_integration.py
 | Sender 平均准确率 | 89.1% |
 | Text 平均准确率 | 90.9% |
 
-严格整 case 通过要求聊天名、消息数、全部 sender 均正确，且 text 正确率至少 80%；它不等于文字 OCR 准确率。代表性场景与已知回归挑战不合并展示。
+快照中的整题通过要求同时满足聊天名、消息数、发送者和文字识别条件。现行判定和阈值见 [OCR Benchmark 实现](../src/benchmarks/ocr_quality.py)。
 
 ## 添加回归测试
 
-发现新的识别错误时：
-1. 保存错误截图到 `data/private_benchmarks/ocr/fixtures/`
-2. 编写同名 `.json` 描述预期结果
-3. 运行 `python3 scripts/run_private_benchmarks.py --refresh ocr` 生成缓存
-4. 重新生成报告验证
-
-## 测试标准
-
-- 聊天名称准确率 >= 90%
-- 发送者类型识别率 >= 85%
-- 消息数量准确率 >= 90%
-- 消息内容准确率 >= 80%
+将已取得的错误截图存入 `data/private_benchmarks/ocr/fixtures/`，用同名 `.json` 记录预期结果。
 
 ## 文件位置
 

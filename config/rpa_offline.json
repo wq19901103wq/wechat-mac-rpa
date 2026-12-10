@@ -1,0 +1,7 @@
+{
+  "workers_per_arm": 8,
+  "reuse_judge": true,
+  "reuse_judge_seal": true,
+  "reuse_knowledge": true,
+  "reuse_delivery": true
+}

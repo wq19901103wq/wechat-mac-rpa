@@ -1,5 +1,7 @@
 # OCR 错误案例管理指南
 
+> 历史资料。以下 `tests/` 命令记录早期 OCR 案例管理方案。现行入口见 [微信 OCR 测试套件](README.md) 和 [故障排查索引](../docs/04-troubleshooting/INDEX.md#testing-references)。
+
 ## 概述
 
 当 OCR 识别出现错误时，自动保存错误案例以便后续修复和回归测试。

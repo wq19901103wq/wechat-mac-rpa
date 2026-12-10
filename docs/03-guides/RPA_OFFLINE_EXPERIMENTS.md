@@ -1,0 +1,138 @@
+# RPA 离线实验与测速
+
+新一轮 Judge 或 Gen 迭代从[现行 SOP 入口](#iteration-sop)开始。RPA 批跑和测速从[配置与入口](#config-sources)开始。已有 RPA 对照从原检查点续跑，旧发送审核导致的草稿缺分可用原入口补分。
+
+[项目文档索引](../INDEX.md) · [查历史迭代记录](../INDEX.md#iteration-history)
+
+<a id="iteration-sop"></a>
+## 现行 SOP 入口
+
+从本机 `config/digital_human.json` 的 `repository` 定位 Digital Human 工作区，打开该工作区的 `docs/`。表中快捷链接对应两个仓库相邻的布局。先查[历史迭代记录](../INDEX.md#iteration-history)，再从[实例指针和 Data 清单](#current-experiment-data)读取本轮版本和题集。在 RPA 里执行测试、回放、复核或独立评测，按 [RPA 授权约定](../../AGENTS.md)取得用户对该项的明确授权。
+
+| 要做什么 | 所属文档 |
+| --- | --- |
+| <a id="judge-sop"></a>迭代 Judge、定位错判、比较同一批回复、记录与采用 | [Judge SOP](../../../digital-human/docs/SOP-JUDGE.md) |
+| <a id="gen-sop"></a>迭代 Gen（C0）、配对生成、用冻结 Judge 评分 | [Gen SOP](../../../digital-human/docs/SOP-GEN.md) |
+| <a id="performance-sop"></a>查性能预算、profile 与续跑 | [性能 SOP](../../../digital-human/docs/SOP-PERFORMANCE.md) |
+| 查通用实验流程、冒烟和评测授权、采用的停止边界 | [共同 SOP](../../../digital-human/docs/SOP.md) · [授权边界](../../../digital-human/docs/SOP.md#verification-authorization) · [仅评测时如何停止](../../../digital-human/docs/SOP.md#evaluation-only) |
+| Digital Human 任务并发、独立 worker 限流后续接 | [调度操作](../../../digital-human/docs/ASYNC-ITERATION.md#提交和启用) · [暂停与恢复](../../../digital-human/docs/ASYNC-ITERATION.md#暂停与恢复) |
+| 查新旧 Data 的用途与隔离规则 | [共同 SOP 的版本与题集来源](../../../digital-human/docs/SOP.md#version-sources) · [本轮数据入口](#current-experiment-data) |
+
+<a id="digital-human-iteration-history"></a>
+### Digital Human 迭代记录
+
+- 从下面的本机配置定位实例。在实例 `experiments/<实验 ID>/` 读 `spec.json`、`state.json` 和 `bill.md`，需要解释错判时再读已有逐题记录和 `traces/`。
+- 通过实验定义找到 `judge_eval/` 下的冻结评测包。复用时依据包内 Data、Gen、材料和回复绑定。查采用决定用 `pointers.json` 里的指针与采用记录。
+
+<a id="iteration-records"></a>
+### 每轮记录规则
+
+1. Gen、Judge、Data 或 RPA 流程开一轮，就在对应实验账单、Data 清单或现有项目记录里写日期或轮次、要解决的问题、具体改动和适用范围。引用两版版本、输入和配置的原件。暂停或交接时补当前进度与续接位置。
+2. 用户提出意见、纠正或选择时，追加到[私有意见账本（本机）](../../data/reply-quality-knowledge/USER_SOURCES.md)。写原话或选项、来源、涉及的轮次或规则、适用范围和处理状态。可定位历史消息时保留原始引用。后来变更的意见保留原条目，并链接到接替它的决定。
+3. 收尾时在原记录写已有结果、缺项、是否采用及原因，链接本轮相关用户意见和产物。未采用、暂停、未完成、无有效对照或没有观察到变化的轮次同样留档。已有结果和配置由原件维护，索引只提供入口。群聊 Gen 按[问题索引](reply-quality/EVIDENCE_INDEX.md#e13)登记，其他方向从[历史迭代索引](../INDEX.md#iteration-history)进入。
+
+<a id="judge-self-continuation"></a>
+### Judge 旧轮次：本人话题延续
+
+四版内部留出对照依次尝试同命题且角色一致、高连续性、独占字对占比，以及从已有资料取回复承接对象。各版新增特征用于树分裂的次数为 0，逐题判定没有翻转。前三版未达到当轮预先冻结的条件，第四版只记录观察。这四版内部对照均未新增模型请求，正式千题对照与采用均未执行。[提案](../../data/judge-iteration-20261204/proposal.md) · [第一版](../../../digital-human/instances/qianwang/analysis/judge-self-continuation-20261204/training-report/report.md) · [第二版](../../../digital-human/instances/qianwang/analysis/judge-self-continuation-20261204/training-report-v2/report.md) · [第三版](../../../digital-human/instances/qianwang/analysis/judge-self-continuation-20261204/training-report-v3/report.md) · [第四版](../../../digital-human/instances/qianwang/analysis/judge-self-continuation-20261204/training-report-v4/report.md) · [用户关于 Judge 训练的意见](../../data/reply-quality-knowledge/USER_SOURCES.md#c37)
+
+<a id="current-experiment-data"></a>
+## 当前实验数据与版本
+
+1. 在 RPA 的本机 `config/digital_human.json` 读取 `repository`、`instances_root` 和 `instance`，找到对应 Digital Human 工作区及实例。[配置示例](../../config/digital_human.json.example)
+2. 从该实例的 `pointers.json` 读取 `data` 和版本指针。`production_gen`、`production_judge` 是已采用版本。Digital Human 的常规开发对照从所迭代组件的 `iteration_gen` 或 `iteration_judge` 起步，对照生产时用对应的 `production_*`。迭代 Judge 时固定生产 Gen，迭代 Gen 时固定生产 Judge。
+3. 打开实例的 `data/<data>/purposes.json`，在 `roles` 里按用途查题。Judge 训练用 `judge_training`，Judge 开发对照用完整的 `judge_development`，Gen（C0）开发对照用 `development`，独立正式评测用 `fixed_test`。题集文件、总题数、群聊与私聊分布、指纹都从对应条目读取。
+
+已经冻结的实验从本轮清单和检查点恢复。共同 SOP 开头的日期修订记录当时的版本。历史 RPA C0 开发和正式对照各有冻结题集，当前 Judge 开发题数只查 `judge_development`。已有 RPA C0 对照的版本、题集和材料见[基线清单](../../data/reply-quality-20261124/formal-rpa-baseline/manifest.json)与 [A/B 实验定义](../../data/reply-quality-20261124/rpa-g0245-ab/spec.json)。[旧 C0 配置](../../config/current_c0.json)和[旧 Judge 配置](../../config/current_judge.json)供仍依赖它们的 RPA 旧入口使用。
+
+<a id="youzi-data-history"></a>
+柚子群 2 的 v3 开发补充包已按用户反馈扩到 30 题，其中 27 道日常群聊、3 道安排边界题，明确等本人确认安排的正例为 0。补充包独立统计，冻结的 Data 题集仍从上面的用途清单读取。[补充包清单](../../data/reply-quality-20261202/arrangement-youzi-v3/manifest.json) · [用户补题意见](../../data/reply-quality-knowledge/USER_SOURCES.md#c34)
+
+<a id="benchmark"></a>
+## 从生成到评分的测速
+
+测速用 `run <结果目录名>`，读取离线运行配置。两版各自写入逐题结果，成功评分吞吐按两版的新增成功评分总数计算。[测速脚本](../../scripts/run_rpa_speed_benchmark.sh)
+
+<a id="config-sources"></a>
+## 配置来源与改动联动表
+
+正式连续 A/B 和新建共享测速共用一份运行配置。改默认并发只改 `workers_per_arm`，单位是每版路数，两版总并发是该值的两倍。缓存也在同一文件中维护。确需单独配置的入口在下表记录修改位置。[离线运行配置](../../config/rpa_offline.json)
+
+正式每次启动都从配置生成一份 `shared-index/<session>/start.json`，两版子进程读取同一份快照。正式 summary 的 `runtime_settings` 指向该文件。旧正式命令里的 `--workers-per-arm` 和旧测速脚本末尾的并发数字只作兼容。测速续跑直接从原结果目录的 `start.json` 读取并发、样本和缓存设置。[正式连续 A/B](../../data/reply-quality-20261124/rpa-g0245-formal/continuous.py) · [测速脚本](../../scripts/run_rpa_speed_benchmark.sh)
+
+配置通过共同来源传递，入口无需再比对重复选项。新增任何前置校验，包括条件不符就拒绝运行，均须用户明确同意。[项目规则](../../AGENTS.md#karpathy-铁律)
+
+| 要改什么 | 当前来源与需要联动的入口 |
+| --- | --- |
+| 默认并发 | 改 `workers_per_arm` 即可供正式连续 A/B 和新建共享测速共用。测速续跑从原快照取并发。底层测速运行器的 `shared2`、`shared16` 是可显式调用的历史诊断档位，数字为两版合计。[离线运行配置](../../config/rpa_offline.json) · [测速运行器](../../scripts/rpa_speed/benchmark.py) |
+| 公共索引、Judge / Wiki 缓存 | 两个入口都通过同一共享实现为两版提供一份公共索引。改缓存看 `reuse_judge`、`reuse_judge_seal`、`reuse_knowledge`、`reuse_delivery`。测速续跑从原快照取缓存开关。[离线运行配置](../../config/rpa_offline.json) · [共享 worker](../../scripts/rpa_speed/shared_workers.py) |
+| 审核与直评 | 正式 A/B 和新建共享测速共用[直评实现](../../scripts/rpa_speed/direct_score.py)，两版非空草稿直接进 Judge。共享测速可使用自己的生成内信息核对提示词副本。 |
+| Digital Human 分支与独立 worker 并发 | 按 [Digital Human 调度操作](../../../digital-human/docs/ASYNC-ITERATION.md#提交和启用) 设置每个任务的题目并发。RPA 的 `workers_per_arm` 供 RPA 正式连续 A/B 和共享测速读取。 |
+| C0、Judge、题集 | 按 [当前实验数据与版本](#current-experiment-data) 找来源。 |
+| 历史分批入口和单补基线 | 本机 `compare.py run` 的旧分批模式每版一路，也调用直评。[历史单补基线脚本](../../scripts/resume_formal_rpa_baseline.sh)传两路，走[历史基线脚本](../../data/reply-quality-20261124/formal-rpa-baseline/run.py)的生成、发送审核和评分路径，使用原磁盘索引缓存。当前正式 A/B 续跑和补分使用 `compare.py` 的连续入口。 |
+
+<a id="shared-materials"></a>
+## 公共索引和 Judge / Wiki 缓存
+
+[共享 worker](../../scripts/rpa_speed/shared_workers.py) 为两版复用一份冻结的回复示例检索索引，并把 Judge 资料快照、Wiki 扫描解析结果和交付材料缓存放在同一个共享进程。每题仍按自己的上下文检索、生成并由 Judge 评分。缓存随共享进程存在，重新拉起进程会重建内存缓存，逐题产物继续从磁盘复用。
+
+<a id="review"></a>
+## 审核与评分的调用边界
+
+[正式 A/B](../../data/reply-quality-20261124/rpa-g0245-formal/compare.py) 和[新建共享测速](../../scripts/rpa_speed/benchmark.py) 都在基线和实验两侧启用直评。非空草稿直接交给 Judge，跳过发送初审和复审。历史测速任务续跑从原目录的 `start.json` 读取 `direct_score`。
+
+| 日志字段或配置 | 作用与当前路径 |
+| --- | --- |
+| `review.primary`、`review.verify` | [发送初审和复审](../../src/reply/exposure_guard.py) 用于决定草稿能否发送。历史离线日志里的 `blocked` 可能出自这两个步骤，已有非空草稿可走正式补分入口。 |
+| `information_review` | [生成内的信息核对](../../src/reply/online_lookup.py) 判断草稿是否误用了已知信息、重复追问或只复述了上文，可以让生成器纠正草稿。适用的题目在生成阶段保留此步骤。审核按[用户确认的边界](reply-quality/REVIEW_BOUNDARIES.md#b01)处理，缺记录或来源本身应放行。 |
+| `worker.score` | Judge 为最终草稿产出真人／AI 判定。脚本核对 Judge 版本、配置和返回值，只把有有效判定的题记为 `scored`。 |
+| `start.json`、`binding.json` | 续跑用样本、版本和原运行设置对应已保存结果，防止两版或不同评分路径的结果混用。 |
+
+旧 16 路批次里，发送初审和复审各调用 15 次，单次耗时中位数分别约 18.6 和 24.0 秒。生成内核对发生了 18 次，单次中位约 21.2 秒，其中 15 次通过、2 次要求改稿、1 次因返回格式无效而重试。两次改稿分别涉及重复求证和换词复述。各阶段耗时按单次调用统计，批次吞吐按整段实际经过时间计算。[旧 16 路批次记录](../../data/reply-quality-20261124/rpa-speed-20261201/dev-shared16-wiki/summary.json)
+
+历史固定草稿另有信息核对放行、发送审核拦截的例子。两者对重复提问和复述的判据有重叠，生成内核对还会触发改稿，影响交给 Judge 的内容。[固定草稿记录](reply-quality/EVIDENCE_INDEX.md#e03)
+
+<a id="resume"></a>
+## 断点续跑与批次等待
+
+| 场景 | 现有入口与行为 |
+| --- | --- |
+| 已保存的离线测速中断 | [测速脚本](../../scripts/run_rpa_speed_benchmark.sh) 的 `resume <原结果目录名>` 恢复原任务的并发、样本、缓存和直评设置。保留 `scored`、`blocked`、`silence` 结果，补缺失和失败。全量已保存时直接返回。 |
+| 正式 A/B 续跑 | 本机 [compare.py](../../data/reply-quality-20261124/rpa-g0245-formal/compare.py) 的 `run --continuous` 模式。[调度实现](../../data/reply-quality-20261124/rpa-g0245-formal/continuous.py)按题读取已保存的基线，有有效基线的题按候选触发条件执行或复用基线。正式进度看分段 checkpoint 和 summary。 |
+| 旧发送审核导致正式配对缺分 | `compare.py run --backfill-scores` 只处理有效配对中被旧审核拦下的非空草稿。按同题、同 Judge 配置和完整有序回复复用已有评分，其余草稿直接送 Judge。评分逐条落盘，中断后用同一命令接着补。 |
+
+<a id="coverage"></a>
+## 正式对照的覆盖率与缺口
+
+先看 `summary-*.json` 的 `status`、`totals` 和 `by_chat_type`，再通过汇总列出的 `checkpoints` 找对应分段。逐题状态在 `checkpoint-*.json` 的 `rows`，其中 `base` 和 `candidate` 记录两版结果。[正式对照产物](#results)
+
+| 汇总字段 | 统计口径 |
+| --- | --- |
+| `scheduled` | 原定题数，包含已有结果、待处理和材料缺失的题。 |
+| `valid_pairs` | 两版按原条件可比较的题数，包含候选独立运行的 `paired` 和按规则复用基线的 `reused`。单侧和双侧静默也算配对。 |
+| `both_scored` | 两版均有 Judge 判定的配对数，是原真人／AI 指标的共同分母。各版回复或静默的组合见 `paired_outcomes`。 |
+
+`awaiting_baseline`、`awaiting_candidate` 表示待跑，对应的 `*_error` 表示运行失败。`silence` 表示该版没有输出回复，原 Judge 无草稿可评。历史网页缺档逐题先看基线，基线可用后才记录实验版的缺档。补这类题需要恢复对话当时的网页工具结果。用当前网页会改变冻结输入。
+
+2026-12-02 的 C0 正式对照记录共有 1000 道，运行状态为 `finished_with_gaps`。916 道有效配对，其中 677 道两版独立运行、239 道复用基线。825 道两版均有 Judge 判定，91 道至少一侧静默，其余 84 道缺历史网页结果。[千题汇总（本机）](../../data/reply-quality-20261124/rpa-g0245-formal/summary-1000.json)
+
+<a id="results"></a>
+## 已有结果、profile 与逐题追踪
+
+测速产物在本机 [测速目录](../../data/reply-quality-20261124/rpa-speed-20261201/)。在具体结果目录或它的 `resume-*/` 中，按问题读以下文件：
+
+| 要看什么 | 产物 |
+| --- | --- |
+| 两版成功评分数、端到端耗时、每小时成功评分、每阶段耗时 | `summary.json`。续跑汇总的吞吐按本段新增成功评分计算。 |
+| 生效的并发、缓存选项、索引启动和耗时 | `start.json`、`shared-index.json`、`shared-index.log`。正式连续 A/B 见 `shared-index/<session>/`。 |
+| Judge 材料和 Wiki 扫描、缓存准备与复用耗时 | `judge-preparation-profile.json`。字段按当轮启用的路径记录。 |
+| 单题卡在哪里、失败后重试了几次 | `base.log`、`candidate.log`，以及原目录各版的 `attempts.jsonl`、`results/` 和尝试记录中的 trace 路径。 |
+| 正式千题进度及同题配对 | [本机正式对照目录](../../data/reply-quality-20261124/rpa-g0245-formal/) 的 `checkpoint-*.json` 与对应题数的 `summary-*.json`（存在时）。 |
+| 旧发送审核补分 | 同目录的 `direct-scores/` 保存补分、复用评分和对应评分追踪。`pre-direct-score/` 保存补分前的 checkpoint 和汇总，逐题 checkpoint 中的 `supplemental_score` 指向补分记录。 |
+
+<a id="arrangement-ab"></a>
+2026-12-03 群聊安排漏答开发对照。候选只增加一条回复规则，优先答复正在等本人确认的时间、地点或是否参加。复用两版原草稿补齐 6 道题的评分，基线被识别为 AI 6 道，候选 5 道。第 94 题从识别翻为未识别，反向翻转 0 道。候选留在开发阶段，6 道题不足以判断稳定收益。[冻结设置](../../data/reply-quality-20261202/arrangement-ab/start.json) · [六题汇总](../../data/reply-quality-20261202/arrangement-ab/summary.json) · [柚子群 2 开发补充集](../../data/reply-quality-20261202/arrangement-youzi-v3/manifest.json)
+
+已保存的 [共享 16 路端到端结果](../../data/reply-quality-20261124/rpa-speed-20261201/dev-shared16-wiki/summary.json) 走旧审核路径，约 14 分 52 秒成功评分 15 次，即每小时约 60.5 次。草稿直评和 Wiki 交付缓存是在这批之后加入的。对应的 [两路记录](../../data/reply-quality-20261124/rpa-speed-20261201/dev-shared2-wiki/summary.json) 无成功评分，目前没有同口径的有效提速倍率。[评分资料准备记录](../../data/reply-quality-20261124/rpa-speed-20261201/judge-preparation-shared-records.json)显示，共享后 Wiki 扫描从 16 次降到 1 次，整段资料准备约从 1.47 秒降到 0.73 秒。
+
+这些本机目录与依赖受 Git 忽略。正式评测、补跑和任何验证的执行授权见 [项目规则](../../AGENTS.md)。
