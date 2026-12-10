@@ -1,15 +1,22 @@
 """Compatibility alias for the shared WeChat reader."""
+import re
 import sys
+import unicodedata
 from importlib import import_module
 
 _chat_utils = import_module("wechat_reader.utils.chat_utils")
 
-# wechat-reader pin (a3389af) 尚未包含 _chat_names_match（本地工作树已加，
-# 未推送）；消费方（bot/测试）依赖它，库缺失时用与本地版本一致的等价实现补齐。
+# wechat-reader pin (a3389af) 不含 _chat_names_match/_chat_name_key（仅存在于本地工作树，
+# 未推送）；消费方（bot/测试）依赖它们，库缺失时用与本地版本一致的等价实现补齐。
 try:
     getattr(_chat_utils, "_chat_names_match")
 except AttributeError:
-    from wechat_reader.utils.chat_utils import _chat_name_key
+
+    def _chat_name_key(name: str) -> str:
+        """比较可见聊天名，保留名字本身的数字前缀。"""
+        name = unicodedata.normalize("NFKC", name or "").replace("–", "—")
+        name = re.sub(r"\s+", "", name)
+        return re.sub(r"\(\d+\)$", "", name)
 
     def _chat_names_match(left: str, right: str) -> bool:
         """完整名须相等；仅显式省略号允许按可见前缀比较。"""
@@ -25,6 +32,7 @@ except AttributeError:
                     return True
         return False
 
+    _chat_utils._chat_name_key = _chat_name_key
     _chat_utils._chat_names_match = _chat_names_match
 
 sys.modules[__name__] = _chat_utils
