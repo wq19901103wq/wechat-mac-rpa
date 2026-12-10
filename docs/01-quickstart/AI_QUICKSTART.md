@@ -1,6 +1,6 @@
 # AI Quickstart: 微信 Mac RPA
 
-> 如果你是一名 AI Agent / 开发者，第一次接触这个项目，请从这里开始。
+> 先读 [项目规则](../../AGENTS.md)。有具体问题时，直接打开 [项目文档索引](../INDEX.md) 对应条目。安装、权限和首次启动见 [项目 README](../../README.md#快速开始)。
 
 ---
 
@@ -12,45 +12,25 @@
 - **处理**: 解析聊天布局 → 提取最新消息 → 判断是否需要回复
 - **输出**: 调用 LLM 生成回复 → 用 AppleScript 粘贴发送
 
-**当前稳定版本**: 模块化架构版（`src/bot/wechat_bot.py`）
+**Bot 入口**：[run_bot.py](../../run_bot.py) · [主循环](../../src/bot/wechat_bot.py) · [生成桥接](../03-guides/DIGITAL_HUMAN_DRAFT.md)
+
 **架构文档**: [`../02-architecture/ARCHITECTURE.md`](../02-architecture/ARCHITECTURE.md)
 
 ---
 
 ## 5 分钟上手
 
-### 1. 读三个文件
+### 1. 按任务加载文档
 
-按顺序读：
-1. [`../02-architecture/ARCHITECTURE.md`](../02-architecture/ARCHITECTURE.md) — 系统架构总览
-2. [`../04-troubleshooting/LESSONS_LEARNED.md`](../04-troubleshooting/LESSONS_LEARNED.md) — 踩坑记录（避免重复踩坑）
-3. 你负责的模块接口（见下方"模块速查"）
+- 改代码时看对应的 [模块与接口](../INDEX.md#runtime)。
+- 查异常时按 [症状与日志入口](../04-troubleshooting/INDEX.md) 读取已有记录。
+- 改回复生成、定位审核误拦或查离线结果时看 [回复质量](../INDEX.md#reply) 和 [离线实验](../INDEX.md#experiments)。
 
 ### 2. 修改代码前必读
 
 - **所有布局边界值**都在 `LayoutProfile` 里，不要硬编码
 - **去重逻辑**在 `ChatSession` 里，不要在 Bot 里写 `last_reply_content in text`
 - **发送消息**只能用 `pbcopy + Command+V`，**严禁**用 `keystroke "a"`
-
-### 3. 排查问题看日志
-
-```bash
-# 查看人类可读的运行日志
-tail -f ~/wechat-mac-rpa/data/logs/runtime_$(date +%Y%m%d).log
-
-# 查看结构化决策流水（机器解析）
-tail -f ~/wechat-mac-rpa/data/logs/execution.jsonl | jq .
-
-# 查看某个聊天的历史
-jq . ~/wechat-mac-rpa/data/history/测试群.jsonl
-```
-
-### 4. 测试
-
-```bash
-cd /path/to/wechat-mac-rpa
-python -m pytest src/tests -v
-```
 
 ---
 
@@ -67,12 +47,11 @@ python -m pytest src/tests -v
 | 布局配置（边界值、阈值） | `src/layout/profile.py` ✅ |
 | 会话/去重 | `src/session/chat_session.py` ✅ |
 | 回复策略 | `src/reply/policy.py` ✅ |
-| 回复生成 | `src/reply/generator.py` ✅ |
+| digital-human 回复生成桥接 | [dh_runtime.py](../../src/reply/dh_runtime.py) · [dh_worker.py](../../src/reply/dh_worker.py) |
 | 发送动作 | `src/action/message_sender.py` ✅ |
 | 主循环 | `src/bot/wechat_bot.py` ✅ |
 | 运行日志 | `src/logging/bot_logger.py` ✅ |
-| 聊天记录 | `src/storage/chat_history.py` ✅ |
-| 测试 | `tests/` 目录 ✅ |
+| 微信历史读取 | [共用微信历史](../03-guides/DIGITAL_HUMAN_DRAFT.md#共用微信历史) · [chat_history.py](../../src/reply/chat_history.py) |
 
 ---
 
@@ -104,18 +83,10 @@ Action发送 → 记录状态
 ## FAQ
 
 **Q: 为什么旧版本是 monolithic 的？**  
-A: 历史原因，为了快速迭代。核心逻辑验证完成后，已按 [`../02-architecture/ARCHITECTURE.md`](../02-architecture/ARCHITECTURE.md) 完成模块化拆分。旧版本 `core/auto_bot_vision_ocr_v2/v3/v4.py` 已删除，当前唯一入口是 `src/bot/wechat_bot.py`。
-
-**Q: 改了边界值后怎么验证？**  
-A: `tests/fixtures/errors/` 下有 23 个回归测试用例，要求：
-- 聊天名识别准确率 ≥ 95%
-- 发送者类型识别准确率 ≥ 90%
+A: 旧版为了快速迭代集中在单个脚本，后来按 [架构设计](../02-architecture/ARCHITECTURE.md) 拆分。现在由 [run_bot.py](../../run_bot.py) 启动 Bot。
 
 **Q: 出了问题怎么排查？**
-A: 三步定位法：
-1. `execution.jsonl` 搜 `"event":"decision"` 看是否决策跳过
-2. `execution.jsonl` 搜 `"event":"layout"` 看聊天名/气泡数是否正常
-3. `runtime_YYYYMMDD.log` 搜 `ERROR` 看异常堆栈
+A: 先按 [症状](../04-troubleshooting/INDEX.md#symptoms) 找对应章节，再看 [已有运行记录](../04-troubleshooting/INDEX.md#logs)。
 
 **Q: 新功能加在哪里？**  
 A: 先看它属于哪一层：

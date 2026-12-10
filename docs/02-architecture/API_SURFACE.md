@@ -1,6 +1,6 @@
-# API Surface 速查表（当前生产架构）
+# API Surface 速查表
 
-> 本文档描述的是当前实际代码的公共接口，可直接复制粘贴使用。
+> 按分层查接口及类型，签名以对应源码为准。当前回复生成的接口见 [digital-human 接入](../03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。
 > 下划线前缀的类/方法为内部实现，不推荐外部调用。
 
 ---
@@ -360,73 +360,13 @@ class VisionPipeline:
 
 ### `src/session/global_store.py`
 
-**定位**: L4 全局消息存储
-
-**公共接口**:
-```python
-from typing import Dict, List, Optional, Tuple
-
-@dataclass
-class ChatState:
-    chat_id: str
-    chat_name: str
-    is_group: bool = False
-    messages: List[ChatMessage] = field(default_factory=list)
-
-class GlobalStore:
-    def __init__(self, max_messages: int = 200, state_file: str = "data/global_state.json"): ...
-
-    def merge_tick(
-        self,
-        chat_name: str,
-        messages: List[ChatMessage],
-        mode: str = "ocr",
-        is_group: bool = False,
-    ) -> Tuple[ChatState, List[ChatMessage]]:
-        """合并 tick 检测到的消息，返回 (state, 未回复的消息列表)。"""
-
-    def mark_replied(self, chat_name: str, target_msg: ChatMessage, reply_text: str): ...
-
-    def inject_history(
-        self,
-        chat_name: str,
-        messages: List[ChatMessage],
-        mode: str = "weflow",
-        is_group: bool = False,
-    ) -> int:
-        """批量注入历史消息，返回注入的消息数量。"""
-
-    def get_unreplied(self, chat_name: str) -> List[ChatMessage]: ...
-
-    def last_reply_time(self, chat_name: str) -> Optional[float]: ...
-
-    def reply_count(self, chat_name: str) -> int: ...
-
-    def save(self): ...
-
-    def save_screenshot(self, image_path: str, session_id: str = None) -> str:
-        """保存截图到 data/screenshots/ 目录，返回保存后的路径。"""
-```
-
-**内部实现（不推荐外部调用）**:
-```python
-class GlobalStore:
-    def _merge_tick_legacy(self, chat_name: str, messages: List[ChatMessage], is_group: bool = False) -> List[ChatMessage]: ...
-    def _merge_tick_lcs(self, chat_name: str, messages: List[ChatMessage], is_group: bool = False) -> List[ChatMessage]: ...
-    def _merge_tick_weflow(self, chat_name: str, messages: List[ChatMessage]) -> List[ChatMessage]: ...
-    def _load(self): ...
-    @staticmethod
-    def _dict_to_msg(m: dict, chat_name: str) -> ChatMessage: ...
-    def _load_sharded(self, index_file: Path): ...
-    @staticmethod
-    def _msg_to_dict(m: ChatMessage) -> dict: ...
-```
+[GlobalStore](../../src/session/global_store.py) 继承共用的 `RawMessageStore`，并提供 RPA 的未回复列表与回复标记。`merge_tick()` 的返回值及兼容说明见[共用微信组件](../wechat-reader.md)。接口签名以源码为准。
 
 ---
 
 ### `src/reply/generator.py`
 
-**定位**: L4 回复生成
+**定位**: L4 旧回复生成器。默认路径见 [digital-human 桥接](MODULE_INDEX.md#reply-runtime)。
 
 **公共接口**:
 ```python
@@ -793,7 +733,6 @@ class WeChatBot:
 **内部实现（不推荐外部调用）**:
 ```python
 class WeChatBot:
-    def _inject_weflow_history(self, weflow_pipeline) -> None: ...
     def _try_switch_to_unread_chat(self, result: PerceptionResult) -> str: ...
 ```
 

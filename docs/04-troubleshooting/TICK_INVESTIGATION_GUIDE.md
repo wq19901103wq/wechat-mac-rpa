@@ -1,6 +1,6 @@
-# Tick 例行排查指南
+# 旧版 Tick 调查案例
 
-> 本文档记录排查 tick debug 数据的标准流程，基于 2026-04-19 的实战经验。
+> 历史案例，保留 2026-04-19 的排查记录和当时的 debug 字段。现行排查入口见 [日志](INDEX.md#logs) 与 [症状索引](INDEX.md#symptoms)。
 
 ---
 
@@ -13,11 +13,7 @@ cd ~/wechat-mac-rpa
 git log --oneline -3
 ```
 
-- 若 Bot 进程已运行超过代码修改时间，**先重启 Bot** 再排查：
-  ```bash
-  pkill -f "python3 run_bot.py"
-  cd ~/wechat-mac-rpa && nohup python3 run_bot.py > /tmp/bot_run.log 2>&1 &
-  ```
+- 对照进程启动时间和代码修改时间，区分运行中的版本与磁盘上的代码。重启按 [项目规则](../../AGENTS.md) 执行。
 
 ### 1.2 确认 Bot 运行状态
 

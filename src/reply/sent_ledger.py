@@ -42,6 +42,38 @@ def _history_index(database):
         connection.close()
 
 
+def _extend_history(index, database, sources):
+    connection = sqlite3.connect(database, uri=True)
+    try:
+        wanted = set()
+        for (raw,) in connection.execute('SELECT session_input_messages_json FROM tick_log'):
+            try:
+                messages = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            if isinstance(messages, list):
+                wanted.update(key for message in messages if isinstance(message, dict)
+                              if (key := _observation(message)) is not None)
+    finally:
+        connection.close()
+    sources.check()
+    with sources.files[0].open() as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            basis = {None: 'create_time', 'recorded': 'create_time',
+                     'first_observed': 'observed_at'}.get(row.get('time_basis'))
+            identity = row.get('source_chat_id')
+            if basis is None or type(row.get('is_self')) is not bool or not isinstance(identity, str) or not identity:
+                continue
+            key = _observation(dict(text=row.get('text'), sender=row.get('sender'),
+                sender_type='self' if row['is_self'] else 'other', **{basis: row.get('timestamp')}))
+            if key in wanted:
+                index.setdefault(key, set()).add(identity)
+    sources.check()
+
+
 def _row_evidence(created, inputs, replies, mapping, history):
     inputs, replies = json.loads(inputs), json.loads(replies)
     if not isinstance(inputs, list) or not isinstance(replies, list):
@@ -72,7 +104,7 @@ def _row_evidence(created, inputs, replies, mapping, history):
 class SentReplyLedger:
     """Follow the bot's serial insert/send/update cycle, overlapping its latest tick."""
 
-    def __init__(self, database, source_chat_ids=None, *, history_database=None):
+    def __init__(self, database, source_chat_ids=None, *, history_database=None, history_sources=None):
         mapping = {} if source_chat_ids is None else source_chat_ids
         if not isinstance(mapping, dict) or any(
             not isinstance(k, str) or not k or not isinstance(v, str) or not v
@@ -81,29 +113,59 @@ class SentReplyLedger:
         self.mapping = dict(mapping)
         self.history = _history_index(history_database)
         self.database = Path(database).resolve().as_uri() + "?mode=ro"
+        if history_sources is not None:
+            _extend_history(self.history, self.database, history_sources)
         self.cursor = 0
         self._frontier = set()
+        # 预写未终结行（send_success IS NULL）：游标已越过但发送结果可能稍后 UPDATE 进来，
+        # 需要按 id 复认，避免已送达的回复丢失于 DH 历史
+        self._pending: dict[int, tuple] = {}
+
+    def _emit_row(self, identity, created, inputs, replies):
+        try:
+            return _row_evidence(created, inputs, replies, self.mapping, self.history)
+        except (ValueError, TypeError, OverflowError, OSError):
+            logging.getLogger(__name__).warning("跳过无效发送记录 id=%s", identity)
+            return []
 
     def read(self):
         evidence = []
         connection = sqlite3.connect(self.database, uri=True)
         try:
+            revived: dict[int, set] = {}
+            if self._pending:
+                marks = ",".join("?" * len(self._pending))
+                pending_rows = connection.execute(
+                    "SELECT id, created_at, session_input_messages_json, replies_sent_json, send_success "
+                    f"FROM tick_log WHERE id IN ({marks})", sorted(self._pending)).fetchall()
+                for identity, created, inputs, replies, success in pending_rows:
+                    if success is None:
+                        continue  # 仍未终结，下次再认
+                    self._pending.pop(identity, None)
+                    if replies is None or replies == '[]':
+                        continue
+                    batch = self._emit_row(identity, created, inputs, replies)
+                    evidence.extend(batch)
+                    revived[identity] = {
+                        (position, item['source_chat_id'], item['timestamp'], item['text'])
+                        for position, item in enumerate(batch)
+                    }
             rows = connection.execute("SELECT id, created_at, session_input_messages_json, "
                 "replies_sent_json, send_success FROM tick_log WHERE id >= ? ORDER BY id", (self.cursor,))
             for identity, created, inputs, replies, success in rows:
                 previous = self._frontier if identity == self.cursor else set()
                 emitted = set(previous)
-                if success is not None and replies is not None and replies != '[]':
-                    try:
-                        batch = _row_evidence(created, inputs, replies, self.mapping, self.history)
-                    except (ValueError, TypeError, OverflowError, OSError):
-                        logging.getLogger(__name__).warning("跳过无效发送记录 id=%s", identity)
-                    else:
-                        for position, item in enumerate(batch):
-                            key = (position, item['source_chat_id'], item['timestamp'], item['text'])
-                            if key not in previous:
-                                evidence.append(item)
-                                emitted.add(key)
+                if identity in revived:
+                    # 本轮已由复认路径发出，并入 frontier 防下一次重读重复
+                    emitted |= revived[identity]
+                elif success is None:
+                    self._pending[identity] = (created, inputs, replies)
+                elif replies is not None and replies != '[]':
+                    for position, item in enumerate(self._emit_row(identity, created, inputs, replies)):
+                        key = (position, item['source_chat_id'], item['timestamp'], item['text'])
+                        if key not in previous:
+                            evidence.append(item)
+                            emitted.add(key)
                 self.cursor, self._frontier = identity, emitted
             return sorted(evidence, key=lambda item: item['timestamp'])
         finally:

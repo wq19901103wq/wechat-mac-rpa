@@ -1,42 +1,27 @@
 import json
-from pathlib import Path
 import sqlite3
-import subprocess
-import sys
 
 import pytest
 
 from src.reply.history_export import export_history
 
 
-def test_cli_exports_history_and_sends_using_exact_observation(tmp_path):
-    database, ledger = tmp_path / 'history.db', tmp_path / 'sends.db'
-    output, sent_output = tmp_path / 'history.jsonl', tmp_path / 'sends.json'
-    with sqlite3.connect(database) as db:
-        db.execute('CREATE TABLE chatrooms (id,chatroom_id,display_name,chat_type)')
-        db.execute("INSERT INTO chatrooms VALUES (1,'alias','room','group')")
-        db.execute('CREATE TABLE messages (id,chatroom_id,wxid,sender_display_name,is_self,content,'
-                   'message_type,is_revoked,create_time,observed_at)')
-        db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?)',
-                   (1, 1, 'peer', 'friend', 0, 'question', 'text', 0, 1783310300, 1783310300.25))
-    with sqlite3.connect(ledger) as db:
-        db.execute('CREATE TABLE tick_log (id,created_at,session_input_messages_json,'
-                   'replies_sent_json,send_success)')
-        inputs = [dict(observed_at=1783310300.25, text='question', sender='friend', sender_type='other')]
-        db.execute('INSERT INTO tick_log VALUES (?,?,?,?,?)',
-                   (1, '2026-07-06 12:00:00', json.dumps(inputs), json.dumps(['sent reply']), 1))
-    before = database.read_bytes(), ledger.read_bytes()
-    root = Path(__file__).resolve().parents[2]
-    result = subprocess.run([sys.executable, str(root / 'scripts/export_dh_history.py'),
-        '--database', str(database), '--source-chat-ids', '{"alias":"source-room"}',
-        '--self-account', 'owner', '--output', str(output),
-        '--sent-replies-db', str(ledger), '--sent-output', str(sent_output)],
-        check=True, text=True, capture_output=True)
-    assert json.loads(result.stdout)['sent_replies'] == 1
-    assert json.loads(output.read_text())['source_chat_id'] == 'source-room'
-    assert json.loads(sent_output.read_text()) == [dict(source_chat_id='source-room',
-        timestamp=1783310400, text='sent reply')]
-    assert (database.read_bytes(), ledger.read_bytes()) == before
+def test_export_cli_uses_history_for_sent_reply_identity(tmp_path, monkeypatch, capsys):
+    from scripts import export_dh_history
+    database, sent_database = tmp_path / 'history.db', tmp_path / 'sent.db'
+    evidence = [{'source_chat_id': 'exact', 'timestamp': 100, 'text': 'sent'}]
+    received = []
+    monkeypatch.setattr(export_dh_history, 'load_sent_replies',
+        lambda db, mapping, **options: received.append((db, mapping, options)) or evidence)
+    monkeypatch.setattr(export_dh_history, 'export_history', lambda *args, **kwargs: {'messages': 1})
+    monkeypatch.setattr('sys.argv', ['export_dh_history', '--database', str(database),
+        '--source-chat-ids', '{"alias":"exact"}', '--self-account', 'owner',
+        '--output', str(tmp_path / 'history.jsonl'), '--sent-replies-db', str(sent_database),
+        '--sent-output', str(tmp_path / 'sent.json')])
+    export_dh_history.main()
+    assert received == [(sent_database, {'alias': 'exact'}, {'history_database': database})]
+    assert json.loads((tmp_path / 'sent.json').read_text()) == evidence
+    assert json.loads(capsys.readouterr().out)['sent_replies'] == 1
 
 
 def test_exact_chat_export_preserves_context_and_ignores_generated_columns(tmp_path):

@@ -1,6 +1,6 @@
 # 回归测试指南
 
-> 针对模块化重构后的 RPA 系统的分层回归测试框架。
+> 历史资料。以下 `tests/` 命令和分层说明记录早期 RPA 回归方案。现行入口见 [微信 OCR 测试套件](README.md) 和 [故障排查索引](../docs/04-troubleshooting/INDEX.md#testing-references)。
 
 ---
 

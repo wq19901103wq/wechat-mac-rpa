@@ -22,8 +22,7 @@ def main():
     args = parser.parse_args()
     if (args.sent_replies_db is None) != (args.sent_output is None):
         parser.error('--sent-replies-db 和 --sent-output 必须同时提供')
-    evidence = (load_sent_replies(args.sent_replies_db, args.source_chat_ids,
-                                 history_database=args.database)
+    evidence = (load_sent_replies(args.sent_replies_db, args.source_chat_ids, history_database=args.database)
                 if args.sent_replies_db is not None else None)
     result = export_history(args.database, args.source_chat_ids, args.output, self_account=args.self_account)
     if evidence is not None:

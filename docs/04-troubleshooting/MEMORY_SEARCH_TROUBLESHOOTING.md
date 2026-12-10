@@ -1,8 +1,6 @@
 # Memory Search 排查手册
 
-> 当 `search_memory` / `search_keyword` 的召回结果不符合预期时，按本文档系统化诊断。
->
-> **原则**：先看日志 → 再跑数据 → 最后才下结论。严禁猜测。
+从 [运行日志入口](INDEX.md#logs) 找已有召回记录，按 [症状速查表](#2-症状速查表) 定位。第 3、4 节保留既有诊断方法，具体复现与验证按 [项目授权规则](../../AGENTS.md) 执行。
 
 ---
 
@@ -13,7 +11,7 @@
     │
     ▼
 ┌─────────────────────────────┐
-│ 1. 查日志 [Search]          │ ← grep "\[Search\]" data/logs/bot_*.log
+│ 1. 查日志 [Search]          │ ← 当日 runtime 日志
 │    确认 keyword / 召回数    │
 └─────────────────────────────┘
     │
@@ -23,9 +21,9 @@
 │    定位问题类别             │
 └─────────────────────────────┘
     │
-    ├──→ 匹配到已知症状 → 按 §3 深度验证 → 确认根因 → 修复/记录
+    ├──→ 匹配到已知症状 → 查对应日志字段与召回代码
     │
-    └──→ 未匹配 → 进入 §4 全面数据提取 → 人工分析 → 更新速查表
+    └──→ 未匹配 → 按已有日志和源码记录问题与待查项
 ```
 
 ---
@@ -35,7 +33,7 @@
 ### 1.1 快速定位相关日志
 
 ```bash
-grep -h "\[Search\]" data/logs/bot_*.log | tail -30
+rg '\[Search\]' data/logs/runtime_*.log | tail -30
 ```
 
 **关键日志字段及含义：**
@@ -59,7 +57,7 @@ grep -h "\[Search\]" data/logs/bot_*.log | tail -30
 ```python
 import re, glob
 
-paths = sorted(glob.glob("data/logs/bot_*.log"))[-3:]  # 最近 3 个日志
+paths = sorted(glob.glob("data/logs/runtime_*.log"))[-3:]  # 最近 3 个日志
 for p in paths:
     lines = open(p).readlines()
     for i, line in enumerate(lines):
@@ -75,6 +73,7 @@ for p in paths:
 
 ## 2. 症状速查表
 
+<a id="empty-results"></a>
 ### 症状 A：返回"未在本地记忆中找到关于'xxx'的信息"
 
 **识别**：日志中 `scored count=0` 或没有 `select:` 日志。
@@ -98,6 +97,7 @@ for p in paths:
 
 ---
 
+<a id="self-only"></a>
 ### 症状 B：只返回本人 wiki，没有返回相关人物
 
 **识别**：日志中只有 1 个 `select:`（本人的），预期相关人物没有出现在 `non-primary top:` 或 `select:` 中。
@@ -127,6 +127,7 @@ grep "\[Search\] non-primary top:" data/logs/bot_*.log | tail -10
 
 ---
 
+<a id="wrong-person"></a>
 ### 症状 C：返回了不相关的人物
 
 **识别**：结果中包含预期之外的人物，且该人物与查询无关。
@@ -151,6 +152,7 @@ grep -n "示例用户甲\|同事" data/memory/wiki/users/噪声文档.md
 
 ---
 
+<a id="truncated-results"></a>
 ### 症状 D：结果被截断，关键信息丢失
 
 **识别**：结果以"（…更多结果省略）"或"（…内容截断）"结尾，且用户需要的具体信息不在结果中。
@@ -173,6 +175,7 @@ grep -n "示例用户甲\|同事" data/memory/wiki/users/噪声文档.md
 
 ---
 
+<a id="missing-relations"></a>
 ### 症状 E：跨人物关系查询失败（如"我同事有哪些"）
 
 **识别**：用户问关系型问题，但只返回了本人的 wiki，没有返回关系另一方的信息。
@@ -257,7 +260,7 @@ for s in snippets:
 
 ## 4. 未知异常：全面数据提取
 
-如果速查表未匹配，运行以下脚本提取 search 的全部中间状态：
+以下是历史诊断示例。仅在用户明确同意对应诊断时使用。
 
 ```python
 from src.memory.engine import MemoryEngine
@@ -275,7 +278,4 @@ keyword = "示例用户甲 同事"
 
 ## 5. 根因确认后
 
-1. **如果是配置/参数问题**（如 Top N 太小、max_chars 太小）→ 修改 `engine.py` → 添加单元测试 → 更新 spec
-2. **如果是代码 bug**（如 primary 判定过宽、IDF 为负）→ 修复代码 → 添加单元测试 → 更新 spec
-3. **如果是 wiki 内容问题**（如关系信息分散、关键词不一致）→ 更新 wiki 生成 prompt → 批量重生成
-4. **如果是未知问题** → 保存问题 case → 添加回归测试 → 更新本文档速查表
+记录受影响的查询、已有日志和负责模块。召回、排序和 Wiki 关系匹配查[检索说明](../03-guides/MEMORY_SEARCH_SPEC.md)与[记忆引擎](../../src/memory/engine.py)。修改和重新生成按[项目规则](../../AGENTS.md)执行。

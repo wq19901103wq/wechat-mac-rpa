@@ -1,0 +1,146 @@
+# digital-human 接入
+
+本文说明 DH 接入与运行行为。聊天口径从[用户要求](reply-quality/USER_REQUIREMENTS.md)查，审核判据从[回复审核边界](reply-quality/REVIEW_BOUNDARIES.md)查，其他材料见[回复质量索引](reply-quality/README.md)。
+
+## 源码依赖
+
+RPA 直接调用配置指定的 DH checkout，不复制其生成代码。默认目录为相邻的 `../digital-human`，通过常驻子进程隔离两个项目的 `src` 包和环境变量。更新 DH 源码后重启 Bot，才能加载更新。
+
+需要使用支持 `src.generator.draft.DraftRuntime` 和 `observed` 截图输入协议的 DH 版本，并在该 checkout 中准备好 production 实例材料和依赖。公开仓库的任意版本不一定具备这些入口；本仓库不包含 DH 私有材料或未发布源码。子进程优先使用 DH 自己的 `.venv/bin/python`，没有时使用宿主解释器。
+
+### RPA 与 DH 的调用边界
+
+| 层 | 职责与接口 |
+|---|---|
+| RPA Bot 与 `DigitalHumanDraftClient` | 准备当前聊天输入、核验实例与版本绑定、请求草稿和审核；发送及发送确认仍归 RPA |
+| `WorkerRuntime` | 管理子进程、超时和 JSONL 协议；提供 `draft(request, review=...)` 与 `review(client, ...)`，诊断代码可用 `clients` 调用远端客户端 |
+| `dh_worker.py` | 集中适配 DH 内部对象，装配本机历史查询与发送账本，捕获生成材料并执行审核；宿主不再模拟或访问 DH 的 `generator._llm` |
+| DH `DraftRuntime` | 加载选定实例、背景和本人示例并生成草稿；不发送微信消息 |
+
+worker 启动后，第一条 JSONL 消息为 `initialize`，携带协议版本和本机配置，成功后才返回 `ready`。实例名称、私有目录、环境文件位置、聊天 ID 映射和检索配置通过标准输入管道传递，不再放入 worker 的进程启动参数。启动日志只记录检索是否启用；完整绑定仍保留在本机草稿结果中。
+
+进程隔离解决两仓包名和 DH 环境冲突；数据权限仍来自本机配置。原始聊天、人物资料、环境文件、发送账本与完整追踪材料只放被 Git 忽略的私有目录，公开代码和测试使用合成数据。模型与查询工具仍按原配置使用必要上下文；已授权的近期跨聊天检索不变。
+
+## 本机配置
+
+1. 安装 RPA 和 DH 各自的依赖。
+2. 复制 `.env.example` 为 `.env`，填写截图识别等服务配置。
+3. 复制 `config/digital_human.json.example` 为 `config/digital_human.json`，填写 DH 实例名称与路径。
+
+配置字段：
+
+| 字段 | 用途 |
+|---|---|
+| `repository` | DH 源码 checkout |
+| `instance` | 已准备 production 材料的实例 |
+| `instances_root` | 私有实例材料目录，默认位于 DH 下的 `instances` |
+| `env_file` | DH 自己的环境文件，默认位于 DH 下的 `.env` |
+| `settings_file` | 可选的 DH 设置文件 |
+| `timeout_seconds` | 每次初始化或调用的有限正数超时 |
+| `review_client` | 回复审核使用的 DH 客户端，`private` 或 `group` |
+| `direct_context` | 可选布尔值，默认 `false`；启用后不单独生成上下文摘要，初审与复审直接读取原始上下文 |
+| `sent_replies_db` | 可选的实际发送账本，只读加载并排除已知机器人回复作为本人示例 |
+| `sent_replies_history_db` | 可选的近期历史库；启动时结合 DH 完整历史，以相同时间依据、原文、说话人和角色精确关联缺少聊天 ID 的旧发送记录，歧义或冲突时跳过 |
+| `source_chat_ids` | 可选的 OCR 聊天 ID 到原始聊天 ID 的精确映射；不按显示名匹配同名群 |
+| `online_lookup` | 可选的线上检索策略，默认 `null`；需同时配置 `sent_replies_history_db` |
+
+配置中的相对路径以 RPA 根目录为基准。本机配置、环境文件、聊天与实例材料不进入 Git。
+
+`online_lookup` 为可选线上能力，示例配置默认关闭。本机按用户“有改善就推全”的授权启用当前对话、近期跨聊天查询与原始结果跨轮承接，并采用已有诊断中改善来源盘问和正常反问误拦的规则。准备、生成和审核均按正常语境理解简称、数字与行话；只对照已知材料和用户明确的聊天要求，缺资料不当成错误，不要求逐句举证。已有结果来自旧场景诊断，不代表全量独立评测通过；few-shot 排序未改，仍可能出现无谓确认、无效复述、用玩笑回避或模型调用失败。实际加载以启动日志中的 `online_lookup` 绑定为准。
+
+`online_lookup` 可配置为 `{"history_days":7,"max_calls":3,"web_enabled":true}`：先读当前上下文，缺少相关个人近况时只读检索此前的本机聊天，公开事实需要核实时使用 DH 网页工具。`history_days` 为 1–30，`max_calls` 为 1–4，聊天、Wiki 与网页共用此调用额度；原生成器必须已启用 Wiki 工具背景。检索保留聊天与说话人身份，不按同名合并人物，也不纳入回复截止时间之后才观察或导入的消息。历史回放须设置 `web_enabled:false`，运行时也会拒绝网页调用。检索结果随生成材料进入现有两轮回复审核，草稿响应中的 `lookup_calls` 可核对实际查询与来源。
+
+生成前先独立准备必要信息：读取当前对话和背景，区分可查事实与真正未知，必要时实际查询。尚未表达的主观看法、偏好和新计划可以留给自然提问，情绪应和与收尾不要求额外查无关细节。准备和生成共享工具额度；准备总结仅供理解，事实仍以原话和工具结果为准，不向聊天对象展示。
+
+`online_lookup.people_background_file` 可指向本机已有的 `data/memory/overrides/facts.json`（相对 RPA 根目录）。仅加载 `users` 下显式带 `chat_context` 的 fact：保留原 `relation/value/note`，`chat_context` 必须包含 `source_chat_ids`、`names` 和补入时间 `known_at`。只有对应原始群 ID、相关称呼出现在上下文、且回复时间不早于补入时间时，才自动提供这条背景；Wiki 查询也可按相关称呼命中。准备、生成、信息核对和发送审核均能读到，信息核对可引用 `background:N`。其余旧人物资料不会全量注入，昵称梗也不必每次复述。资料 hash 进入运行绑定，修改后需重新加载 worker；旧案例回放不得把事后补入的背景称作当时已知。
+
+`online_lookup.self_profile_file` 可指向本机私有的本人补充资料 JSON（相对 RPA 根目录），格式如下，内容均为合成示例：
+
+```json
+{
+  "self_name": "示例本人",
+  "facts": [{
+    "value": "本人在示例公司工作。",
+    "source": "用户明确补充当前工作单位",
+    "known_at": 1800000000,
+    "chat_type": "group",
+    "source_chat_ids": ["synthetic-group"]
+  }]
+}
+```
+
+`self_name` 须与运行实例的本人姓名一致；每项资料须包含非空 `value/source`、`group` 或 `private` 聊天类型、非空原始聊天 ID 列表和有限正数补入时间 `known_at`。只有在线输入的本人身份、聊天类型、原始聊天 ID 匹配，且回复截止时间不早于补入时间时，才提供该项资料；不按聊天显示名匹配，也不注入其他聊天或补入前的旧案例。每轮重新筛选，未配置或不匹配时不增加资料。准备、生成、信息核对和发送审核均可读取；信息核对可逐字引用 `self_profile:N`。适用于当前时点的明确本人补充不能被旧机器人话、旧猜测或准备摘要覆盖，旧经历也不自动等于当前状态；这不增加“缺资料即拦”的标准。文件只存被 Git 忽略的私有目录，限制本机读取权限；资料 hash 进入运行绑定，文件变化须重新加载 worker。修改本机配置不会使已运行的旧 worker 自动生效。
+
+同一 worker 内，连续聊天的成功查询原始结果会传入后续轮的信息准备、生成和核对，也随生成材料进入发送审核，保留查询参数、来源、原回复截止时间与实际获取时间。只复用同一聊天且上一轮末条原消息仍出现在新上下文中的结果，拒绝倒退回放；最多保留32个聊天、每个4项、从原查询截止时间起24小时，失败和空结果不续传。旧草稿与准备总结不作为事实保存，旧结果不占本轮查询额度，也不表示旧计划现在仍成立。`recalled_lookup_calls` 与实际本轮 `lookup_calls` 分开记录。该缓存仅在内存中，worker 重启后须重新检索。
+
+信息准备继续负责查询和场景示例选择，其自由摘要只留在适配器的 `information_preparation` 状态中供排查，不再传给生成、信息核对或随 `generation_messages` 传给发送审核。后续使用带来源的聊天原文、原始工具结果和既有资料，避免摘要将旧机器人话改写成本人表达。
+
+线上非空草稿另经一次生成内信息核对，读取原话、工具结果、草稿和已有退回理由。需要补查询时可用剩余额度查询和纠正一次。再次未通过或核对格式连续错误时报错。内部说明在返回草稿前剥离。每份线上输入至少有一次信息准备调用，非空草稿另有一次核对，工具续接、纠正和重试另计。`information_reviews` 保存核对记录，`generation_messages` 保存实际生成材料。发送审核仍由 Bot 执行。冻结的离线实验按[离线审核与直评说明](RPA_OFFLINE_EXPERIMENTS.md#review)运行。
+
+发送账本在 worker 启动时初始化，每次生成前按串行发送账本增量更新，重读最新回合以捕获发送结果回写；历史关联索引只在启动时构建。修改配置或源码后仍需重启 Bot。启动日志中的 `sent_replies` 仅记录摘要与计数，可用来核对实际加载和示例排除数量。
+
+生成器启用 `context_reply_source=confirmed-sends-v1` 后，可靠匹配的旧机器人消息在内部上下文中标为 `[机器人代发]`，用于理解对话经过，不用于学习本人风格、偏好或近况，也不主动延续其中自创的梗。未标记的消息不等于已证明由本人手动发送。
+
+账本仅排除已进入 DH 选例历史、且能可靠匹配到实际发送记录的机器人回复，不会导入新聊天。历史与账本的时间范围不重叠，或对应聊天不在选例历史中时，匹配和排除数可以为 0；账本成功加载不等于已有示例被排除。
+
+## 私有数据库调用记录
+
+回复链路另将步骤写入本机 `data/reply_traces/trace.db` 的 `reply_steps` 表；可用 `WECHAT_REPLY_TRACE_DB` 指定私有路径。目录默认权限700、数据库600，目录受 Git 忽略。记录串联聊天输入、DH 请求与绑定、检索结果、选中的示例、实际模型请求及输出、信息准备与核对、发送审核及发送结果。输入在调用前提交，完成后更新结果；异常保留类型与原始错误消息，进程中断时未完成的行保持 `running`。`ok` 表示调用返回，发送是否成功、审核是否放行以 `result_json` 为准。
+
+同一回复按 `trace_id` 关联，`parent_step_id` 表示调用关系，也可按 `session_id/tick_id` 查找。完整提示词不截断；认证字段、密钥及模型内部思考不保存。原有逐题文件追踪继续保留。数据库写入失败会告警，不替换回复结果或原始异常；历史未留存的请求无法补回。此记录不表示机器人已经启动或回复质量已改善。
+
+```sql
+SELECT kind, status, request_json, result_json, error_json
+FROM reply_steps WHERE trace_id = :trace_id ORDER BY started_at;
+```
+
+## 草稿与自动回复
+
+只生成草稿，不发送消息：
+
+```bash
+.venv/bin/python scripts/digital_human_draft.py --screenshot
+.venv/bin/python scripts/digital_human_draft.py --help
+```
+
+也可通过 `--input-file` 提供结构化输入，通过 `--stream` 逐行输入并复用运行时。没有本机配置时，可显式传入 `--repository`、`--instance` 等参数。`--save-input` 保存的内容可能包含私人聊天，只应保存到被 Git 忽略的本地目录。
+
+自动回复入口为 `run_bot.py`。群聊默认关闭；启用需配置 `WECHAT_GROUP_REPLY_ENABLED=1` 并重启。实际发送仍受现有静默模式与白名单限制。
+
+截图输入使用首次观察时间，该时间不代表微信发送时间。当前上下文会排除时间不明和超出时间窗口的历史消息。默认在生成后由大模型做上下文分析、首审和放行复核；启用 `direct_context` 后，上下文理解随生成完成，不再单独等待摘要，独立初审与放行复核直接核对原始上下文和生成材料。两种模式下拦截或审核失败时均不发送，生成失败时不回退旧生成器。
+
+单次草稿 CLI 仅用于检查 DH 输出，不经过 Bot 的发送前审核流程；其输出不能视为审核放行结果。
+
+通用网页工具由 DH 的 `src/tools/web.py` 提供，复用原 RPA 的搜索解析、正文提取和页内缓存检索；RPA 通过 `third_party/digital-human` 的 `digital_human` 命名空间引用，不再由 worker 向 DH 反向注入 RPA 工具。该目录由 Git 以子模块指针记录。草稿运行的 DH checkout 由本机配置的 `repository` 指定。搜索抓取 360（`so.com`）结果页，不使用带 Key 的搜索 API；浏览抓取静态正文，不执行 JavaScript。DH 显式启用网页工具后自行装配 backend，HTTP 传输沿用公网地址、重定向、8 秒和 512 KiB 限制，Wiki 与网页工具仍共用每轮两次查询额度。工具实现摘要进入运行绑定和生成缓存；旧策略不会因此自动启用联网，历史评测仍禁止实时联网。线上是否加载应以当前启动记录和运行绑定为准。
+
+## 共用微信历史
+
+原始 SQLite 的采集与读取见[共用微信组件](../wechat-reader.md)。`scripts/wechat_history.py` 和草稿 CLI 的 `--history-chat` 模式通过 `personal-context` 读取并转换输入，使用这两个入口时安装该包。
+
+```sh
+.venv/bin/python -m pip install --no-deps -e /path/to/personal-context
+.venv/bin/python scripts/wechat_history.py chats --limit 20
+.venv/bin/python scripts/wechat_history.py dh-input --chat 'CHAT_ID' --limit 50
+.venv/bin/python scripts/digital_human_draft.py --history-chat 'CHAT_ID' --history-limit 50
+```
+
+`--history-db` 指定 RPA 原始 SQLite，默认取 `WECHAT_HISTORY_DB` 或本仓库默认数据库；
+`--history-account`、`--history-source` 提供账号和来源绑定。适配器只读同一份原始库，
+不复制消息。DH 输入使用 `observed` 格式，RPA 行号不作为 DH 冻结消息 ID。
+重新建立虚拟环境时需重新安装共用包，截图和原有结构化输入模式不依赖该包。
+
+## 历史离线案例的私有配置
+
+历史选题、身份复核与离线对比脚本通过 `scripts/private_case_config.py` 读取本机的 `data/private_benchmarks/case_config.json`。账号、群标识、身份确认记录和固定选集保存在这个被 Git 忽略的文件中，权限为 `0600`；它与 DH 的生产实例配置分开。
+
+新环境可参考 `config/private_case_config.json.example` 的合成结构准备配置，复现原有案例需恢复原始私有配置和材料。模块导入及支持 `--help` 的帮助入口不依赖私有配置；实际读取私有案例时缺少配置或必要字段会明确报错，不会猜测身份或重新选题。此次迁移保持既有身份规则、案例编号和封存数据不变。
+
+## 历史隐私检查工具
+
+用户明确同意具体检查时使用。授权口径见 [项目规则](../../AGENTS.md)。
+
+```bash
+.venv/bin/python scripts/check_privacy.py --staged
+```
+
+该命令检查完整 Git index 的实际内容，不依赖工作区文件是否已经改回。它可发现常见密钥、账号标识和私人路径，仍需人工审阅提交内容，避免提交真实聊天原文与身份信息。
