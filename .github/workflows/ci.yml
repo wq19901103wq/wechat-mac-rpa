@@ -33,15 +33,17 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
+      # 重建后的 DH tip 删掉了 digital_human/ 目录；RPA 靠该 shim 把
+      # digital_human.* 解析到 submodule 的 src/ 包（本地 worktree 保留同名文件）。
       - name: Restore digital_human namespace shim for CI
         run: |
           mkdir -p third_party/digital-human/digital_human
-          cat > third_party/digital-human/digital_human/__init__.py <<'EOF'
-          """Import digital-human alongside applications that also own a src package."""
-          from pathlib import Path
-
-          __path__ = [str(Path(__file__).resolve().parents[1] / "src")]
-          EOF
+          printf '%s\n' \
+            '"""Import digital-human alongside applications that also own a src package."""' \
+            'from pathlib import Path' \
+            '' \
+            '__path__ = [str(Path(__file__).resolve().parents[1] / "src")]' \
+            > third_party/digital-human/digital_human/__init__.py
 
       - name: Run unit tests
         run: |
