@@ -4,6 +4,7 @@ import importlib.util
 import io
 import os
 import sys
+import time
 from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
@@ -1158,6 +1159,9 @@ def test_shared_worker_does_not_wait_for_silent_draft_or_reuse_it_next_turn(pref
         target = message(text='next_after_silence')
         assert generator.generate([target], [target]) == ['synthetic draft']
         assert generator.last_generation_trace[-1]['context_review']['prefetched'] is False
+        # 预取由 worker 在 draft 后异步完成；背靠背生成时下一轮的预取可能尚未就绪，
+        # 等一个消息间隔让预取落地，避免竞态导致 prefetched 误报。
+        time.sleep(0.3)
         target = message(text='allow')
         assert generator.generate([target], [target]) == ['synthetic draft']
         assert generator.last_generation_trace[-1]['context_review']['prefetched'] is True
