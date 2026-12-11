@@ -9,6 +9,13 @@
 
 从本机 `config/digital_human.json` 的 `repository` 定位 Digital Human 工作区，打开该工作区的 `docs/`。表中快捷链接对应两个仓库相邻的布局。先查[历史迭代记录](../INDEX.md#iteration-history)，再从[实例指针和 Data 清单](#current-experiment-data)读取本轮版本和题集。在 RPA 里执行测试、回放、复核或独立评测，按 [RPA 授权约定](../../AGENTS.md)取得用户对该项的明确授权。
 
+每轮迭代按四阶段拆分（获取 idea → 实现 idea → 实验流程 → 复盘）：
+
+1. **获取 idea**：从用户意见、错例、真人-草稿 diff 或特征分析提出假设，写明与旧轮的区别；先查历史迭代记录确认没有同条件结果可复用
+2. **实现 idea**：按 [Gen SOP](../../../digital-human/docs/SOP-GEN.md) / [Judge SOP](../../../digital-human/docs/SOP-JUDGE.md) 做单变量改动，冻结版本、配方与学习证据绑定
+3. **实验流程**：配对生成并用冻结 Judge 评分（或按对应 SOP 评测），执行验证须取得明确授权
+4. **复盘**：按[记录规则](#iteration-records)留档结果、缺项、是否采用及原因
+
 | 要做什么 | 所属文档 |
 | --- | --- |
 | <a id="judge-sop"></a>迭代 Judge、定位错判、比较同一批回复、记录与采用 | [Judge SOP](../../../digital-human/docs/SOP-JUDGE.md) |
