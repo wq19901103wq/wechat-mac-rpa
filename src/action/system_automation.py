@@ -300,10 +300,21 @@ class MacOSSystemAutomation(SystemAutomation):
                 "-x", output_path,
             ]
         try:
-            subprocess.run(cmd, check=True, timeout=5)  # nosec
+            subprocess.run(cmd, check=True, timeout=5, capture_output=True, text=True)  # nosec
             return True, ""
+        except subprocess.CalledProcessError as e:
+            stderr = (e.stderr or "").strip()
+            err_msg = f"screencapture 退出码 {e.returncode}: {stderr}" if stderr else f"screencapture 退出码 {e.returncode}"
+            _logger.warning("capture_screen 失败 (window_id=%s): %s", window_id, err_msg)
+            return False, err_msg
+        except subprocess.TimeoutExpired:
+            err_msg = "screencapture 超时 (5s)"
+            _logger.warning("capture_screen 失败 (window_id=%s): %s", window_id, err_msg)
+            return False, err_msg
         except Exception as e:
-            return False, str(e)
+            err_msg = str(e)
+            _logger.warning("capture_screen 异常 (window_id=%s): %s", window_id, err_msg)
+            return False, err_msg
 
 
 class NoOpSystemAutomation(SystemAutomation):

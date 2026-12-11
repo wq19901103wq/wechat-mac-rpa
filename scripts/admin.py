@@ -146,6 +146,52 @@ def _page(title: str, content: str, active: str = "") -> str:
     return nav + f"<h1>{title}</h1>" + content + FOOTER
 
 
+def _get_bot_status(pid_file: Optional[Path] = None) -> Dict[str, Any]:
+    pid_path = pid_file or Path(WORK_DIR) / "bot.pid"
+    status: Dict[str, Any] = {"online": False, "pid": None, "detail": ""}
+    try:
+        raw_pid = pid_path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        status["detail"] = "未找到 bot.pid，Bot 未运行"
+        return status
+    except OSError as exc:
+        status["detail"] = f"读取 bot.pid 失败: {exc}"
+        return status
+    if not raw_pid.isdigit():
+        status["detail"] = "bot.pid 内容无效"
+        return status
+    pid = int(raw_pid)
+    status["pid"] = pid
+    try:
+        proc = subprocess.run(  # nosec B603
+            ["/bin/ps", "-p", str(pid), "-o", "command="],
+            capture_output=True, text=True, timeout=2,
+        )
+        command = proc.stdout.strip() if proc.returncode == 0 else ""
+    except (subprocess.SubprocessError, OSError) as exc:
+        status["detail"] = f"检查进程状态失败: {exc}"
+        return status
+    if command and "run_bot.py" in command:
+        status["online"] = True
+        status["detail"] = f"PID {pid} 运行中"
+    elif command:
+        status["detail"] = f"PID {pid} 已被其他进程占用（非 run_bot.py）"
+    else:
+        status["detail"] = f"PID {pid} 已退出（bot.pid 未清理）"
+    return status
+
+
+def _format_last_tick(created_at: Optional[str]) -> str:
+    if not created_at:
+        return "暂无记录"
+    try:
+        tick_dt = __import__('datetime').datetime.fromisoformat(created_at)
+        age = max(0, int((__import__('datetime').datetime.now() - tick_dt).total_seconds()))
+        return f"{html.escape(created_at)}（{age} 秒前）"
+    except ValueError:
+        return html.escape(created_at)
+
+
 @app.get("/", response_class=HTMLResponse)
 def dashboard():
     db = get_db()
@@ -155,9 +201,19 @@ def dashboard():
     replied = conn.execute("SELECT COUNT(*) FROM tick_log WHERE date(created_at)=? AND should_reply=1", (today,)).fetchone()[0]
     avg_score = conn.execute("SELECT ROUND(AVG(judge_score),1) FROM tick_log WHERE date(created_at)=? AND judge_score>0", (today,)).fetchone()[0] or 0
     skipped = conn.execute("SELECT COUNT(*) FROM tick_log WHERE date(created_at)=? AND skip_reason IS NOT NULL", (today,)).fetchone()[0]
+    latest_row = conn.execute("SELECT created_at FROM tick_log ORDER BY created_at DESC LIMIT 1").fetchone()
     conn.close()
 
+    bot_status = _get_bot_status()
+    state_color = "var(--green)" if bot_status["online"] else "var(--red)"
+    state_text = "🟢 在线" if bot_status["online"] else "🔴 离线"
+    last_tick_text = _format_last_tick(latest_row["created_at"] if latest_row else None)
+
     content = f"""
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <div><span style="color:{state_color};font-weight:700">{state_text}</span><span style="color:var(--muted);font-size:13px;margin-left:8px">{html.escape(bot_status["detail"])}</span></div>
+      <div style="color:var(--muted);font-size:13px">最后 Tick：{last_tick_text}</div>
+    </div>
     <div class="metrics">
       <div class="metric"><div class="value" style="color:var(--blue)">{total}</div><div class="label">今日 Tick</div></div>
       <div class="metric"><div class="value" style="color:var(--green)">{replied}</div><div class="label">回复数</div></div>
