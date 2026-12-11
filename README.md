@@ -33,6 +33,22 @@
 - **启动 Bot**：`.venv/bin/python run_bot.py`，按发送策略处理消息，静默白名单内仍可能自动发送。
 首次接手代码看 [AI 快速上手](docs/01-quickstart/AI_QUICKSTART.md)。
 
+<a id="bot-service"></a>
+### Bot 常驻（LaunchAgent）
+
+```bash
+# 安装并启动（登录自动启动；异常退出自动重启，正常 exit 0 不重启）
+scripts/install_bot_launchagent.sh
+
+# 仅生成 plist 不启动 / 卸载
+scripts/install_bot_launchagent.sh install --no-start
+scripts/install_bot_launchagent.sh uninstall
+```
+
+- 查看状态：`launchctl list | grep com.wechat-mac-rpa.bot`
+- 日志：`tail -f data/logs/bot_launchd.out.log data/logs/bot_launchd.err.log`
+- 单实例互斥由 `run_bot.py` 的 `SingleInstanceLock` 保证；手动前台运行前请先停止 LaunchAgent。
+
 <a id="admin-service"></a>
 ### 管理后台（LaunchAgent 常驻）
 

@@ -60,7 +60,7 @@
 | 记忆检索为空、只返回本人、召回错误人物、关系查不到 | [记忆检索症状](04-troubleshooting/MEMORY_SEARCH_TROUBLESHOOTING.md#2-症状速查表) · [检索实现与参数入口](03-guides/MEMORY_SEARCH_SPEC.md) |
 | 微信原始历史读取、采集、安装依赖 | [共用微信读取](wechat-reader.md) |
 | 第一次接手、环境和配置、首次启动 | [根 README 快速开始](../README.md#快速开始) · [AI 快速上手](01-quickstart/AI_QUICKSTART.md) |
-| Bot 入口、管理后台、LaunchAgent 与后台日志 | [Bot 入口](../run_bot.py) · [后台入口](../scripts/admin.py) · [管理后台运行说明](../README.md#admin-service) |
+| Bot 入口、管理后台、LaunchAgent 与后台日志 | [Bot 入口](../run_bot.py) · [Bot 常驻安装脚本](../scripts/install_bot_launchagent.sh) · [后台入口](../scripts/admin.py) · [管理后台运行说明](../README.md#admin-service) |
 | 配置自动回复、看日常开发和运行入口 | [自动回复指南](03-guides/AUTO_BOT_GUIDE.md) · [项目工作流](03-guides/WORKFLOW.md) |
 | 调整管理后台页面、找代码审计记录 | [后台页面约定](../.claude/rules/frontend.md) · [代码审计后台](03-guides/CODE_AUDIT_WORKFLOW.md) |
 | 需要找到负责的模块、接口与架构约束 | [模块索引](02-architecture/MODULE_INDEX.md) · [接口参考](02-architecture/API_SURFACE.md) · [架构设计](02-architecture/ARCHITECTURE.md) · [编码原则](02-architecture/CODING_PRINCIPLES.md) |

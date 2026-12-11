@@ -2,11 +2,13 @@
 """L4 Action Layer 单元测试"""
 
 
+import subprocess
 from unittest.mock import patch
 
 import pytest
 
 from src.action.message_sender import MessageSender, WeChatMessageSender
+from src.action.system_automation import MacOSSystemAutomation
 from src.action.ui_interactor import PyAutoGUIInteractor, UIInteractor
 from src.models.base import ActionResult, ChatListItem, Rect
 
@@ -192,3 +194,36 @@ class TestPyAutoGUIInteractor:
             result = interactor.click_chat_item(item)
 
         assert result is False
+
+
+class TestMacOSSystemAutomationCapture:
+    def test_capture_screen_success_captures_stderr(self):
+        automation = MacOSSystemAutomation()
+        with patch("src.action.system_automation.subprocess.run") as mock_run:
+            ok, err = automation.capture_screen(Rect(x=1, y=2, width=100, height=200), "/tmp/cap.png", window_id=42)
+
+        assert ok is True
+        assert err == ""
+        _, kwargs = mock_run.call_args
+        assert kwargs["capture_output"] is True
+
+    def test_capture_screen_includes_screencapture_stderr_on_failure(self):
+        automation = MacOSSystemAutomation()
+        failure = subprocess.CalledProcessError(
+            returncode=1, cmd=["screencapture"], stderr="could not create image from display\n"
+        )
+        with patch("src.action.system_automation.subprocess.run", side_effect=failure):
+            ok, err = automation.capture_screen(Rect(x=1, y=2, width=100, height=200), "/tmp/cap.png", window_id=42)
+
+        assert ok is False
+        assert "could not create image from display" in err
+        assert "1" in err
+
+    def test_capture_screen_handles_timeout(self):
+        automation = MacOSSystemAutomation()
+        timeout = subprocess.TimeoutExpired(cmd=["screencapture"], timeout=5)
+        with patch("src.action.system_automation.subprocess.run", side_effect=timeout):
+            ok, err = automation.capture_screen(Rect(x=1, y=2, width=100, height=200), "/tmp/cap.png")
+
+        assert ok is False
+        assert "超时" in err
