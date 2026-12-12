@@ -572,7 +572,7 @@ class Client:
         if prompt == 'actual generation evidence':
             if self.mode == 'concurrent':
                 self.barrier.wait(timeout=2)
-            if self.mode == 'silence_wait':
+            if self.mode in ('silence_wait', 'tool_changes'):
                 assert self.context_started.wait(timeout=2)
             return 'synthetic draft'
         payload = json.loads(messages[1]['content'])
@@ -583,8 +583,9 @@ class Client:
             self.contexts.append(payload)
             if self.mode == 'context_error':
                 raise TimeoutError('context failed')
-            if self.mode == 'silence_wait':
+            if self.mode in ('silence_wait', 'tool_changes'):
                 self.context_started.set()
+            if self.mode == 'silence_wait':
                 assert self.release.wait(timeout=2)
             if self.mode == 'concurrent':
                 self.barrier.wait(timeout=2)
