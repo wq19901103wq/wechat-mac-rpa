@@ -202,6 +202,8 @@
 
 2026-12-12 群聊生成模型试点仅切换 `deepseek-v4.1-flash` 至 `doubao-seed-2.1-turbo`。7 题有效配对，0 胜、0 负、7 平，两版均有 6/7 被 Judge 识别为 AI。4 道原错例修正 1 道，3 道边界题保留核心交流动作 2 道，均无判定翻转。保留 `g-0243`，候选结束在小试点。[本机轮次记录](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#idea-20261212-model-and-effort)
 
+2026-12-12 群聊思考深度试点固定 `deepseek-v4.1-flash`，比较服务端默认和 `adaptive + max`。7 题有效配对，0 胜、0 负、7 平，两版均有 6/7 被 Judge 识别为 AI。两项思考设置在 7/7 题送达，实际执行档位未知。4 道原错例完整修正 0 道，3 道边界题保留核心交流动作 2 道。保留 `g-0243`，本轮收尾于小试点。[本机轮次记录](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#idea-20261212-thinking-max)
+
 也可按复述、自谦、选例、答错对象和转述找历史轮次。每轮索引指向原始结果和采用决定，已读错例可查当时的对话、两版回复、内容诊断和 Judge 拟人判定。[本机 Gen 迭代与错例](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md)
 
 图片相关方向暂缓，已有错例可查。[图片历史案例](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#unseen-image) · [用户原话](../../../data/reply-quality-knowledge/USER_SOURCES.md#c40)
