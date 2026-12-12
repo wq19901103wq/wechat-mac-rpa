@@ -200,7 +200,7 @@ for m in d['extraction_messages']:
 - 11 月 29 日 12:25，系统日志记录从 macOS 26.4.1（`25E253`）升级到 27.2.1。13:33，安装日志记录 Rosetta 安装完成。
 - 12 月 10 日 20:39 查到最早的检测器报错，早于 12 月 11 日的强制重置。两次系统变更之间没有同条件的 OCR 记录，尚不能确定哪一次是触发因素。
 
-这条错误链的恢复路径是让 Bot 与独立采集器使用原生 arm64 Python，绕开已复现的 Rosetta 下 Vision 模型编译故障。服务切换和运行验收按 [项目规则](../../AGENTS.md) 取得对应授权。
+这条错误链的恢复路径是让 Bot 与独立采集器使用原生 arm64 Python，绕开已复现的 Rosetta 下 Vision 模型编译故障。启动 Bot 时通过 `WECHAT_RPA_PYTHON` 指定原生环境的 Python 绝对路径，否则 `run_bot.py` 会切回项目默认的 `.venv`。独立采集器通过 LaunchAgent 的 `ProgramArguments` 首项指定同一解释器。服务切换和运行验收按 [项目规则](../../AGENTS.md) 取得对应授权。
 
 ---
 
