@@ -190,6 +190,18 @@ for m in d['extraction_messages']:
 
 **处理**：非代码 bug，检查 WeChat 窗口状态
 
+#### 截图成功但 Vision 返回空结果
+
+截图成功且布局日志为 `elements=0 items=0` 时，按 [修复前定位根因](../05-meta/standards/STANDARDS_TESTING_BUGS.md#修复前定位根因) 对齐 RPA 与 macOS 日志。找到 `Vision OCR 请求失败` 后，按进程和时间查 `com.apple.TextRecognition` 及 `com.apple.e5rt`，并核对实际 Python 架构。`performRequests` 失败会在坐标换算前返回空列表，未读切聊随即因无候选结束。
+
+2026 年 12 月 12 日，在 macOS 27.2.1（`26B7131`）上用相同合成图和 Vision 请求对照（revision 3、Accurate、`zh-Hans`）。原生 arm64 返回两个坐标框。x86_64 经 Rosetta 运行时，先记录 `e5rt_e5_compiler_compile` 错误 11，随后检测器加载和方向校正器初始化失败，最终返回 `CRImageReaderError` 9 和零结果。系统日志隐藏了 E5RT 异常详情。Bot 与独立采集器共用的 Anaconda Python 3.10.9 是 x86_64。
+
+- 11 月 21 日 04:51:39，Bot 点击未读项，04:51:47 读到目标会话。共用的 `.venv/bin/python` 链接自 7 月 17 日起指向 Anaconda。
+- 11 月 29 日 12:25，系统日志记录从 macOS 26.4.1（`25E253`）升级到 27.2.1。13:33，安装日志记录 Rosetta 安装完成。
+- 12 月 10 日 20:39 查到最早的检测器报错，早于 12 月 11 日的强制重置。两次系统变更之间没有同条件的 OCR 记录，尚不能确定哪一次是触发因素。
+
+这条错误链的恢复路径是让 Bot 与独立采集器使用原生 arm64 Python，绕开已复现的 Rosetta 下 Vision 模型编译故障。服务切换和运行验收按 [项目规则](../../AGENTS.md) 取得对应授权。
+
 ---
 
 <a id="screenshot-path"></a>
