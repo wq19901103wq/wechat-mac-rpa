@@ -4,7 +4,8 @@ import logging
 import sys, os, fcntl, signal
 from pathlib import Path
 
-project_python = Path(__file__).absolute().parent / ".venv" / "bin" / "python"
+default_python = Path(__file__).absolute().parent / ".venv" / "bin" / "python"
+project_python = Path(os.environ.get("WECHAT_RPA_PYTHON") or default_python).absolute()
 if (__name__ == "__main__" and project_python.is_file()
         and Path(sys.prefix).absolute() != project_python.parent.parent):
     print(f"使用项目 Python: {project_python}", flush=True)

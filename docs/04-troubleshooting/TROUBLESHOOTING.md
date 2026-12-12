@@ -156,6 +156,12 @@ for i, (u, n) in enumerate(zip(unread, nicknames)):
 # 如果有其他昵称 → 检查 chat_list_items 是否为空
 ```
 
+#### 已发出点击但未打开目标会话
+
+`cliclick` 退出成功只说明命令执行完毕。按同一 tick 的目标和下一轮识别的标题确认切聊，结合截图变化及新消息记录判断流程走到哪一步。即使截图可读、辅助功能点击预检通过，桌面已锁定时也需要先解锁微信所在的会话。
+
+2026 年 12 月 12 日 14:35，原生 Bot 在真实界面识别出 40 个 OCR 框和 10 个会话项。三次点击前后的截图像素哈希相同，后续 tick 均未读到目标标题或消息。当时辅助功能点击预检通过，`CGSSessionScreenIsLocked=True`，前台应用为 `com.apple.loginwindow`。同日独立采集器切换到 arm64 后，在锁屏时记录了窗口截图和区域截图失败。分别按 Bot 和采集器的实际启动进程查看日志。现有规则允许回复的真实未读应能打开正确的会话、读到新消息并留下发送成功记录，才算恢复自动回复。
+
 ---
 
 <a id="no-send"></a>
@@ -189,6 +195,22 @@ for m in d['extraction_messages']:
 **根因**：截图失败（WeChat 未就绪/最小化/需扫码），但 extractor 使用了上一 tick 的缓存数据
 
 **处理**：非代码 bug，检查 WeChat 窗口状态
+
+#### 截图成功但 Vision 返回空结果
+
+截图成功且布局日志为 `elements=0 items=0` 时，按 [修复前定位根因](../05-meta/standards/STANDARDS_TESTING_BUGS.md#修复前定位根因) 对齐 RPA 与 macOS 日志。找到 `Vision OCR 请求失败` 后，按进程和时间查 `com.apple.TextRecognition` 及 `com.apple.e5rt`，并核对实际 Python 架构。`performRequests` 失败会在坐标换算前返回空列表，未读切聊随即因无候选结束。
+
+2026 年 12 月 12 日，在 macOS 27.2.1（`26B7131`）上用相同合成图和 Vision 请求对照（revision 3、Accurate、`zh-Hans`）。原生 arm64 返回两个坐标框。x86_64 经 Rosetta 运行时，先记录 `e5rt_e5_compiler_compile` 错误 11，随后检测器加载和方向校正器初始化失败，最终返回 `CRImageReaderError` 9 和零结果。系统日志隐藏了 E5RT 异常详情。Bot 与独立采集器共用的 Anaconda Python 3.10.9 是 x86_64。
+
+- 11 月 21 日 04:51:39，Bot 点击未读项，04:51:47 读到目标会话。共用的 `.venv/bin/python` 链接自 7 月 17 日起指向 Anaconda。
+- 11 月 29 日 12:25，系统日志记录从 macOS 26.4.1（`25E253`）升级到 27.2.1。13:33，安装日志记录 Rosetta 安装完成。
+- 12 月 10 日 20:39 查到最早的检测器报错，早于 12 月 11 日的强制重置。两次系统变更之间没有同条件的 OCR 记录，尚不能确定哪一次是触发因素。
+
+这条错误链的恢复路径是让 Bot 与独立采集器使用原生 arm64 Python，绕开已复现的 Rosetta 下 Vision 模型编译故障。启动 Bot 时通过 `WECHAT_RPA_PYTHON` 指定原生环境的 Python 绝对路径，否则 `run_bot.py` 会切回项目默认的 `.venv`。独立采集器通过 LaunchAgent 的 `ProgramArguments` 首项指定同一解释器。服务切换和运行验收按 [项目规则](../../AGENTS.md) 取得对应授权。
+
+#### 原生 arm64 上间歇出现 Vision 错误 13
+
+同日使用同一张留档微信截图在同一 arm64 进程内对照。默认请求先返回 40 个框，下一次在 `e5rt_execution_stream_operation_create_precompiled_compute_operation_with_options` 报错 13 并返回零框。随后对同一图片启用 `setUsesCPUOnly_(True)`，返回 40 个框。CPU-only 是在该截图上复现有效的兼容路径，正式 OCR 尚未接入。错误 13 与锁屏的关系尚未证实。看到错误 13 时按该调用链定位，看到点击后目标标题没有变化时查 [桌面与切聊状态](#no-switch)。
 
 ---
 
