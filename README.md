@@ -31,6 +31,7 @@
 - **权限**：Bot 依赖 macOS 辅助功能/屏幕录制权限，详见下文[权限说明](#权限说明)
 - **仅生成草稿**：`.venv/bin/python scripts/digital_human_draft.py --screenshot`，只输出草稿，不发送消息。
 - **启动 Bot**：`.venv/bin/python run_bot.py`，按发送策略处理消息，静默白名单内仍可能自动发送。
+- **Bot 解释器**：在仓库根目录的 `.env` 用 `WECHAT_RPA_PYTHON` 指定已安装项目依赖的 Python。手动、定时任务和 LaunchAgent 都由 `run_bot.py` 读取这一设置。进程环境中的同名变量优先，未指定时沿用 `.venv`。启动日志 `Bot 启动环境` 记录实际解释器、架构和进程号。遇到 Apple Silicon 上的 Vision 错误见 [OCR 排查](docs/04-troubleshooting/TROUBLESHOOTING.md#empty-ocr)。
 首次接手代码看 [AI 快速上手](docs/01-quickstart/AI_QUICKSTART.md)。
 
 <a id="bot-service"></a>
