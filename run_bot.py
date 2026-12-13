@@ -1,26 +1,37 @@
 #!/usr/bin/env python3
 """wechat-twin Bot — 合并重构版本"""
 import logging
+import platform
 import sys, os, fcntl, signal
 from pathlib import Path
 
-project_python = Path(__file__).absolute().parent / ".venv" / "bin" / "python"
-if (__name__ == "__main__" and project_python.is_file()
-        and Path(sys.prefix).absolute() != project_python.parent.parent):
-    print(f"使用项目 Python: {project_python}", flush=True)
-    os.execv(str(project_python), [str(project_python), "-u", str(Path(__file__).absolute()), *sys.argv[1:]])
-
-sys.path.insert(0, str(Path(__file__).parent))
-
-# 加载 .env
-env_file = Path(__file__).parent / ".env"
+entry = Path(__file__).absolute()
+env_file = entry.parent / ".env"
 if env_file.exists():
     with open(env_file) as f:
         for line in f:
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip())
+                k = k.strip()
+                if k != "WECHAT_RPA_PYTHON" or __name__ == "__main__":
+                    os.environ.setdefault(k, v.strip())
+
+if __name__ == "__main__":
+    configured_python = os.environ.get("WECHAT_RPA_PYTHON")
+    if configured_python:
+        project_python = Path(os.path.abspath(entry.parent / configured_python))
+        switch_python = project_python != Path(sys.executable)
+    else:
+        project_python = entry.parent / ".venv" / "bin" / "python"
+        switch_python = (
+            project_python.is_file() and Path(sys.prefix).absolute() != project_python.parent.parent
+        )
+    if switch_python:
+        print(f"使用项目 Python: {project_python}", flush=True)
+        os.execv(str(project_python), [str(project_python), "-u", str(entry), *sys.argv[1:]])
+
+sys.path.insert(0, str(Path(__file__).parent))
 
 from src.bot.wechat_bot import WeChatBot
 from src.layout.profile import PROFILE_WECHAT_MAC_1760X1280
@@ -81,6 +92,9 @@ def main():
                              for sig in (signal.SIGTERM, signal.SIGINT)}
 
         try:
+            get_logger().info(
+                "Bot 启动环境: pid=%s python=%s arch=%s", os.getpid(), sys.executable, platform.machine()
+            )
             print("=" * 60)
             print("🤖 wechat-twin Bot")
             print("=" * 60)
