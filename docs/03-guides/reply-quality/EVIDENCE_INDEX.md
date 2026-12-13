@@ -204,6 +204,8 @@
 
 2026-12-12 群聊思考深度试点固定 `deepseek-v4.1-flash`，比较服务端默认和 `adaptive + max`。7 题有效配对，0 胜、0 负、7 平，两版均有 6/7 被 Judge 识别为 AI。两项思考设置在 7/7 题送达，实际执行档位未知。4 道原错例完整修正 0 道，3 道边界题保留核心交流动作 2 道。保留 `g-0243`，本轮收尾于小试点。[本机轮次记录](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#idea-20261212-thinking-max)
 
+2026-12-13 单独补测 `kimi-k3.1-pro`。按接口要求将温度设为 `1`，七题均完成生成并与 `deepseek-v4.1-flash` 的同题历史草稿配对。沿用原 Judge，结果为 0 胜、1 负、6 平，净胜 −1。Kimi 有 7/7 被判为 AI，基线为 6/7。4 道原错例完整修正 1 道，3 道保护题保留核心交流动作 2 道。唯一反向翻转的题仍保留必要追问，翻转原因未能确定。对照的模型和温度均有差异。保留 `g-0243` 和 DeepSeek 的默认思考深度，Kimi 收尾于七题。[本机轮次记录与逐题复盘](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#group-model-comparison-20261213)
+
 也可按复述、自谦、选例、答错对象和转述找历史轮次。每轮索引指向原始结果和采用决定，已读错例可查当时的对话、两版回复、内容诊断和 Judge 拟人判定。[本机 Gen 迭代与错例](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md)
 
 图片相关方向暂缓，已有错例可查。[图片历史案例](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#unseen-image) · [用户原话](../../../data/reply-quality-knowledge/USER_SOURCES.md#c40)
