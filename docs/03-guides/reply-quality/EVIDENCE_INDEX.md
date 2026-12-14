@@ -200,15 +200,13 @@
 
 漏答已采用的改动是 `g-0243` 的群聊请教先答实际问题。安排确认、优先答明确提问和同话题追问各有独立结果，现有记录未估算整体漏答率。[漏答迭代与采用记录](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#missed-answers)
 
-<<<<<<< HEAD
 2026-12-12 群聊生成模型试点仅切换 `deepseek-v4.1-flash` 至 `doubao-seed-2.1-turbo`。7 题有效配对，0 胜、0 负、7 平，两版均有 6/7 被 Judge 识别为 AI。4 道原错例修正 1 道，3 道边界题保留核心交流动作 2 道，均无判定翻转。保留 `g-0243`，候选结束在小试点。[本机轮次记录](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#idea-20261212-model-and-effort)
 
 2026-12-12 群聊思考深度试点固定 `deepseek-v4.1-flash`，比较服务端默认和 `adaptive + max`。7 题有效配对，0 胜、0 负、7 平，两版均有 6/7 被 Judge 识别为 AI。两项思考设置在 7/7 题送达，实际执行档位未知。4 道原错例完整修正 0 道，3 道边界题保留核心交流动作 2 道。保留 `g-0243`，本轮收尾于小试点。[本机轮次记录](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#idea-20261212-thinking-max)
 
 2026-12-13 补齐 `kimi-k3.1-pro` 与 `deepseek-v4.1-flash` 在温度 `1` 下的原七题群聊对照。复用 Kimi 的七条草稿和评分，只补 DeepSeek。7/7 对实际生成请求只差模型字段，沿用原 Judge。Kimi 0 胜、1 负、6 平，净胜 −1，AI 识别数为 7/7，DeepSeek 为 6/7。历史跨温度比较中的反向翻转在同设置下变为平局，两侧仍保留必要追问。同设置下唯一反向翻转发生在 Kimi 省掉已知感受的一题。Kimi 完整修正 1/4 道原错例，保留 2/3 道保护题的核心交流动作。保留 `g-0243` 和 DeepSeek 的默认思考设置，Kimi 收尾于七题。[本机轮次记录与逐题复盘](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#group-model-comparison-20261213)
-=======
+
 模型对比轮（2026-12-13/14）：`d-0018` 全开发集上 Kimi K3.1 Pro 与 DeepSeek V4.1 Flash 同温（1）配对千题对照，Kimi 77 胜/50 负/620 平（群聊，sign_p=0.0207），但人工抽看 77 胜仅 14 题（18.2%）为局部改善，12 题伴随退步；Kimi API 只允许温度 1，与生产温度（0）无法对齐验证，未切换现用版，保留 DeepSeek V4.1 Flash。切换评估口径（生产不对称对比）见复盘。[千题对比复盘（本机）](../../../data/reply-quality-20261212/group-kimi-1000/review.md) · [意见账本](../../../data/reply-quality-knowledge/USER_SOURCES.md#c69)
->>>>>>> f5bf3bb (docs: 登记千题模型对比轮（未采用）到 E13 群聊 Gen 索引)
 
 也可按复述、自谦、选例、答错对象和转述找历史轮次。每轮索引指向原始结果和采用决定，已读错例可查当时的对话、两版回复、内容诊断和 Judge 拟人判定。[本机 Gen 迭代与错例](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md)
 
