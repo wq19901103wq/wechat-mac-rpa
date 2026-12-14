@@ -208,6 +208,8 @@
 
 模型对比轮（2026-12-13/14）：`d-0018` 全开发集上 Kimi K3.1 Pro 与 DeepSeek V4.1 Flash 同温（1）配对千题对照，Kimi 77 胜/50 负/620 平（群聊，sign_p=0.0207），但人工抽看 77 胜仅 14 题（18.2%）为局部改善，12 题伴随退步；Kimi API 只允许温度 1，与生产温度（0）无法对齐验证，未切换现用版，保留 DeepSeek V4.1 Flash。切换评估口径（生产不对称对比）见复盘。[千题对比复盘（本机）](../../../data/reply-quality-20261212/group-kimi-1000/review.md) · [意见账本](../../../data/reply-quality-knowledge/USER_SOURCES.md#c69)
 
+2026-12-14 归属错位提示词收紧试点（M2）：候选仅收紧现用提示词既有两处表述（转述不冠本人立场、不替本人确认状态/打算/意向），不新增规则。20 题有效配对（15 目标 + 5 保留），两处收紧条款 20/20 进入生成请求。2 胜、2 负、16 平，净胜 0；4 个翻转仅 537、746 符合收紧意图，550、808 不符合（未确认状态断言、玩笑移到本人仍漏出）。无明确改善，保留现用 `g-0243` 与现用提示词，候选结束在小试点。[M2 归属错位试点复盘（本机）](../../../data/reply-quality-20261212/m2-speaker-ownership/review.md)
+
 也可按复述、自谦、选例、答错对象和转述找历史轮次。每轮索引指向原始结果和采用决定，已读错例可查当时的对话、两版回复、内容诊断和 Judge 拟人判定。[本机 Gen 迭代与错例](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md)
 
 图片相关方向暂缓，已有错例可查。[图片历史案例](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#unseen-image) · [用户原话](../../../data/reply-quality-knowledge/USER_SOURCES.md#c40)
