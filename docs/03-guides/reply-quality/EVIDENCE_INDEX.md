@@ -206,6 +206,8 @@
 
 2026-12-13 补齐 `kimi-k3.1-pro` 与 `deepseek-v4.1-flash` 在温度 `1` 下的原七题群聊对照。复用 Kimi 的七条草稿和评分，只补 DeepSeek。7/7 对实际生成请求只差模型字段，沿用原 Judge。Kimi 0 胜、1 负、6 平，净胜 −1，AI 识别数为 7/7，DeepSeek 为 6/7。历史跨温度比较中的反向翻转在同设置下变为平局，两侧仍保留必要追问。同设置下唯一反向翻转发生在 Kimi 省掉已知感受的一题。Kimi 完整修正 1/4 道原错例，保留 2/3 道保护题的核心交流动作。保留 `g-0243` 和 DeepSeek 的默认思考设置，Kimi 收尾于七题。[本机轮次记录与逐题复盘](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#group-model-comparison-20261213)
 
+模型对比轮（2026-12-13/14）：`d-0018` 全开发集上 Kimi K3.1 Pro 与 DeepSeek V4.1 Flash 同温（1）配对千题对照，Kimi 77 胜/50 负/620 平（群聊，sign_p=0.0207），但人工抽看 77 胜仅 14 题（18.2%）为局部改善，12 题伴随退步；Kimi API 只允许温度 1，与生产温度（0）无法对齐验证，未切换现用版，保留 DeepSeek V4.1 Flash。切换评估口径（生产不对称对比）见复盘。[千题对比复盘（本机）](../../../data/reply-quality-20261212/group-kimi-1000/review.md) · [意见账本](../../../data/reply-quality-knowledge/USER_SOURCES.md#c69)
+
 也可按复述、自谦、选例、答错对象和转述找历史轮次。每轮索引指向原始结果和采用决定，已读错例可查当时的对话、两版回复、内容诊断和 Judge 拟人判定。[本机 Gen 迭代与错例](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md)
 
 图片相关方向暂缓，已有错例可查。[图片历史案例](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#unseen-image) · [用户原话](../../../data/reply-quality-knowledge/USER_SOURCES.md#c40)
