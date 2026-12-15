@@ -1109,6 +1109,11 @@ class Client:
         if prompt == 'inspect':
             return json.dumps(self.calls)
         if prompt.startswith('你为微信接话准备必要信息'):
+            if self.mode in ('cut_prepare', 'cut_both'):
+                self.calls.append(('prepare', self._max_retries))
+                if self._max_retries:
+                    raise LLMError('synthetic 输出被 max_tokens=20000 截断')
+                assert '简明输出完整 JSON' in prompt and self._timeout <= 8
             return '{"information":"synthetic"}'
         if prompt == 'draft':
             return json.dumps(dict(analysis='synthetic', replies=['final' if self.corrected else 'first']))
@@ -1120,6 +1125,12 @@ class Client:
         if self.mode != 'disabled' and text == 'first' and self._max_retries:
             self.barrier.wait(timeout=3)
         if info:
+            if self.mode == 'network':
+                raise LLMError('synthetic transport error')
+            if self.mode in ('cut_info', 'cut_twice', 'cut_both', 'cut_block'):
+                if self._max_retries or self.mode == 'cut_twice':
+                    raise LLMError('synthetic 思考已用满 max_tokens=20000，未生成回复')
+                assert '简明输出完整 JSON' in prompt and self._timeout <= 8
             revise = self.mode == 'reject' or (text == 'first' and self.mode.startswith('revise'))
             self.corrected = revise
             return json.dumps(dict(checks=[dict(reply=text, evidence=[dict(source='context:0', quote=self.mode)],
@@ -1130,7 +1141,8 @@ class Client:
             raise LLMError('synthetic 输出被 max_tokens=20000 截断')
         if self.mode == 'error' and stage == 'verify':
             raise RuntimeError('synthetic failure')
-        if self.mode == stage or (self.mode == 'revise_block' and text == 'final' and stage == 'verify'):
+        if self.mode == stage or (self.mode == 'revise_block' and text == 'final' and stage == 'verify') or (
+                self.mode == 'cut_block' and stage == 'verify'):
             return json.dumps(dict(decision='block',issues=[dict(category='repetition', reply_index=0,
                 quote=text,reason='test')]))
         return '{"decision":"allow","issues":[]}'
@@ -1188,6 +1200,31 @@ def test_early_review_requires_all_checks_for_the_final_version(early_worker, mo
             result = generator.last_generation_trace[-1]
             assert result.get('started_early', False) == (mode in ('allow', 'truncate'))
             assert [r['decision'] for r in result['reviews']] == ['allow', 'allow']
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize('mode,prepares,checks,expected', [
+    ('cut_prepare', 2, 1, 'allow'), ('cut_info', 0, 2, 'allow'),
+    ('cut_block', 0, 2, 'block'), ('cut_both', 2, 1, 'error'),
+    ('cut_twice', 0, 2, 'error'), ('network', 0, 1, 'error'),
+])
+def test_information_truncation_shares_one_retry_and_preserves_reviews(
+        early_worker, monkeypatch, mode, prepares, checks, expected):
+    monkeypatch.setenv('WECHAT_OVERLAP_REVIEW', '1')
+    generator = DigitalHumanReplyGenerator(**early_worker)
+    try:
+        client = generator._client
+        target = message(text=mode, observed_at=150)
+        assert generator.generate([target], [target]) == (['first'] if expected == 'allow' else [])
+        assert generator.last_generation_failed == (expected == 'error')
+        assert bool(generator.last_exposure_block) == (expected == 'block')
+        assert generator._client is client
+        calls = json.loads(client._runtime.clients['group'].chat([dict(content='inspect')]))
+        assert sum(stage == 'prepare' for stage, _ in calls) == prepares
+        assert sum(stage == 'info' for stage, _ in calls) == checks
+        if expected != 'error':
+            assert [r['decision'] for r in generator.last_generation_trace[-1]['reviews']] == ['allow', expected]
     finally:
         generator.close()
 

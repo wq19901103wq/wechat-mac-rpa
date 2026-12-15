@@ -34,6 +34,16 @@
 - **Bot 解释器**：在仓库根目录的 `.env` 用 `WECHAT_RPA_PYTHON` 指定已安装项目依赖的 Python。手动、定时任务和 LaunchAgent 都由 `run_bot.py` 读取这一设置。进程环境中的同名变量优先，未指定时沿用 `.venv`。启动日志 `Bot 启动环境` 记录实际解释器、架构和进程号。遇到 Apple Silicon 上的 Vision 错误见 [OCR 排查](docs/04-troubleshooting/TROUBLESHOOTING.md#empty-ocr)。
 首次接手代码看 [AI 快速上手](docs/01-quickstart/AI_QUICKSTART.md)。
 
+### 切换微信 Bot 版本
+
+在运行 Bot 的 Mac 上双击 [切换微信版本.command](切换微信版本.command)，按序号选已保存的版本，直接回车退出。也可以在仓库根目录运行 `./切换微信版本.command status` 查看版本，或运行 `./切换微信版本.command previous` 切回上一版。再次执行可切回来。已停止时选版本会启动 Bot，沿用原有自动回复策略。
+
+切换器等当前轮次释放微信界面锁，再停止本项目的 Bot。初始化成功才保存选择，后续启动沿用该版。目标启动报错或超过 6 分钟时，切换器在确认目标进程退出后尝试恢复原版。启动日志在 `data/logs/bot-switch.log`。运行中才发现的问题可手动切回。
+
+首次接入用 `./切换微信版本.command baseline <在用提交号> "原版"` 登记已知线上代码。以后每次上线，先用 `./切换微信版本.command save <新提交号> "说明"` 另存版本，再从菜单选择。保存不会自动切换，旧版本保留在本机 `backups/bot-versions/`，无需联网或改动工作区。
+
+版本包含 Git 中的 `src/`、`scripts/`、`prompts/` 和 `skills/`。启动器、解释器、外部依赖、私有配置与未纳入 Git 的提示词共用。聊天、发送和待确认记录一直使用本机原数据。若有不兼容的数据库或外部依赖变更，需另行安排回退。
+
 <a id="bot-service"></a>
 ### Bot 常驻（LaunchAgent）
 

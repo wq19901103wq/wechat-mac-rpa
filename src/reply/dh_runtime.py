@@ -145,7 +145,10 @@ class WorkerRuntime:
                 return response["result"]
 
     def draft(self, request, *, review=None):
-        return self.call("draft", request=request, review=review)
+        options = {}
+        if request["input"].get("kind") == "observed":
+            options["draft_deadline"] = time.monotonic() + self.timeout
+        return self.call("draft", request=request, review=review, **options)
 
     def review(self, client, *, review_started=None, **review):
         timeout = min(self.timeout, REVIEW_TIMEOUT_SECONDS)

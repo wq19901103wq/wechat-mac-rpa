@@ -859,6 +859,44 @@ class TestWeChatBot:
             assert all(item["status"] == "unconfirmed" for item in items)
             assert sent == [] and success is None
 
+    def test_confirmation_allows_inserted_han_latin_spaces_without_changing_sent_text(self, bot, send_batch):
+        path, msg = send_batch
+        replies = ["前面一句", "参考AI 和课本PDF"]
+        bot.generator.generate.return_value = replies
+        bot.sender.send.return_value = ActionResult(True)
+        bot.tick()
+        bubble = replace(msg, sender="自己", sender_type=SenderType.SELF, observed_at=time.time() + 1)
+        self._observe(bot, msg, [replace(bubble, text=replies[0]), replace(bubble, text="参考 AI 和课本 PDF")])
+        items, sent, success = self._batch_record(path)
+        assert [item["status"] for item in items] == ["sent", "sent"]
+        assert sent == replies and success == 1
+        assert [r["text"] for r in load_sent_replies(path)] == replies
+        assert bot.sender.send.call_count == 2
+
+    @pytest.mark.parametrize("case", ["prior", "ambiguous", "duplicate", "room", "expired", "removed",
+                                      "digits", "punctuation", "word", "double", "newline", "han"])
+    def test_spacing_never_relaxes_other_confirmation_checks(self, bot, send_batch, case):
+        path, msg = send_batch
+        text, seen = {
+            "removed": ("看 PDF", "看PDF"), "digits": ("第2页", "第 2页"),
+            "punctuation": ("看PDF", "看 PDF。"), "word": ("看PDF", "看P DF"),
+            "double": ("看PDF", "看  PDF"), "newline": ("看PDF", "看\nPDF"),
+            "han": ("看文本", "看 文本"),
+        }.get(case, ("看PDF", "看 PDF"))
+        own = replace(msg, sender="自己", sender_type=SenderType.SELF, text=seen)
+        if case == "prior":
+            bot.perception.perceive.return_value.messages.insert(0, own)
+        bot.generator.generate.return_value = [text, seen] if case == "duplicate" else [text]
+        bot.sender.send.return_value = ActionResult(True)
+        bot.tick()
+        bubble = replace(own, observed_at=time.time() + (180 if case == "expired" else 1),
+                         chatroom_id="another" if case == "room" else own.chatroom_id)
+        bubbles = [bubble, replace(bubble, text=text)] if case == "ambiguous" else [bubble]
+        self._observe(bot, msg, bubbles)
+        items, sent, success = self._batch_record(path)
+        assert all(item["status"] == "unconfirmed" for item in items)
+        assert not sent and success is None
+
     def test_confirms_new_bubbles_after_earlier_messages_scroll_offscreen(self, bot, send_batch, tmp_path):
         path, msg = send_batch
         bot.global_store = GlobalStore(state_file=tmp_path / "global_state.json")

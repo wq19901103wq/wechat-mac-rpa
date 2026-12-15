@@ -153,6 +153,44 @@ def test_default_entry_uses_screenshot_pipeline(isolated_bot):
     assert bot.generator._client is not None
 
 
+def test_bot_reads_changed_frame_in_parallel_once_and_retries_after_failure(isolated_bot, tmp_path, monkeypatch):
+    from threading import Barrier
+    from types import SimpleNamespace
+
+    from src.layout.layout_parser import UILayout
+
+    pipeline = WeChatBot(PROFILE_WECHAT_MAC_1760X1280).perception
+    frame = tmp_path / 'synthetic.png'
+    frame.write_bytes(b'frame')
+    pipeline.capture = Mock()
+    pipeline.capture.capture.return_value = SimpleNamespace(
+        image_path=str(frame), window_rect=Rect(0, 0, 1760, 1280), scale_factor=1)
+    calls = []
+    barrier = Barrier(2, timeout=3)
+
+    def local(path):
+        barrier.wait()
+        return dict(layout=UILayout('测试', [], [], [], [], [], []))
+
+    def cloud(self, path):
+        calls.append(path)
+        barrier.wait()
+        if len(calls) in (1, 3):
+            return None
+        return dict(chat_name='测试', messages=[dict(sender='对方', text='新消息', type='text')])
+
+    monkeypatch.setattr(pipeline, '_run_local_pipeline', local)
+    monkeypatch.setattr(SmartPerceptionPipeline, '_run_api_pipeline', cloud)
+    assert pipeline.perceive() is None
+    assert [m.text for m in pipeline.perceive().messages] == ['新消息']
+    assert pipeline.perceive().messages == []
+    assert calls == [str(frame), str(frame)]
+    pipeline.always_use_api = True
+    assert pipeline.perceive() is None
+    assert [m.text for m in pipeline.perceive().messages] == ['新消息']
+    assert len(calls) == 4
+
+
 def test_default_entry_stops_before_polling_when_dh_initialization_fails(isolated_bot, monkeypatch):
     perception = Mock()
     monkeypatch.setattr('src.reply.digital_human.DigitalHumanDraftClient',

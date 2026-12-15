@@ -127,6 +127,7 @@ class OnlineLookupBackground:
             self.binding['reply_scenes'] = self.reply_scenes.binding
         self.request_token = None
         self.start_review = None
+        self.retry_information = None
         self.calls = []
         self.recalled_calls = []
         self._recent = OrderedDict()
@@ -291,6 +292,21 @@ class OnlineLookupBackground:
     def tool_results(self):
         return self.recalled_calls + self.calls
 
+    def _information_chat(self, client, turns, stage, check):
+        try:
+            return client.chat(turns, json_mode=True)
+        except RuntimeError as exc:
+            retry = self.retry_information(client, error=exc) if self.retry_information is not None else None
+            if retry is None:
+                raise
+            self.retry_information = None
+            check()
+            self.check()
+            pipeline_log.note('information.truncation_retry', dict(stage=stage))
+            prompt = {**turns[0], 'content': turns[0]['content']
+                      + '\n请完整执行全部要求，保留必需字段和依据，简明输出完整 JSON，避免重复展开。'}
+            return retry.chat([prompt, *turns[1:]], json_mode=True)
+
     def prepare_information(self, case, client, check):
         turns = [dict(role='system', content=self.prepare_prompt)]
         scenes = self.reply_scenes.catalog(case) if self.reply_scenes is not None else []
@@ -315,7 +331,7 @@ class OnlineLookupBackground:
                         model=getattr(client, 'model_name', None))) as record:
                     check()
                     self.check()
-                    raw = client.chat(turns, json_mode=True)
+                    raw = self._information_chat(client, turns, 'preparation', check)
                     record.result = dict(raw=raw)
                     check()
                     self.check()
@@ -389,7 +405,7 @@ class OnlineLookupBackground:
                     model=getattr(client, 'model_name', None))) as record:
                 check()
                 self.check()
-                raw = client.chat(turns, json_mode=True)
+                raw = self._information_chat(client, turns, 'review', check)
                 record.result = dict(raw=raw)
                 check()
                 self.check()

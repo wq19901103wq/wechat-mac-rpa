@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 
 import dh_profile
 import pipeline_log
-from exposure_guard import ContextPrefetch, ReviewPrefetch, capture_generation, review_replies
+from exposure_guard import ContextPrefetch, ReviewPrefetch, _RecordingClient, capture_generation, review_replies
 from sent_ledger import SentReplyLedger
 from online_lookup import OnlineLookupBackground
 
@@ -84,6 +84,8 @@ def truncated_review_client(client, deadline, error):
     from src.llm import LLMError
     if type(error) is not LLMError:
         return None
+    if isinstance(client, _RecordingClient):
+        client = client._client
     limit = f"max_tokens={client._max_tokens}"
     if str(error) not in (f"{client.model_name} 输出被 {limit} 截断",
                           f"{client.model_name} 思考已用满 {limit}，未生成回复"):
@@ -212,6 +214,9 @@ def main():
                                 request["request"]["input"], review["target_indices"])
                         dh_profile.begin(request["request"]["request_id"])
                         try:
+                            if lookup is not None and "draft_deadline" in request and not request.get("trace_dir"):
+                                lookup.retry_information = partial(
+                                    truncated_review_client, deadline=request["draft_deadline"])
                             with request_trace(request.get("trace_dir"), runtime, request["request"]) as trace_ref:
                                 with capture_generation(runtime.generator._llm,
                                         on_messages=pending.start if pending is not None else None) as messages:
@@ -238,6 +243,8 @@ def main():
                             pending = active = None
                             raise
                         finally:
+                            if lookup is not None:
+                                lookup.retry_information = None
                             if candidate is not None:
                                 lookup.start_review = None
                                 outstanding = candidate.futures

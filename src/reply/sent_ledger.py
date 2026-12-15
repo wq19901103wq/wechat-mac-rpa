@@ -52,11 +52,25 @@ def _history_index(database):
         connection.close()
 
 
+def _no_send_sql(columns):
+    # Only the explicit modern no-reply state is terminal. Legacy rows may still
+    # receive a send UPDATE, even when their current replies are empty.
+    if not {"should_reply", "send_results_json"} <= columns:
+        return "0"
+    return ("(should_reply = 0 AND send_success IS NULL "
+            "AND replies_sent_json = '[]' AND send_results_json IS NULL)")
+
+
 def _extend_history(index, database, sources):
     connection = sqlite3.connect(database, uri=True)
     try:
         wanted = set()
-        for (raw,) in connection.execute('SELECT session_input_messages_json FROM tick_log'):
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(tick_log)")}
+        for (raw,) in connection.execute(
+                "SELECT session_input_messages_json FROM tick_log "
+                f"WHERE NOT COALESCE({_no_send_sql(columns)}, 0) "
+                "AND (send_success IS NULL OR replies_sent_json != '[]' "
+                "OR id = (SELECT MAX(id) FROM tick_log))"):
             try:
                 messages = json.loads(raw)
             except (ValueError, TypeError):
@@ -127,7 +141,7 @@ class SentReplyLedger:
             _extend_history(self.history, self.database, history_sources)
         self.cursor = 0
         self._frontier = set()
-        # 预写未终结行（send_success IS NULL）：游标已越过但发送结果可能稍后 UPDATE 进来，
+        # 预写未终结行（排除明确无需回复的现代行）：游标已越过但结果可能稍后 UPDATE 进来，
         # 需要按 id 复认，避免已送达的回复丢失于 DH 历史
         self._pending: dict[int, set] = {}
 
@@ -155,14 +169,17 @@ class SentReplyLedger:
         try:
             columns = {row[1] for row in connection.execute("PRAGMA table_info(tick_log)")}
             detail = "send_results_json" if "send_results_json" in columns else "NULL"
+            no_send_sql = _no_send_sql(columns)
             pending = sorted(self._pending)
             marks = ",".join("?" * len(pending))
             include_pending = f" OR id IN ({marks})" if pending else ""
             rows = connection.execute(
-                "SELECT id, created_at, session_input_messages_json, replies_sent_json, send_success, "
-                f"{detail} FROM tick_log "
+                "SELECT id, created_at, "
+                "CASE WHEN replies_sent_json != '[]' THEN session_input_messages_json END, "
+                "replies_sent_json, send_success, "
+                f"{detail}, {no_send_sql} FROM tick_log "
                 f"WHERE id >= ?{include_pending} ORDER BY id", (self.cursor, *pending))
-            for identity, created, inputs, replies, success, results in rows:
+            for identity, created, inputs, replies, success, results, no_send in rows:
                 emitted = self._pending.pop(identity, set())
                 if identity == self.cursor:
                     emitted.update(self._frontier)
@@ -173,7 +190,7 @@ class SentReplyLedger:
                         if key not in emitted:
                             evidence.append(item)
                             emitted.add(key)
-                if success is None and results != '[]':
+                if not no_send and success is None and results != '[]':
                     self._pending[identity] = emitted
                 if identity >= self.cursor:
                     self.cursor, self._frontier = identity, emitted
