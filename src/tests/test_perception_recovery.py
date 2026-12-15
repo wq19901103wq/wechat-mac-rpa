@@ -69,17 +69,18 @@ def test_unchanged_screenshot_eventually_refreshes(scene, incomplete):
     pipeline._run_local_pipeline.return_value = layout([row(unread="1")])
     pipeline._run_api_pipeline.return_value = response(text="new message")
 
-    clock.now = 129
+    refresh = 130 if incomplete == "blank" else 700
+    clock.now = refresh - 1
     assert pipeline.perceive().messages == []
     assert pipeline._run_api_pipeline.call_count == 1
-    clock.now = 130
+    clock.now = refresh
     recovered = pipeline.perceive()
 
     assert pipeline._run_api_pipeline.call_count == 2
     assert recovered.chat_name == "项目群"
     assert [message.text for message in recovered.messages] == ["new message"]
     assert recovered.chat_list_items[0].unread_count == "1"
-    clock.now = 131
+    clock.now = refresh + 1
     assert pipeline.perceive().messages == []
     assert pipeline._run_api_pipeline.call_count == 2
 
@@ -89,7 +90,7 @@ def test_new_snapshot_clears_a_consumed_unread(scene):
     pipeline._run_local_pipeline.return_value = layout([row(unread="1")])
     assert pipeline.perceive().chat_list_items[0].unread_count == "1"
     pipeline._run_local_pipeline.return_value = layout([row()])
-    clock.now = 130
+    clock.now = 700
 
     assert pipeline.perceive().chat_list_items[0].unread_count == ""
 
@@ -119,7 +120,7 @@ def test_api_failure_does_not_reuse_click_coordinates_and_retries(scene, tmp_pat
     previous = pipeline.perceive()
     baseline = pipeline._last_screenshot
     if expired:
-        clock.now = 130
+        clock.now = 700
     else:
         path = tmp_path / "reordered.png"
         Image.new("RGB", (1000, 800), "black").save(path)

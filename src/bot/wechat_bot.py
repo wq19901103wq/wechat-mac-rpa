@@ -23,7 +23,7 @@ from src.capture.window_capture import WeChatNotReadyError
 from src.logging.bot_logger import BotLogger, get_logger
 from src.memory import MemoryEngine
 from src.models.base import ActionResult, ChatMessage, PerceptionResult, SenderType
-from src.perception.smart_pipeline import SmartPerceptionPipeline
+from src.perception.bot_pipeline import BotPerceptionPipeline
 from src.reply.digital_human import DigitalHumanReplyGenerator, load_digital_human_config
 from src.reply.policy import ReplyPolicy
 from src.reply import pipeline_log
@@ -77,7 +77,7 @@ class WeChatBot:
         if perception is not None:
             self.perception = perception
         else:
-            self.perception = SmartPerceptionPipeline(profile)
+            self.perception = BotPerceptionPipeline(profile)
         self.global_store = GlobalStore()
         self.policy = ReplyPolicy(require_at_in_group=False)
         self.group_reply_enabled = os.environ.get("WECHAT_GROUP_REPLY_ENABLED", "0") == "1"

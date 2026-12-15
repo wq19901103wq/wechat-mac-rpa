@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import src.reply.sent_ledger as sent_ledger
 from src.reply.sent_ledger import SentReplyLedger, load_sent_replies
 
 
@@ -135,6 +136,110 @@ def test_missing_database_is_not_created(tmp_path):
     with pytest.raises(sqlite3.OperationalError):
         load_sent_replies(path)
     assert not path.exists()
+
+
+def test_explicit_no_reply_rows_do_not_accumulate_or_load_inputs(ledger, archive, monkeypatch):
+    path, insert = ledger
+    with sqlite3.connect(path) as db:
+        db.execute("ALTER TABLE tick_log ADD COLUMN should_reply INTEGER")
+        db.execute("ALTER TABLE tick_log ADD COLUMN send_results_json TEXT")
+    unused = "unused" + "x" * 65536
+    for i in range(32):
+        insert(unused, [], success=None if i % 2 else 0)
+    insert("group-1", ["kept"])
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE tick_log SET should_reply=0 WHERE id<=32 AND send_success IS NULL")
+    original_connect = sqlite3.connect
+    loaded = []
+
+    class TrackingConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            rows = super().execute(sql, parameters)
+            if "session_input_messages_json" not in sql:
+                return rows
+
+            def track():
+                for row in rows:
+                    loaded.append(row[2] if sql.startswith("SELECT id,") else row[0])
+                    yield row
+
+            return track()
+
+    monkeypatch.setattr(sent_ledger.sqlite3, "connect",
+                        lambda *a, **kw: original_connect(*a, factory=TrackingConnection, **kw))
+    reader = SentReplyLedger(path, history_sources=archive([]))
+    assert [item["text"] for item in reader.read()] == ["kept"]
+    assert reader._pending == {}
+    assert all(raw is None or "unused" not in raw for raw in loaded)
+    loaded.clear()
+    assert reader.read() == []
+    assert len(loaded) == 1
+    assert reader.cursor == 33
+
+
+@pytest.mark.parametrize("modern", [False, "should_reply_only", True])
+def test_empty_pending_rows_survive_cursor_and_later_update(ledger, modern):
+    path, insert = ledger
+    if modern:
+        with sqlite3.connect(path) as db:
+            db.execute("ALTER TABLE tick_log ADD COLUMN should_reply INTEGER")
+            if modern is True:
+                db.execute("ALTER TABLE tick_log ADD COLUMN send_results_json TEXT")
+    insert("group-1", [], success=None)
+    insert("group-1", ["same"])
+    reader = SentReplyLedger(path)
+    assert [item["text"] for item in reader.read()] == ["same"]
+    assert 1 in reader._pending
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE tick_log SET replies_sent_json=?,send_success=0 WHERE id=1",
+                   (json.dumps(["same"]),))
+    assert [item["text"] for item in reader.read()] == ["same"]
+    assert reader.read() == []
+
+
+def test_no_reply_frontier_is_still_overlapped(ledger):
+    path, insert = ledger
+    with sqlite3.connect(path) as db:
+        db.execute("ALTER TABLE tick_log ADD COLUMN should_reply INTEGER")
+        db.execute("ALTER TABLE tick_log ADD COLUMN send_results_json TEXT")
+    insert("group-1", [], success=None)
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE tick_log SET should_reply=0")
+    reader = SentReplyLedger(path)
+    assert reader.read() == []
+    assert reader.cursor == 1
+    assert reader._pending == {}
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE tick_log SET replies_sent_json=?,send_success=1",
+                   (json.dumps(["boundary"]),))
+    assert [item["text"] for item in reader.read()] == ["boundary"]
+    assert reader.read() == []
+
+
+@pytest.mark.parametrize("state", ["legacy", "planned", "results", "partial"])
+def test_history_wanted_preserves_mutable_rows_and_conflicts(ledger, archive, state):
+    path, insert = ledger
+    message = dict(create_time=1783310300, text="same", sender="Alice", sender_type="other")
+    insert([message], ["bot"] if state == "partial" else [], success=None)
+    if state != "legacy":
+        with sqlite3.connect(path) as db:
+            db.execute("ALTER TABLE tick_log ADD COLUMN should_reply INTEGER")
+            db.execute("ALTER TABLE tick_log ADD COLUMN send_results_json TEXT")
+            db.execute("UPDATE tick_log SET should_reply=?", (1 if state == "planned" else 0,))
+            if state in ("results", "partial"):
+                db.execute("UPDATE tick_log SET send_results_json=?", (json.dumps([
+                    dict(text="bot", status="sent", submitted_at=10, confirmed_at=12)]),))
+    sources = archive([dict(source_chat_id=identity, timestamp=1783310300, text="same",
+                            sender="Alice", is_self=False, time_basis="recorded")
+                       for identity in ("group-1", "group-2")])
+    reader = SentReplyLedger(path, history_sources=sources)
+    assert reader.history[sent_ledger._observation(message)] == {"group-1", "group-2"}
+    assert reader.read() == []
+    if state != "partial":
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE tick_log SET replies_sent_json=?,send_success=1",
+                       (json.dumps(["bot"]),))
+        assert reader.read() == []
 
 
 @pytest.fixture

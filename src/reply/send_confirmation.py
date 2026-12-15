@@ -3,15 +3,21 @@
 from collections import defaultdict
 from contextlib import closing
 import json
+import re
 
 from src.models.base import SenderType
 from src.reply.sent_ledger import in_confirmation_window
 from src.utils.chat_utils import _chat_name_key
 
 
+def _bubble_key(text):
+    return re.sub(r"(?<=[\u3400-\u9fff]) (?=[A-Za-z])", "", text)
+
+
 def send_context(result, text):
+    key = _bubble_key(text)
     if not result.messages or any(
-        m.sender_type == SenderType.SELF and m.text == text for m in result.messages
+        m.sender_type == SenderType.SELF and _bubble_key(m.text) == key for m in result.messages
     ):
         return {}
     last = result.messages[-1]
@@ -35,21 +41,23 @@ def confirmed_batches(db, chat_name, result, new_self):
         items = json.loads(raw)
         for index, item in enumerate(items):
             if item.get("status") == "unconfirmed" and item.get("target") == title:
-                candidates[item["text"]].append((row_id, tick_id, items, index))
+                candidates[_bubble_key(item["text"])].append((row_id, tick_id, items, index))
 
     changed = {}
     for bubble in new_self:
-        matches = candidates.get(bubble.text, [])
+        key = _bubble_key(bubble.text)
+        matches = candidates.get(key, [])
         if (len(matches) != 1 or not bubble.text.strip() or bubble.message_type != "text"
                 or bubble.sender_type != SenderType.SELF or _chat_name_key(bubble.chat_name) != title):
             continue
         row_id, tick_id, items, index = matches[0]
         item = items[index]
-        if (item.get("account") != bubble.account or item.get("room") != bubble.chatroom_id
+        if (item["text"] not in (bubble.text, key)
+                or item.get("account") != bubble.account or item.get("room") != bubble.chatroom_id
                 or not in_confirmation_window(item.get("submitted_at"), bubble.observed_at)):
             continue
         visible = [msg for msg in result.messages
-                   if msg.sender_type == SenderType.SELF and msg.text == bubble.text]
+                   if msg.sender_type == SenderType.SELF and _bubble_key(msg.text) == key]
         if len(visible) != 1 or visible[0] is not bubble:
             continue
         item.update(status="sent", confirmed_at=bubble.observed_at)
