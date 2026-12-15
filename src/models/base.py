@@ -18,8 +18,8 @@ class ActionResult:
 
     @property
     def send_status(self) -> str:
-        if self.success:
-            return "sent"
+        if self.success or self.unconfirmed:
+            return "unconfirmed"
         if self.skipped:
             return "skipped"
-        return "unconfirmed" if self.unconfirmed else "failed"
+        return "failed"

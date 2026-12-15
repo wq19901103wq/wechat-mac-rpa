@@ -21,6 +21,7 @@ _logger = logging.getLogger("scripts.admin")
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, FileResponse
 from src.badcase.case_db import get_db
+from src.reply.sent_ledger import confirmed_send
 
 WORK_DIR = str(Path(__file__).parent.parent)
 KIMI_BIN = os.environ.get("KIMI_BIN", str(Path.home() / ".local" / "bin" / "kimi"))
@@ -226,7 +227,7 @@ def dashboard():
 
 
 _SEND_LABELS = {
-    "sent": "已发出", "failed": "发送失败", "unconfirmed": "结果未确认",
+    "sent": "已发出", "failed": "发送失败", "unconfirmed": "待确认",
     "skipped": "静默跳过", "not_attempted": "未尝试",
 }
 
@@ -241,28 +242,33 @@ def _tick_send_status(row):
             or item.get("status") not in _SEND_LABELS for item in items
         ):
             raise ValueError
+        sent = _json.loads(row["replies_sent_json"] or "[]")
     except (TypeError, ValueError):
-        return "⚠️发送记录异常", []
+        return "待确认（记录异常）", []
     if items:
+        consistent = [item["text"] for item in items if confirmed_send(item)] == sent
+        for item in items:
+            if item["status"] == "sent" and not (consistent and confirmed_send(item)):
+                item["status"] = "unconfirmed"
         states = [item["status"] for item in items]
         count = states.count("sent")
         if count == len(items):
-            return "✅已发送", items
+            return "✅已发出", items
         if count:
             status = f"部分发送（{count}/{len(items)}）"
             if "unconfirmed" in states:
-                status += " · 有结果未确认"
+                status += " · 部分待确认"
             return status, items
+        if "unconfirmed" in states:
+            return "待确认", items
         return _SEND_LABELS[states[0]], items
-    if row["send_success"]:
-        return "✅已发送", []
-    if row["replies_sent_json"] not in (None, "", "[]"):
-        return ("部分发送（无逐条记录）" if row["send_success"] == 0 else "结果未确认"), []
+    if row["send_success"] or sent:
+        return "待确认（旧记录无气泡凭据）", []
     if row["should_reply"]:
         raw = row["raw_response"] or ""
         if raw.startswith("[空回复"):
             return "⚠️模型空回复", []
-        return "结果未确认（无逐条记录）", []
+        return "待确认（无逐条记录）", []
     return "⏭️无消息", []
 
 
@@ -290,22 +296,14 @@ def tick_list(page: int = Query(1), filter: str = Query("all")):
 
     rows_html = ""
     for r in rows:
-        status, _ = _tick_send_status(r)
+        status, items = _tick_send_status(r)
         llm_score = f'{r["judge_score"]:.0f}' if r['judge_score'] else "-"
         human = ""
         if r['human_is_badcase'] == 1:
             human = f'❌{r["human_badcase_type"] or "badcase"}'
         elif r['human_is_badcase'] == 0:
             human = "✅OK"
-        reply_preview = ""
-        rp = r['replies_sent_json']
-        if rp and rp != '[]':
-            try:
-                import json as _j2
-                arr = _j2.loads(rp)
-                reply_preview = " | ".join(str(x) for x in (arr if isinstance(arr, list) else []))
-            except Exception as e:
-                _logger.debug("解析 replies_sent_json 失败: %s", e)
+        reply_preview = " | ".join(item["text"] for item in items if item["status"] == "sent")
         rows_html += f"""<tr>
           <td><a href="/ticks/{r['id']}" style="color:var(--blue)">{html.escape(r['session_id'] or '')}:#{r['tick_id']}</a></td>
           <td>{html.escape(r['chat_name'] or '-')}</td><td>{r['new_messages_count'] or r['messages_count'] or 0}条</td>
@@ -348,7 +346,7 @@ def tick_detail(id: int):
         for i, item in enumerate(items, 1):
             label = _SEND_LABELS[item["status"]]
             line = f'<b>第 {i} 条 · {label}</b>　{html.escape(item["text"])}'
-            if item.get("error"):
+            if item.get("error") and item["status"] != "sent":
                 line += f' <small>（{html.escape(str(item["error"]))}）</small>'
             lines.append(line)
         replies_display = "<br>".join(lines)

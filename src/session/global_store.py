@@ -17,6 +17,7 @@ from wechat_reader.utils.chat_utils import _is_group_chat_name
 @dataclass
 class ChatState(RawChatState):
     pending_self_messages: List[ChatMessage] = field(default_factory=list)
+    new_self_messages: List[ChatMessage] = field(default_factory=list)
 
 
 class GlobalStore(RawMessageStore):
@@ -31,7 +32,8 @@ class GlobalStore(RawMessageStore):
                          max_messages=max_messages, strict=False)
 
     def merge_tick(self, chat_name, messages, is_group=False):
-        state, _ = super().merge_tick(chat_name, messages, is_group)
+        state, new = super().merge_tick(chat_name, messages, is_group)
+        state.new_self_messages = [m for m in new if m.sender_type == SenderType.SELF]
         unreplied = [m for m in state.messages if not m.replied
                      and m.sender_type != SenderType.SELF and m.sender != "自己"]
         return state, unreplied

@@ -26,6 +26,8 @@ from src.perception.smart_pipeline import SmartPerceptionPipeline
 from src.reply.digital_human import DigitalHumanReplyGenerator, load_digital_human_config
 from src.reply.policy import ReplyPolicy
 from src.reply import pipeline_log
+from src.reply.send_confirmation import confirmed_batches, send_context
+from src.reply.sent_ledger import confirmed_send
 from src.session.global_store import GlobalStore
 from src.tools import get_registry, register_builtin_tools
 from wechat_reader.capture_lease import exclusive_capture
@@ -185,7 +187,6 @@ class WeChatBot:
         self._last_login_recovery_at: float = 0.0
         self._login_recovery_cooldown_seconds: float = 60.0
 
-        # 保护 pending_self_messages：tick 线程与 send_to_chat（admin 线程）都会 append
         self._pending_lock = threading.Lock()
 
         # 全局状态持久化目录
@@ -408,6 +409,16 @@ class WeChatBot:
             state, unreplied = self.global_store.merge_tick(
                 chat_name, messages, is_group=is_group
             )
+            new_self = getattr(state, "new_self_messages", None)
+            if self.replay_archive is None and isinstance(new_self, list) and new_self:
+                try:
+                    from src.badcase.case_db import get_db
+                    for row_id, original_tick, items, indices in confirmed_batches(get_db(), result, new_self):
+                        if self._update_tick_send_result(row_id, items):
+                            for index in indices:
+                                self.logger.log_send_confirmation(original_tick, row_id, index, items[index]["confirmed_at"])
+                except Exception as exc:
+                    self.logger.warning("确认微信回复失败，保留待确认状态: %s", exc)
 
             # 记录 Session 层输入输出
             msg_dicts = [
@@ -741,6 +752,7 @@ class WeChatBot:
             send_failed = False
             send_skipped = False  # 静默模式跳过（非真实失败），应视为已处理避免卡循环
             sent_replies = []
+            context = send_context(result)
             for i, reply in enumerate(replies):
                 with pipeline_log.bind(reply_trace_context), pipeline_log.step(
                         "send", dict(chat_name=chat_name, text=reply, index=i)) as record:
@@ -750,26 +762,16 @@ class WeChatBot:
                     action_result = self.sender.send(reply, chat_name=raw_chat_name)
                     record.result = action_result
                     item["status"] = action_result.send_status
+                    if item["status"] == "unconfirmed":
+                        item.update(context, submitted_at=time.time())
                     if action_result.error:
                         item["error"] = action_result.error
                     self._update_tick_send_result(tick_row_id, send_results)
-                self.logger.log_send(tick_id, success=action_result.success, text=reply,
+                self.logger.log_send(tick_id, success=None if item["status"] == "unconfirmed" else False, text=reply,
                                      error=action_result.error, index=i, status=item["status"])
                 if action_result.success:
                     sent_replies.append(reply)
                     self.debug_logger.log_action("send", action_input=reply, success=True)
-                    # Bot 自己发的消息不直接进 history，放入 pending 等感知层确认
-                    self_msg = ChatMessage(
-                        text=reply, sender="自己", sender_type=SenderType.SELF,
-                        chat_name=chat_name, replied=True, reply_text=reply,
-                        reply_time=time.time(), message_type="text"
-                    )
-                    chat_state = self.global_store.chats.get(chat_name)
-                    if chat_state is not None:
-                        with self._pending_lock:
-                            chat_state.pending_self_messages.append(self_msg)
-                        self.logger.info("[Pending] %s 记录 pending self 消息 (pending 队列长度=%d): %.60s",
-                                             chat_name, len(chat_state.pending_self_messages), reply)
                 elif action_result.skipped:
                     # 静默模式主动跳过（非白名单聊天）：不真实发送，但视为已处理，
                     # mark_replied 避免该聊天因"未回复"反复重试占满轮询、挡住白名单群。
@@ -866,29 +868,32 @@ class WeChatBot:
         except Exception as e:
             self.logger.warning(f"保存全局状态失败: {e}")
 
-    def _update_tick_send_result(self, row_id: int | None, results: list[dict[str, str]]) -> None:
+    def _update_tick_send_result(self, row_id: int | None, results: list[dict]) -> bool:
         """逐条提交发送进度，整批未终结时保留 NULL。"""
         if row_id is None:
-            return
+            return False
         conn = None
         try:
             import json
 
             from src.badcase.case_db import get_db
-            sent = [item["text"] for item in results if item["status"] == "sent"]
+            sent = [item["text"] for item in results if confirmed_send(item)]
             success = None
             if len(sent) == len(results):
                 success = 1
-            elif any(item["status"] in ("failed", "skipped") for item in results):
+            elif (not any(item["status"] == "unconfirmed" for item in results)
+                  and any(item["status"] in ("failed", "skipped") for item in results)):
                 success = 0
             conn = get_db()._get_conn()
-            conn.execute(
+            cursor = conn.execute(
                 """UPDATE tick_log SET send_results_json=?, replies_sent_json=?, send_success=? WHERE id=?""",
                 (json.dumps(results, ensure_ascii=False), json.dumps(sent, ensure_ascii=False), success, row_id),
             )
             conn.commit()
+            return cursor.rowcount == 1
         except Exception as e:
             self.logger.warning("tick_log 发送结果更新失败: %s", e)
+            return False
         finally:
             if conn:
                 try:

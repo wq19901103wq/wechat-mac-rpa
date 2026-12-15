@@ -106,7 +106,7 @@ def test_tick_send_results_show_each_attempt_and_escape_text(tmp_path, monkeypat
     cases = CaseDB(tmp_path / "cases.db")
     monkeypatch.setattr(admin, "get_db", lambda: cases)
     items = [
-        dict(text="第一条", status="sent"),
+        dict(text="第一条", status="sent", submitted_at=100, confirmed_at=101),
         dict(text="<第二条>", status="failed", error="<错误>"),
         dict(text="第三条", status="not_attempted"),
     ]
@@ -122,8 +122,14 @@ def test_tick_send_results_show_each_attempt_and_escape_text(tmp_path, monkeypat
     items[1] = dict(text="第二条", status="unconfirmed")
     with sqlite3.connect(cases.db_path) as db:
         db.execute("UPDATE tick_log SET send_results_json=?, send_success=NULL", (json.dumps(items),))
-    assert "有结果未确认" in admin.tick_list(1, "all").body.decode()
-    assert "第 2 条 · 结果未确认" in admin.tick_detail(1).body.decode()
+    assert "部分待确认" in admin.tick_list(1, "all").body.decode()
+    assert "第 2 条 · 待确认" in admin.tick_detail(1).body.decode()
+    for evidence in ({}, {"submitted_at": 102, "confirmed_at": 101}, {"submitted_at": 100, "confirmed_at": 230}):
+        items[0] = dict(text="第一条", status="sent", **evidence)
+        with sqlite3.connect(cases.db_path) as db:
+            db.execute("UPDATE tick_log SET send_results_json=?, send_success=1", (json.dumps(items),))
+        assert "第 1 条 · 待确认" in admin.tick_detail(1).body.decode()
+        assert "已发出" not in admin.tick_list(1, "all").body.decode()
 
 
 def test_legacy_send_rows_survive_migration_without_guessed_results(tmp_path, monkeypatch):
@@ -131,11 +137,13 @@ def test_legacy_send_rows_survive_migration_without_guessed_results(tmp_path, mo
     with sqlite3.connect(path) as db:
         db.executescript(SCHEMA_SQL.replace("send_results_json TEXT,", ""))
         db.executemany("INSERT INTO tick_log (tick_id, chat_name, should_reply, replies_sent_json, send_success) "
-                       "VALUES (1, 'example', 1, ?, ?)", [(json.dumps(["旧回复"]), 0), ("[]", None)])
+                       "VALUES (1, 'example', 1, ?, ?)", [(json.dumps(["旧回复"]), 0), ("[]", None),
+                                                          (json.dumps(["旧成功"]), 1)])
     cases = CaseDB(path)
     monkeypatch.setattr(admin, "get_db", lambda: cases)
     listing = admin.tick_list(1, "all").body.decode()
-    assert "部分发送（无逐条记录）" in listing and "结果未确认" in listing
+    assert "已发出" not in listing and "待确认" in listing
+    assert "待确认" in admin.tick_detail(3).body.decode()
     assert "旧回复" in admin.tick_detail(1).body.decode()
     assert "第 1 条" not in admin.tick_detail(1).body.decode()
     assert "发送失败" not in admin.tick_detail(2).body.decode()
