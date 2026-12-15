@@ -24,6 +24,10 @@ _PREPARE = _PROMPT.with_name('online_information_prepare.md')
 _RECALL = dict(max_chats=32, max_results=4, max_age_seconds=86400)
 
 
+class DraftRejected(RuntimeError):
+    pass
+
+
 class OnlineLookupBackground:
     tool_mode = True
 
@@ -122,6 +126,7 @@ class OnlineLookupBackground:
         if self.reply_scenes is not None:
             self.binding['reply_scenes'] = self.reply_scenes.binding
         self.request_token = None
+        self.start_review = None
         self.calls = []
         self.recalled_calls = []
         self._recent = OrderedDict()
@@ -338,7 +343,7 @@ class OnlineLookupBackground:
                         + ('，并附 reply_scene（目录中的完整示例 id 或 JSON null）' if scenes else '')
                         + '，或实际可用工具的 tool_call JSON；不要写 replies。')])
             else:
-                raise RuntimeError('信息准备连续两次无效')
+                raise DraftRejected('信息准备连续两次无效')
             self.lookup(case, parsed['tool_call'])
             turns.append(dict(role='assistant', content=raw))
         raise RuntimeError('信息准备未完成')
@@ -462,13 +467,15 @@ class OnlineLookupBackground:
                     if revisions:
                         raise RuntimeError('必要纠正不能以空回复绕过')
                     return parsed
+                if not revisions and self.start_review is not None:
+                    self.start_review(parsed['replies'], self.generation_messages)
                 review = self.review_information(case, parsed['replies'],
                     self.review_client if self.review_client is not None else client, check, budget - used)
                 self.information_reviews.append(dict(replies=parsed['replies'], **review))
                 if review['decision'] == 'accept':
                     return parsed
                 if revisions:
-                    raise RuntimeError('草稿纠正后仍未通过已有信息核对')
+                    raise DraftRejected('草稿纠正后仍未通过已有信息核对')
                 revisions += 1
                 turns.extend([dict(role='assistant', content=json.dumps(parsed, ensure_ascii=False)),
                     dict(role='user', content=json.dumps(dict(information_check=review,
