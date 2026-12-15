@@ -220,7 +220,7 @@ def test_retry_checks_only_local_title(monkeypatch, title, match):
 
 @pytest.mark.parametrize("seen,pastes", [
     (["其他群"], 0), ([""], 0), (["测试群…"], 0), (["1测试群"], 0),
-    (["测试群", "其他群"], 1), (["测试群", ""], 1),
+    (["测试群", "其他群"], 1), (["测试群", ""], 1), (["测试群", "测试群…"], 1),
 ])
 def test_target_change_stops_send(monkeypatch, seen, pastes):
     automation = MockSystemAutomation(pasted_texts=["测试消息"])
@@ -232,6 +232,14 @@ def test_target_change_stops_send(monkeypatch, seen, pastes):
     scripts = [args[0] for name, args, _ in automation.calls if name == "run_applescript"]
     assert sum('keystroke "v"' in s for s in scripts) == pastes
     assert not any("keystroke return" in s or "key code 51" in s for s in scripts)
+
+
+def test_title_count_and_truncated_names_cannot_cross_targets(monkeypatch):
+    sender = WeChatMessageSender(automation=MockSystemAutomation())
+    monkeypatch.setattr(sender, "_read_chat_title", lambda: "测试群（12）")
+    assert sender.target_matches("测试群 (12)")
+    assert not sender.target_matches("测试群 (13)")
+    assert not sender.target_matches("测试群⋯")
 
 
 @pytest.mark.parametrize("titles", [["其他群"], ["测试群", "其他群"], ["测试群", "测试群", "其他群"]])
