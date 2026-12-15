@@ -740,7 +740,7 @@ class WeChatBot:
             for i, reply in enumerate(replies):
                 with pipeline_log.bind(reply_trace_context), pipeline_log.step(
                         "send", dict(chat_name=chat_name, text=reply, index=i)) as record:
-                    action_result = self.sender.send(reply, chat_name=chat_name)
+                    action_result = self.sender.send(reply, chat_name=raw_chat_name)
                     record.result = action_result
                 if action_result.success:
                     sent_replies.append(reply)

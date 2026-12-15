@@ -14,7 +14,8 @@ import unicodedata
 from abc import ABC, abstractmethod
 
 from src.action.system_automation import MacOSSystemAutomation, SystemAutomation
-from src.models.base import ActionResult
+from src.models.base import ActionResult, Rect
+from src.utils.chat_utils import _chat_name_key
 
 _logger = logging.getLogger("src.message_sender")
 
@@ -134,11 +135,35 @@ class WeChatMessageSender(MessageSender):
             return 0, ""
         return 1, "pbcopy 失败"
 
-    def _paste(self, delay: float) -> tuple[int, str]:
+    def _read_chat_title(self) -> str:
+        from src.ocr.vision_ocr import VisionOCREngine
+
+        ok, window, _ = self.automation.get_window_rect("WeChat")
+        if not ok or window is None or window.height < 52:
+            return ""
+        header = Rect(window.x, window.y, window.width, 52)
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "title.png")
+            ok, _ = self.automation.capture_screen(header, path)
+            if not ok:
+                return ""
+            ocr = VisionOCREngine()
+            elements = ocr.recognize(path)
+            titles = [e.text for e in elements if 0.30 * ocr.image_width <= e.bbox.x < 0.80 * ocr.image_width]
+            return titles[0] if len(titles) == 1 else ""
+
+    def _require_target(self, chat_name: str) -> None:
+        expected = _chat_name_key(chat_name)
+        if not expected or "..." in expected or _chat_name_key(self._read_chat_title()) != expected:
+            raise RuntimeError("无法确认当前微信会话与发送目标一致，已停止发送")
+
+    def _paste(self, delay: float, chat_name: str) -> tuple[int, str]:
         """执行 AppleScript Command+V 粘贴。"""
+        self._require_target(chat_name)
         script = f'''
             tell application "System Events"
                 tell process "WeChat"
+                    if not frontmost then error "WeChat is not frontmost"
                     keystroke "v" using command down
                     delay {delay}
                 end tell
@@ -181,11 +206,13 @@ class WeChatMessageSender(MessageSender):
         )
         return pasted_text, verify_rc, pbpaste_rc
 
-    def _clear_input(self) -> None:
+    def _clear_input(self, chat_name: str) -> None:
         """清空微信输入框内容。"""
+        self._require_target(chat_name)
         script = '''
             tell application "System Events"
                 tell process "WeChat"
+                    if not frontmost then error "WeChat is not frontmost"
                     keystroke "a" using command down
                     delay 0.1
                     key code 51
@@ -219,13 +246,14 @@ class WeChatMessageSender(MessageSender):
         _logger.info(f"[Sender] keystroke returncode: {rc}, stderr: {stderr[:200]}")
         return rc, stderr[:200]
 
-    def _send_return(self) -> tuple[int, str]:
+    def _send_return(self, chat_name: str) -> tuple[int, str]:
         """按 Return 键发送消息（先取消全选避免替换为换行）。"""
+        self._require_target(chat_name)
         script = '''
             tell application "System Events"
                 tell process "WeChat"
+                    if not frontmost then error "WeChat is not frontmost"
                     key code 124
-                    delay 0.1
                     keystroke return
                 end tell
             end tell
@@ -313,7 +341,7 @@ class WeChatMessageSender(MessageSender):
                 return False, "", f"pbcopy 失败: {err}"
 
             # 4. paste
-            rc, err = self._paste(delay)
+            rc, err = self._paste(delay, chat_name)
             if rc != 0:
                 return False, "", f"paste 失败: {err}"
 
@@ -360,7 +388,7 @@ class WeChatMessageSender(MessageSender):
                         _logger.error(f"[Sender] {label} 回车前焦点丢失，放弃本次发送并重试: {focus_err}")
                         is_match, err = False, ""
                 if is_match:
-                    rc, err = self._send_return()
+                    rc, err = self._send_return(chat_name)
                     if rc == 0:
                         t_total_ms = (time.time() - t_send_start) * 1000
                         _logger.info(
@@ -383,7 +411,7 @@ class WeChatMessageSender(MessageSender):
                     _logger.warning(
                         f"[Sender] {label} 失败，清空输入框后从头重试"
                     )
-                    self._clear_input()
+                    self._clear_input(chat_name)
                     time.sleep(0.2)
 
             # fallback 1: 更长 delay
@@ -392,7 +420,7 @@ class WeChatMessageSender(MessageSender):
             )
             is_match, pasted_text, err = _try_once(1.0, "fallback paste")
             if is_match:
-                rc, err = self._send_return()
+                rc, err = self._send_return(chat_name)
                 if rc == 0:
                     _logger.info("[Sender] fallback paste 发送成功")
                     return ActionResult(success=True, sent_text=text)
@@ -403,11 +431,13 @@ class WeChatMessageSender(MessageSender):
             )
             ok, err = self._ensure_wechat_frontmost()
             if ok:
-                self._focus_input()
-                self._clear_input()
+                rc, err = self._focus_input()
+                if rc != 0:
+                    return ActionResult(success=False, error=f"focus 失败: {err}")
+                self._clear_input(chat_name)
                 rc, err = self._pbcopy(text)
                 if rc == 0:
-                    rc_paste, err_paste = self._paste(0.8)
+                    rc_paste, err_paste = self._paste(0.8, chat_name)
                     _logger.info(
                         f"[Sender] fallback paste via pbcopy: paste_rc={rc_paste}, err={err_paste}"
                     )
@@ -421,7 +451,7 @@ class WeChatMessageSender(MessageSender):
                             f"raw_repr={repr(pasted_text[:120])}"
                         )
                         if is_match:
-                            rc2, err2 = self._send_return()
+                            rc2, err2 = self._send_return(chat_name)
                             if rc2 == 0:
                                 _logger.info("[Sender] fallback paste 发送成功")
                                 return ActionResult(success=True, sent_text=text)
@@ -516,7 +546,7 @@ class WeChatMessageSender(MessageSender):
                 return ActionResult(success=False, error=f"focus 失败: {err}")
 
             # 3. 清空输入框，避免旧内容干扰
-            self._clear_input()
+            self._clear_input(chat_name)
 
             # 4. 用 AppleScript 把文件复制到剪贴板
             safe_path = abs_path.replace('"', '\\"')
@@ -528,7 +558,7 @@ class WeChatMessageSender(MessageSender):
                 return ActionResult(success=False, error=f"复制文件到剪贴板失败: {stderr[:200]}")
 
             # 5. 粘贴（文件粘贴需要比文本更长的延迟）
-            rc, err = self._paste(delay=0.8)
+            rc, err = self._paste(delay=0.8, chat_name=chat_name)
             if rc != 0:
                 return ActionResult(success=False, error=f"粘贴文件失败: {err}")
 
@@ -536,7 +566,7 @@ class WeChatMessageSender(MessageSender):
             time.sleep(0.5)
 
             # 7. 发送
-            rc, err = self._send_return()
+            rc, err = self._send_return(chat_name)
             if rc != 0:
                 return ActionResult(success=False, error=f"回车发送失败: {err}")
 
