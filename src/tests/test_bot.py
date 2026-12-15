@@ -13,6 +13,7 @@ from unittest.mock import Mock
 import pytest
 
 from src.action.login_recovery import LoginRecoveryResult, LoginRecoveryStatus
+from src.action.message_sender import TARGET_MISMATCH
 from src.badcase.case_db import CaseDB
 from src.benchmarks.production_replay_archive import (
     DecisionPointCutoff,
@@ -640,6 +641,72 @@ class TestWeChatBot:
         bot.perception.perceive.return_value = PerceptionResult(msg.chat_name, [msg, *bubbles], [], "")
         bot._try_switch_to_unread_chat = Mock(return_value="")
         bot.tick()
+
+    @pytest.mark.parametrize("allow", [True, False])
+    def test_target_retry_waits_then_reviews_fresh_draft(self, bot, tmp_path, allow):
+        bot.global_store = GlobalStore(state_file=tmp_path / "global_state.json")
+        msg = ChatMessage("问题", "A", SenderType.OTHER, "测试群", observed_at=time.time())
+        bot.perception.perceive.return_value = PerceptionResult("测试群", [msg], [], "")
+        bot.policy.should_reply = Mock(return_value=True)
+        client = bot.generator._client
+        binding = dict(instance="test", generator="g-test", data="d-test")
+        client.draft.side_effect = [dict(replies=[text], binding=binding) for text in ("旧稿", "新稿")]
+        approved = dict(decision="allow", issues=[])
+        denied = dict(decision="block", issues=[dict(category="hallucination", quote="新稿", reply_index=0)])
+        client.review.side_effect = [approved, approved if allow else denied]
+        bot.sender = Mock(silent_mode=False)
+        bot.sender.send.side_effect = [ActionResult(False, error=TARGET_MISMATCH), ActionResult(True)]
+        bot.sender.target_matches.side_effect = [False, False, True]
+        bot._try_switch_to_unread_chat = Mock(return_value="")
+        bot.tick()
+        bot.sender.target_matches.assert_not_called()
+        bot.perception.perceive.return_value.messages = [replace(msg, observed_at=time.time())]
+        bot.tick()
+        bot.perception.perceive.return_value = PerceptionResult("测试群", [], [], "")
+        bot.tick()
+        assert client.draft.call_count == client.review.call_count == bot.sender.send.call_count == 1
+        assert len(bot.global_store.get_unreplied("测试群")) == 1
+        bot._try_switch_to_unread_chat.assert_called_once()
+        bot.tick()
+        bot.sender.target_matches.assert_called_with("测试群")
+        assert client.draft.call_count == client.review.call_count == 2
+        assert client.review.call_args.args[0] == ["新稿"]
+        assert bot.sender.send.call_count == (2 if allow else 1)
+        if allow:
+            bot.sender.send.assert_called_with("新稿", chat_name="测试群")
+
+    @pytest.mark.parametrize("change", ["new", "identical", "self", "other_chat"])
+    def test_target_retry_never_holds_new_context(self, bot, send_batch, change):
+        _, msg = send_batch
+        bot.generator.generate.side_effect = [["旧稿"], ["新稿"]]
+        bot.sender.send.side_effect = [ActionResult(False, error=TARGET_MISMATCH), ActionResult(True)]
+        bot.sender.target_matches.return_value = False
+        bot.tick()
+        new = replace(msg, text="新问题")
+        if change == "identical":
+            new = replace(msg)
+        if change == "self":
+            new = replace(new, sender_type=SenderType.SELF, sender="自己")
+        if change == "other_chat":
+            new = replace(new, chat_name="另一个群", chatroom_id="group-2")
+        context = [new] if change == "other_chat" else [msg, new]
+        targets = [msg] if change == "self" else context
+        state = ChatState("group", new.chat_name, False, context)
+        state.new_self_messages = [new] if change == "self" else []
+        bot.global_store.merge_tick.return_value = (state, targets)
+        bot.perception.perceive.return_value = PerceptionResult(new.chat_name, context, [], "")
+        bot.tick()
+        bot.sender.target_matches.assert_not_called()
+        assert bot.generator.generate.call_args.args == (targets, context)
+        bot.sender.send.assert_called_with("新稿", chat_name=new.chat_name)
+
+    @pytest.mark.parametrize("error,uncertain", [("网络故障", False), (TARGET_MISMATCH, True)])
+    def test_target_retry_excludes_other_failures(self, bot, send_batch, error, uncertain):
+        bot.sender.send.return_value = ActionResult(False, error=error, unconfirmed=uncertain)
+        bot.sender.target_matches.return_value = False
+        bot.tick()
+        bot.tick()
+        bot.sender.target_matches.assert_not_called()
 
     def test_partial_send_failure_does_not_retry_delivered_reply(self, bot, send_batch):
         path, msg = send_batch

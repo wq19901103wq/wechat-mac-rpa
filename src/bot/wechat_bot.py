@@ -10,7 +10,7 @@ from typing import Callable, Optional
 
 from src.action.chat_list_clicker import ChatListClicker
 from src.action.login_recovery import LoginRecoveryStatus, WeChatLoginHandler
-from src.action.message_sender import WeChatMessageSender
+from src.action.message_sender import TARGET_MISMATCH, WeChatMessageSender
 from src.benchmarks.production_replay_archive import (
     DecisionPointCutoff,
     ProductionReplayArchive,
@@ -182,6 +182,7 @@ class WeChatBot:
         self._last_switch_target: str = ""
         self._last_switch_time: float = 0.0
         self._switch_debounce_seconds: float = 10.0
+        self._target_retries: dict[tuple[str, bool], tuple[ChatMessage, ...]] = {}
 
         # 服务号/公众号列表恢复冷却
         self._last_recovery_time: float = 0.0
@@ -478,6 +479,7 @@ class WeChatBot:
                 return
 
             if not unreplied:
+                self._target_retries.pop((raw_chat_name, is_group), None)
                 self.logger.log_decision(tick_id, should_reply=False, reason="无未回复消息", latest_text="")
                 self.debug_logger.log_action("none", action_input="", success=False, error="无未回复消息")
                 # 当前聊天无未回复消息，尝试切换到其他未读聊天
@@ -550,6 +552,18 @@ class WeChatBot:
             all_messages = getattr(state, "messages", [])
             if not isinstance(all_messages, list):
                 all_messages = []
+            target = (raw_chat_name, is_group)
+            previous = self._target_retries.get(target)
+            if previous is not None:
+                if (len(previous) == len(to_reply) and all(a is b for a, b in zip(previous, to_reply))
+                        and not new_self and not self.sender.target_matches(raw_chat_name)):
+                    reason = "会话标题仍未确认，保留待回复，跳过重复生成"
+                    self.logger.log_decision(tick_id, should_reply=False, reason=reason, latest_text="")
+                    self.debug_logger.log_action("none", action_input="", success=False, error=reason)
+                    if messages:
+                        self._try_switch_to_unread_chat(result)
+                    return
+                self._target_retries.pop(target)
             t_gen_start = time.time()
             if self.replay_archive is not None:
                 try:
@@ -782,6 +796,8 @@ class WeChatBot:
                     break
                 else:
                     self.debug_logger.log_action("send", action_input=reply, success=False, error=action_result.error or "")
+                    if i == 0 and item["status"] == "failed" and action_result.error == TARGET_MISMATCH:
+                        self._target_retries[target] = tuple(to_reply)
                     send_failed = True
                     break
                 if i < len(replies) - 1:

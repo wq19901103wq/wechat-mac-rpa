@@ -204,6 +204,20 @@ class TestPasteVerification:
         assert sender.in_silent_whitelist("旧柚子群备份") is False
 
 
+@pytest.mark.parametrize("title,match", [("测试群（12）", True), ("测试群…", False), ("旧测试群", False),
+                                       ("测•试群", False), ("", False), (OSError("OCR"), False)])
+def test_retry_checks_only_local_title(monkeypatch, title, match):
+    automation = MockSystemAutomation()
+    sender = WeChatMessageSender(automation=automation)
+    def read_title():
+        if isinstance(title, Exception):
+            raise title
+        return title
+    monkeypatch.setattr(sender, "_read_chat_title", read_title)
+    assert sender.target_matches("测试群") is match
+    assert not automation.calls
+
+
 @pytest.mark.parametrize("seen,pastes", [
     (["其他群"], 0), ([""], 0), (["测试群…"], 0), (["1测试群"], 0),
     (["测试群", "其他群"], 1), (["测试群", ""], 1),
