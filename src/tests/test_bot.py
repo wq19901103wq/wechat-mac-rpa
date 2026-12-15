@@ -81,14 +81,14 @@ class TestWeChatBot:
 
     def test_generator_uses_digital_human_even_with_injected_llm(self, bot, digital_human_client):
         assert isinstance(bot.generator, DigitalHumanReplyGenerator)
-        assert bot.generator.llm_client is None
+        assert bot.memory_engine is not None
         assert bot.generator._client is digital_human_client.return_value
         digital_human_client.assert_called_once()
 
     def test_default_bot_uses_digital_human(self, bot):
         default_bot = WeChatBot(PROFILE_WECHAT_MAC_1760X1280, perception=Mock())
         assert isinstance(default_bot.generator, DigitalHumanReplyGenerator)
-        assert default_bot.generator.llm_client is None
+        assert default_bot.memory_engine is None
 
     @pytest.mark.parametrize('direct,flag,enabled', [(True, None, False), (True, '0', False),
                                                    (False, '1', False), (True, '1', True)])
@@ -237,7 +237,9 @@ class TestWeChatBot:
             client.review.assert_called_once()
 
     @pytest.mark.parametrize('outcome', ['old_only', 'draft', 'failure'])
-    def test_tick_advances_past_old_backlog_without_losing_history(self, bot, tmp_path, outcome):
+    def test_tick_advances_past_old_backlog_without_losing_history(self, bot, tmp_path, monkeypatch, outcome):
+        cases = CaseDB(tmp_path / "cases.db")
+        monkeypatch.setattr("src.badcase.case_db.get_db", lambda: cases)
         history = [ChatMessage(f'message {i}', 'A', SenderType.OTHER if i in (0, 199) else SenderType.SELF,
                                'example', observed_at=100 + i) for i in range(1000)]
         if outcome != 'old_only':
@@ -259,6 +261,19 @@ class TestWeChatBot:
         bot.generator._client = client
 
         bot.tick()
+        with sqlite3.connect(cases.db_path) as db:
+            row = db.execute(
+                """SELECT messages_count, session_input_messages_json, session_output_unreplied_json,
+                          user_prompt, raw_response, feedback_decision, llm_messages_json,
+                          replies_sent_json, send_success FROM tick_log WHERE tick_id=?""", (bot._tick_id,),
+            ).fetchone()
+        assert row[0] == len(history)
+        stored = json.loads(row[1])
+        assert [m["text"] for m in stored] == [m.text for m in history[-50:]]
+        assert all("source_elements" not in m for m in stored)
+        assert [m["text"] for m in json.loads(row[2])] == [m.text for m in history if m.sender_type == SenderType.OTHER]
+        assert row[3:5] == (bot.generator.last_user_prompt, bot.generator.last_raw_response)
+        assert row[5:] == ("", "[]", "[]", None)
         if outcome == 'failure':
             assert len(bot.global_store.get_unreplied('example')) == 3
             assert bot.generator.last_generation_failed is True
@@ -470,7 +485,7 @@ class TestWeChatBot:
         sleep.assert_called_once_with(3.0)
 
     def test_replay_tick_archives_then_stops_before_post_decision_side_effects(
-        self, bot, tmp_path
+        self, bot, tmp_path, monkeypatch
     ):
         bot.group_reply_enabled = True
         msg = ChatMessage("在吗", "A", SenderType.OTHER, "测试群")
@@ -485,21 +500,7 @@ class TestWeChatBot:
         )
         bot.policy = Mock()
         bot.policy.should_reply.return_value = True
-        bot.generator = SimpleNamespace(
-            generate=Mock(return_value=["在的"]),
-            text_for_logging=lambda text: text,
-            tool_registry=SimpleNamespace(to_openai_schemas=lambda: []),
-            session_memory=SimpleNamespace(_sessions={}),
-            last_system_prompt="system",
-            last_user_prompt="user",
-            last_raw_response="在的",
-            last_llm_calls=[],
-            last_tool_calls=[],
-            last_generation_trace=[],
-            last_loaded_skills=[],
-            last_skill_injected_content="",
-            last_active_llm="fake",
-        )
+        bot.generator.generate = Mock(return_value=["在的"])
         original_sender = Mock()
         bot.sender = ReplaySender(
             ReplaySideEffectSink(tmp_path / "blocked.jsonl"),
@@ -511,9 +512,10 @@ class TestWeChatBot:
         bot.replay_archive = ProductionReplayArchive(
             tmp_path / "archive", bot.session_id, {"mode": "test"}
         )
-        bot._replay_cutoff_reached = False
         bot.debug_logger = Mock(current=SimpleNamespace(reply_generation_trace=[]))
-        bot._update_tick_send_result = Mock()
+        record, update = Mock(), Mock()
+        monkeypatch.setattr("src.bot.reply_log.record_generation", record)
+        monkeypatch.setattr("src.bot.reply_log.update_send_result", update)
         bot.memory_engine = Mock()
         bot.on_message = Mock()
 
@@ -524,7 +526,8 @@ class TestWeChatBot:
         bot.global_store.mark_replied.assert_not_called()
         bot.global_store.save.assert_not_called()
         bot.global_store.save_screenshot.assert_not_called()
-        bot._update_tick_send_result.assert_not_called()
+        record.assert_not_called()
+        update.assert_not_called()
         bot.memory_engine.update_group_wiki.assert_not_called()
         bot.memory_engine.update_user_wiki.assert_not_called()
         bot.on_message.assert_not_called()
@@ -931,10 +934,8 @@ class TestWeChatBot:
         )
         bot.policy = Mock()
         bot.policy.should_reply.return_value = True
-        bot.generator = Mock(last_generation_failed=True)
-        bot.generator.generate.return_value = []
-        bot.generator.text_for_logging.side_effect = lambda text: text
-        bot.generator.messages_for_logging.side_effect = lambda messages: messages
+        bot.generator.last_generation_failed = True
+        bot.generator.generate = Mock(return_value=[])
         bot.sender = Mock(silent_mode=False)
         state = Mock(messages=[msg])
         bot.global_store = Mock()
@@ -961,10 +962,7 @@ class TestWeChatBot:
         )
         bot.policy = Mock()
         bot.policy.should_reply.return_value = True
-        bot.generator = Mock(last_generation_failed=False)
-        bot.generator.generate.return_value = []
-        bot.generator.text_for_logging.side_effect = lambda text: text
-        bot.generator.messages_for_logging.side_effect = lambda messages: messages
+        bot.generator.generate = Mock(return_value=[])
         bot.sender = Mock(silent_mode=False)
         state = Mock(messages=[msg])
         bot.global_store = Mock()
@@ -976,3 +974,88 @@ class TestWeChatBot:
         bot.global_store.mark_replied.assert_called_once_with(
             "测试群", msg, "(未回复)"
         )
+
+    @pytest.fixture
+    def reply_round(self, bot, tmp_path, monkeypatch):
+        monkeypatch.setattr("src.bot.wechat_bot.time.sleep", Mock())
+        bot.global_store = GlobalStore(state_file=tmp_path / "global_state.json")
+        msg = ChatMessage("在吗", "A", SenderType.OTHER, "测试群", observed_at=time.time())
+        bot.perception.perceive.return_value = PerceptionResult("测试群", [msg], [], "")
+        bot.policy.should_reply = Mock(return_value=True)
+        bot.sender = Mock(silent_mode=False)
+        bot._try_switch_to_unread_chat = Mock(return_value="")
+        client = bot.generator._client
+        client.draft.return_value = dict(replies=["好的"],
+                                         binding=dict(instance="test", generator="g-test", data="d-test"))
+        return client
+
+    @pytest.mark.parametrize("outcome", ["blocked", "failed"])
+    def test_review_block_is_terminal_but_generation_failure_retries(self, bot, reply_round, outcome):
+        client = reply_round
+        bot.sender.send.return_value = ActionResult(success=True, sent_text="好的")
+        if outcome == "blocked":
+            client.review.return_value = dict(decision="block", issues=[
+                dict(category="hallucination", quote="好的", reply_index=0, reason="无事实依据")])
+        else:
+            client.draft.side_effect = [DigitalHumanError("DH unavailable"), client.draft.return_value]
+
+        bot.tick()
+
+        bot.sender.send.assert_not_called()
+        assert client.draft.call_count == 1
+        assert bot.generator.last_generation_failed is (outcome == "failed")
+        if outcome == "blocked":
+            assert bot.global_store.chats["测试群"].messages[-1].reply_text == "(未回复)"
+            assert bot.global_store.get_unreplied("测试群") == []
+        else:
+            client.review.assert_not_called()
+            assert [m.text for m in bot.global_store.get_unreplied("测试群")] == ["在吗"]
+
+        bot.tick()
+
+        if outcome == "blocked":
+            assert client.draft.call_count == client.review.call_count == 1
+            bot.sender.send.assert_not_called()
+        else:
+            assert client.draft.call_count == 2
+            assert client.review.call_count == 1
+            assert client.review.call_args.args[0] == ["好的"]
+            bot.sender.send.assert_called_once_with("好的", chat_name="测试群")
+            assert bot.global_store.get_unreplied("测试群") == []
+            assert bot.global_store.chats["测试群"].messages[-1].reply_text == "好的"
+            assert bot.generator.last_generation_failed is False
+
+    def test_plain_send_failure_regenerates_and_resends_next_tick(self, bot, reply_round):
+        bot.sender.send.side_effect = [ActionResult(False, error="发送失败"),
+                                       ActionResult(True, sent_text="好的")]
+        bot.sender.target_matches.return_value = False
+
+        bot.tick()
+
+        bot.sender.send.assert_called_once_with("好的", chat_name="测试群")
+        assert [m.text for m in bot.global_store.get_unreplied("测试群")] == ["在吗"]
+
+        bot.tick()
+
+        assert reply_round.draft.call_count == reply_round.review.call_count == 2
+        bot.sender.target_matches.assert_not_called()
+        assert bot.sender.send.call_count == 2
+        bot.sender.send.assert_called_with("好的", chat_name="测试群")
+        assert bot.global_store.get_unreplied("测试群") == []
+        assert bot.global_store.chats["测试群"].messages[-1].reply_text == "好的"
+
+    def test_partial_send_marks_batch_done_without_resending(self, bot, reply_round):
+        reply_round.draft.return_value["replies"] = ["第一条", "第二条"]
+        bot.sender.send.side_effect = [ActionResult(True, sent_text="第一条"),
+                                       ActionResult(False, error="发送失败")]
+
+        bot.tick()
+
+        assert bot.sender.send.call_count == 2
+        assert bot.global_store.get_unreplied("测试群") == []
+        assert bot.global_store.chats["测试群"].messages[-1].reply_text == "第一条"
+
+        bot.tick()
+
+        assert reply_round.draft.call_count == reply_round.review.call_count == 1
+        assert bot.sender.send.call_count == 2

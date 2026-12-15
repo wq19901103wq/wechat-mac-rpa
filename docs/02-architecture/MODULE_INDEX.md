@@ -115,14 +115,11 @@
 <a id="reply-runtime"></a>
 ### digital-human 回复生成桥接
 
-- RPA 侧入口在 [dh_runtime.py](../../src/reply/dh_runtime.py) 和 [dh_worker.py](../../src/reply/dh_worker.py)。默认配置和 DH 侧入口见 [RPA 与 DH 的调用边界](../03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。
+- [digital_human.py](../../src/reply/digital_human.py) 组装输入并处理草稿与审核结果。[dh_runtime.py](../../src/reply/dh_runtime.py) 管理子进程，[dh_worker.py](../../src/reply/dh_worker.py) 适配 DH。默认配置和 DH 侧入口见 [RPA 与 DH 的调用边界](../03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。
 - 生成、审核、发送和耗时的记录入口见 [私有数据库调用记录](../03-guides/DIGITAL_HUMAN_DRAFT.md#私有数据库调用记录)。
 
 ### `src/reply/generator.py`
-- **定位**: L4 旧生成器
-- **改什么**: Prompt 工程、LLM 调用
-- **不改什么**: 去重逻辑
-- **注意**: 兜底回复已废弃（返回空列表），不再生成固定话术
+- 旧 C0 生成器仍供[离线实验](../../scripts/run_experiment.py)和历史对比脚本使用。微信自动回复不会调用它，DH 失败时也不会切换到该生成器。
 - [旧生成器设计](specs/REPLY_SPEC.md)
 
 ### `src/reply/session_memory.py`
@@ -157,6 +154,10 @@
 - **改什么**: 主循环流程、错误处理、多会话管理
 - **原则**: 保持薄（thin），只负责调用各层，不包业务逻辑
 - [现行主循环](../../src/bot/wechat_bot.py) · [Bot 编排设计](ARCHITECTURE.md#211-bot-orchestrator-l5)
+
+### `src/bot/reply_log.py`
+
+[生成与发送记录](../../src/bot/reply_log.py)负责写入 `tick_log`、逐条更新发送进度和回写确认结果。新气泡的匹配规则在 [send_confirmation.py](../../src/reply/send_confirmation.py)，已确认发送的读取规则在 [sent_ledger.py](../../src/reply/sent_ledger.py)。
 
 ### `src/badcase/case_generator.py`
 - **定位**: L5 辅助工具

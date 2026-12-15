@@ -707,12 +707,11 @@ from typing import Callable, Dict, Optional
 class WeChatBot:
     def __init__(
         self,
-        profile: LayoutProfile,
+        profile: LayoutProfile | None = None,
         on_message: Optional[Callable] = None,
         llm_client=None,
-        complex_llm_client=None,
         debug_mode: bool = False,
-        use_openclaw: bool = True,
+        *,
         perception=None,
         enable_chat_switch: bool = True,
     ): ...
@@ -729,6 +728,8 @@ class WeChatBot:
     def send_to_chat(self, chat_name: str, text: str) -> ActionResult:
         """外部系统调用此接口主动发消息到指定聊天。"""
 ```
+
+私聊和群聊都由 Digital Human 生成。可选的 `llm_client` 仅用于本地 Wiki 更新，默认不启动该后台线程。调用方请移除旧的 `use_openclaw` 参数，按名称传入 `perception` 和 `enable_chat_switch`。
 
 **内部实现（不推荐外部调用）**:
 ```python
