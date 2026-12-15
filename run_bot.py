@@ -5,17 +5,27 @@ import platform
 import sys, os, fcntl, signal
 from pathlib import Path
 
+import bot_bundle
+
 entry = Path(__file__).absolute()
-env_file = entry.parent / ".env"
-if env_file.exists():
-    with open(env_file) as f:
-        for line in f:
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                k, v = line.split("=", 1)
-                k = k.strip()
-                if k != "WECHAT_RPA_PYTHON" or __name__ == "__main__":
-                    os.environ.setdefault(k, v.strip())
+version = None
+source = entry.parent
+if __name__ == "__main__":
+    import bot_versions
+
+    if sys.argv[1:2] == ["--versions"]:
+        bot_versions.menu(sys.argv[2:])
+        sys.exit(0)
+    if (entry.parent / "backups/bot-versions").is_dir():
+        version = os.environ.get("WECHAT_BOT_START_VERSION") or bot_versions.state().get("current")
+        if version:
+            source = bot_versions.release(version)
+            if source.name == "bundle":
+                bot_bundle.ensure_intact(source)
+
+for key, value in bot_bundle.runtime_env(entry.parent, source).items():
+    if key != "WECHAT_RPA_PYTHON" or __name__ == "__main__":
+        os.environ.setdefault(key, value)
 
 if __name__ == "__main__":
     configured_python = os.environ.get("WECHAT_RPA_PYTHON")
@@ -31,16 +41,9 @@ if __name__ == "__main__":
         print(f"使用项目 Python: {project_python}", flush=True)
         os.execv(str(project_python), [str(project_python), "-u", str(entry), *sys.argv[1:]])
 
-version = None
-if __name__ == "__main__":
-    import bot_versions
+    os.environ.pop("WECHAT_BOT_START_VERSION", None)
 
-    if sys.argv[1:2] == ["--versions"]:
-        bot_versions.menu(sys.argv[2:])
-        sys.exit(0)
-    version = os.environ.pop("WECHAT_BOT_START_VERSION", None) or bot_versions.state().get("current")
-
-sys.path.insert(0, str(bot_versions.release(version) if version else entry.parent))
+sys.path.insert(0, str(source))
 
 from src.bot.wechat_bot import WeChatBot
 from src.layout.profile import PROFILE_WECHAT_MAC_1760X1280
@@ -125,7 +128,7 @@ def main():
                 raise
 
             if version:
-                bot_versions.record(version, os.getpid())
+                bot_versions.record(version, os.getpid(), bundled=source.name == "bundle")
                 get_logger().info("Bot 已启用本地版本 %s", version)
             bot.run_auto(interval=interval)
         except KeyboardInterrupt:

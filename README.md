@@ -23,7 +23,7 @@
 
 ## 快速开始
 
-- **源码依赖**：默认直接使用相邻的 `../digital-human` 主仓库。RPA 通过常驻子进程调用其草稿函数，优先使用 DH 自己的 `.venv`；更新源码后重启 Bot 加载。详见 [接入说明](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#源码依赖)。
+- **源码依赖**：工作区默认使用相邻的 `../digital-human` 主仓库。选择配套存档后，Bot 加载存档里的生成源码。RPA 通过常驻子进程调用草稿函数，优先使用 DH 自己的 `.venv`。详见 [接入说明](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#源码依赖)。
 - **环境**：macOS 12+，Python 3.10+，微信 Mac 版
 - **依赖**：微信原始采集与读取由独立的公开 `wechat-reader` 库提供，可通过 HTTPS 匿名安装，无需 GitHub token。执行 `python3 -m venv .venv`，然后 `.venv/bin/python -m pip install -r requirements.txt`，安装与个人助理相同的固定提交；运行时使用同一个项目虚拟环境，避免混用全局 Anaconda 依赖。离线开发与 CI 访问见 [共用微信读取](docs/wechat-reader.md)。
 - **配置**：复制 `.env.example` 为 `.env`，填入所需 API Key；复制 `config/digital_human.json.example` 为 `config/digital_human.json`，配置 DH 的 `repository`、`instance`、私有材料 `instances_root`、`env_file`，可显式指定 `settings_file`。准备实例的 production 材料，详见 [digital-human 接入](docs/03-guides/DIGITAL_HUMAN_DRAFT.md)
@@ -36,13 +36,15 @@
 
 ### 切换微信 Bot 版本
 
-在运行 Bot 的 Mac 上双击 [切换微信版本.command](切换微信版本.command)，按序号选已保存的版本，直接回车退出。也可以在仓库根目录运行 `./切换微信版本.command status` 查看版本，或运行 `./切换微信版本.command previous` 切回上一版。再次执行可切回来。已停止时选版本会启动 Bot，沿用原有自动回复策略。
+在运行 Bot 的 Mac 上双击 [切换微信版本.command](切换微信版本.command)，按序号选版本，直接回车退出。也可以在仓库根目录运行 `./切换微信版本.command status` 查看版本，或运行 `./切换微信版本.command previous` 切回上一版。再次执行可切回来。**选版本会启动 Bot，静默模式、白名单、群聊开关和审核选项随版本切换，可能实际发送消息。**
 
 切换器等当前轮次释放微信界面锁，再停止本项目的 Bot。初始化成功才保存选择，后续启动沿用该版。目标启动报错或超过 6 分钟时，切换器在确认目标进程退出后尝试恢复原版。启动日志在 `data/logs/bot-switch.log`。运行中才发现的问题可手动切回。
 
-首次接入用 `./切换微信版本.command baseline <在用提交号> "原版"` 登记已知线上代码。以后每次上线，先用 `./切换微信版本.command save <新提交号> "说明"` 另存版本，再从菜单选择。保存不会自动切换，旧版本保留在本机 `backups/bot-versions/`，无需联网或改动工作区。
+首次接入用 `./切换微信版本.command baseline <在用提交号> "原版"` 登记已知线上代码。以后用 `./切换微信版本.command save <提交号> "说明"` 保存候选，再从菜单选择。只更新读取库、生成器或运行配置时也要保存，可沿用同一个提交号。配套内容变化时会得到独立版本号。保存和查看都不会启停 Bot。
 
-版本包含 Git 中的 `src/`、`scripts/`、`prompts/` 和 `skills/`。启动器、解释器、外部依赖、私有配置与未纳入 Git 的提示词共用。聊天、发送和待确认记录一直使用本机原数据。若有不兼容的数据库或外部依赖变更，需另行安排回退。
+- **配套**保存指定提交的 `src/`、`scripts/`、`prompts/` 和 `skills/`，以及保存时本机的微信读取包、补充提示词、DH 生成源码、生成器版本和设置、Bot 运行选项。切换时先核对存档，损坏时保留运行中的 Bot。运行选项清单在 `bot_bundle.py` 的 `OPTIONS`，启动时显式传入的环境变量仍优先。
+- **旧存档**共用本机依赖。用 `./切换微信版本.command complete <旧存档完整提交号>` 补齐后标为**补录**。补录采用当下的本机材料，无法据提交号还原未保存的历史配置。原文件保留，运行中版本在下次启动时加载补录内容。
+- **共用内容**包括启动器、Python 环境、连接地址和密钥、聊天、记忆、发送及待确认记录。切回旧版不会倒退业务数据。带训练来源证明的生成器还依赖[原路径的版本材料](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#源码依赖)。请保留这些材料和本机私有存档 `backups/bot-versions/`，不要上传。数据库结构和环境依赖的变更需另行安排回退。
 
 <a id="bot-service"></a>
 ### Bot 常驻（LaunchAgent）
