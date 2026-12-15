@@ -413,7 +413,7 @@ class WeChatBot:
             if self.replay_archive is None and isinstance(new_self, list) and new_self:
                 try:
                     from src.badcase.case_db import get_db
-                    for row_id, original_tick, items, indices in confirmed_batches(get_db(), result, new_self):
+                    for row_id, original_tick, items, indices in confirmed_batches(get_db(), chat_name, result, new_self):
                         if self._update_tick_send_result(row_id, items):
                             for index in indices:
                                 self.logger.log_send_confirmation(original_tick, row_id, index, items[index]["confirmed_at"])
@@ -605,7 +605,7 @@ class WeChatBot:
             # 写 tick_log
             conn = None
             tick_row_id = None
-            send_results = [dict(text=reply, status="not_attempted") for reply in replies]
+            send_results: list[dict] = [dict(text=reply, status="not_attempted") for reply in replies]
             try:
                 import json as _json
 
@@ -752,7 +752,6 @@ class WeChatBot:
             send_failed = False
             send_skipped = False  # 静默模式跳过（非真实失败），应视为已处理避免卡循环
             sent_replies = []
-            context = send_context(result)
             for i, reply in enumerate(replies):
                 with pipeline_log.bind(reply_trace_context), pipeline_log.step(
                         "send", dict(chat_name=chat_name, text=reply, index=i)) as record:
@@ -763,7 +762,7 @@ class WeChatBot:
                     record.result = action_result
                     item["status"] = action_result.send_status
                     if item["status"] == "unconfirmed":
-                        item.update(context, submitted_at=time.time())
+                        item.update(send_context(result, reply), submitted_at=time.time())
                     if action_result.error:
                         item["error"] = action_result.error
                     self._update_tick_send_result(tick_row_id, send_results)
