@@ -89,6 +89,18 @@ class TestWeChatBot:
         assert isinstance(default_bot.generator, DigitalHumanReplyGenerator)
         assert default_bot.generator.llm_client is None
 
+    @pytest.mark.parametrize('direct,flag,enabled', [(True, None, False), (True, '0', False),
+                                                   (False, '1', False), (True, '1', True)])
+    def test_parallel_review_switch(self, bot, monkeypatch, digital_human_client, direct, flag, enabled):
+        if flag is None:
+            monkeypatch.delenv('WECHAT_PARALLEL_REVIEW', raising=False)
+        else:
+            monkeypatch.setenv('WECHAT_PARALLEL_REVIEW', flag)
+        monkeypatch.setattr('src.bot.wechat_bot.load_digital_human_config',
+                            lambda: dict(repository=Path('/example/dh'), instance='test', direct_context=direct))
+        WeChatBot(PROFILE_WECHAT_MAC_1760X1280, llm_client=Mock(), perception=Mock())
+        assert digital_human_client.call_args.kwargs['parallel_review'] is enabled
+
     @pytest.mark.parametrize('is_group', [False, True])
     @pytest.mark.parametrize('with_text', [False, True])
     @pytest.mark.parametrize('outcome', ['silence', 'block', 'allow'])

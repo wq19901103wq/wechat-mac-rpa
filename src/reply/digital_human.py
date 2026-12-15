@@ -109,7 +109,7 @@ class DigitalHumanDraftClient:
     def __init__(self, repository: Path, instance: str, *, timeout: float = 600,
                  instances_root=None, settings_file=None, env_file=None, review_client=None,
                  generator_ref=None, data_ref=None, sent_replies_db=None, source_chat_ids=None,
-                 sent_replies_history_db=None, direct_context=False, online_lookup=None):
+                 sent_replies_history_db=None, direct_context=False, online_lookup=None, parallel_review=False):
         started = time.perf_counter()
         if (not isinstance(instance, str) or not instance.strip() or type(timeout) not in (int, float)
                 or timeout <= 0 or not math.isfinite(timeout)):
@@ -122,6 +122,7 @@ class DigitalHumanDraftClient:
         self.instance, self.timeout = instance, timeout
         self.review_client = review_client
         self.direct_context = direct_context
+        self.parallel_review = parallel_review
         self._runtime = None
         try:
             runtime = _load_runtime(repository)
@@ -193,7 +194,7 @@ class DigitalHumanDraftClient:
         name = self.review_client or online_input["chat_type"]
         return self._runtime.review(name, replies=replies, online_input=online_input,
             target_indices=target_indices, generation_messages=self._review_messages,
-            parallel=False, direct_context=self.direct_context)
+            parallel=self.parallel_review, direct_context=self.direct_context)
 
     def close(self):
         runtime, self._runtime = self._runtime, None
@@ -211,13 +212,14 @@ class DigitalHumanReplyGenerator:
     def __init__(self, repository: Path, instance: str, *, timeout: float = 900, tool_registry=None,
                  instances_root=None, settings_file=None, env_file=None, review_client=None,
                  generator_ref=None, data_ref=None, sent_replies_db=None, source_chat_ids=None,
-                 sent_replies_history_db=None, direct_context=False, online_lookup=None):
+                 sent_replies_history_db=None, direct_context=False, online_lookup=None, parallel_review=False):
         self.repository, self.instance, self.timeout = repository, instance, timeout
         self.runtime_config = {key: value for key, value in dict(instances_root=instances_root,
             settings_file=settings_file, env_file=env_file, review_client=review_client,
             generator_ref=generator_ref, data_ref=data_ref, sent_replies_db=sent_replies_db,
             source_chat_ids=source_chat_ids, sent_replies_history_db=sent_replies_history_db,
-            direct_context=direct_context, online_lookup=online_lookup).items() if value is not None}
+            direct_context=direct_context, online_lookup=online_lookup,
+            parallel_review=parallel_review).items() if value is not None}
         self.tool_registry = tool_registry
         self.llm_client = None
         self._client = None
