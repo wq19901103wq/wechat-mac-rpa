@@ -18,6 +18,7 @@ from src.models.base import ActionResult, Rect
 from src.utils.chat_utils import _chat_name_key
 
 _logger = logging.getLogger("src.message_sender")
+TARGET_MISMATCH = "无法确认当前微信会话与发送目标一致，已停止发送"
 
 
 class MessageSender(ABC):
@@ -155,7 +156,15 @@ class WeChatMessageSender(MessageSender):
     def _require_target(self, chat_name: str) -> None:
         expected = _chat_name_key(chat_name)
         if not expected or "..." in expected or _chat_name_key(self._read_chat_title()) != expected:
-            raise RuntimeError("无法确认当前微信会话与发送目标一致，已停止发送")
+            raise RuntimeError(TARGET_MISMATCH)
+
+    def target_matches(self, chat_name: str) -> bool:
+        try:
+            self._require_target(chat_name)
+            return True
+        except Exception as exc:
+            _logger.info("重试前未能确认微信会话: %s", exc)
+            return False
 
     def _paste(self, delay: float, chat_name: str) -> tuple[int, str]:
         """执行 AppleScript Command+V 粘贴。"""
