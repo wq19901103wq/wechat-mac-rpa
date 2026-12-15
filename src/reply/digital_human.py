@@ -224,7 +224,7 @@ class DigitalHumanDraftClient:
 
 
 class DigitalHumanReplyGenerator:
-    def __init__(self, repository: Path, instance: str, *, timeout: float = 900, tool_registry=None,
+    def __init__(self, repository: Path, instance: str, *, timeout: float = 900,
                  instances_root=None, settings_file=None, env_file=None, review_client=None,
                  generator_ref=None, data_ref=None, sent_replies_db=None, source_chat_ids=None,
                  sent_replies_history_db=None, direct_context=False, online_lookup=None, parallel_review=False):
@@ -235,9 +235,6 @@ class DigitalHumanReplyGenerator:
             source_chat_ids=source_chat_ids, sent_replies_history_db=sent_replies_history_db,
             direct_context=direct_context, online_lookup=online_lookup,
             parallel_review=parallel_review).items() if value is not None}
-        self.tool_registry = tool_registry
-        self.llm_client = None
-        self._client = None
         self.last_generation_failed = False
         self.last_exposure_block = None
         # 同一消息被审查连续拦截的计数，用于识别无限误拦并给出告警出口
@@ -248,14 +245,6 @@ class DigitalHumanReplyGenerator:
         self.last_active_llm = "digital-human"
         self._client = DigitalHumanDraftClient(self.repository, self.instance, timeout=self.timeout,
                                                **self.runtime_config)
-
-    @staticmethod
-    def text_for_logging(text):
-        return text
-
-    @staticmethod
-    def messages_for_logging(messages):
-        return messages
 
     def generate(self, messages: list[ChatMessage], context: list[ChatMessage], *, is_group: bool = False,
                  tick_id: int = 0) -> list[str]:

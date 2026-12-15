@@ -671,7 +671,16 @@ class WeChatLoginHandler:
 
 ### 2.11 Bot Orchestrator (L5)
 
-[WeChatBot.tick()](../../src/bot/wechat_bot.py)串联截图感知、消息合并、回复决策、Digital Human 草稿和发送处理。发送结果回写会话状态。遇到未生成、未发送或切聊异常时，从[运行排查索引](../04-troubleshooting/INDEX.md#symptoms)按症状找源码和已有记录。
+[WeChatBot.tick()](../../src/bot/wechat_bot.py) 在同一次微信界面占用期间完成感知、消息合并、回复和发送。生成期间保持当前会话。一次回复保留原始标题、归一化会话名、上下文、全部未读和选定的回复目标。发送前用原始标题核对当前会话，按归一化名称回写会话状态。
+
+| 阶段 | 处理方式 |
+|---|---|
+| 选择消息 | `_reply_targets` 处理群聊开关、回复策略、静默名单和免回复聊天。首条因会话不符而失败时，`_waiting_for_title` 在下一轮判断是否还需等待。 |
+| 生成与审核 | `_generate_replies` 调用 [DH 桥接](../../src/reply/digital_human.py)。`_handle_empty_reply` 将审核拦截和主动不回复标记为已处理，生成或审核请求失败时保留未读。 |
+| 提交与回写 | `_send_replies` 逐条提交，遇到失败或跳过即停止。已有部分提交成功时，`_finish_batch` 只把成功提交的文本写入会话，整批结束，避免下一轮重发。 |
+| 确认发送 | [reply_log.py](../../src/bot/reply_log.py) 先写入每条的发送进度。提交后仍为待确认，后续正常读取到符合条件的本人新气泡才记为已发出。会话的处理标记不能用作送达证据。 |
+
+遇到未生成、未发送或切聊异常时，从[运行排查索引](../04-troubleshooting/INDEX.md#symptoms)按症状查找记录。
 
 
 ---

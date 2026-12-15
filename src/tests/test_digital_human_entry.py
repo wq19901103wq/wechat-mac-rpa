@@ -140,7 +140,7 @@ def test_failed_bot_initialization_closes_allocated_resources(isolated_bot, monk
     monkeypatch.setattr('src.bot.wechat_bot.WeChatMessageSender', Mock(side_effect=failure('test stop')))
 
     with pytest.raises(failure, match='test stop'):
-        WeChatBot(PROFILE_WECHAT_MAC_1760X1280, perception=Mock())
+        WeChatBot(PROFILE_WECHAT_MAC_1760X1280, llm_client=Mock(), perception=Mock())
 
     client.close.assert_called_once()
     memory.shutdown.assert_called_once()
