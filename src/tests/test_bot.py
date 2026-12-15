@@ -4,6 +4,8 @@
 import json
 import os
 import sqlite3
+import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -618,6 +620,15 @@ class TestWeChatBot:
             ).fetchone()
         return json.loads(results), json.loads(sent), success
 
+    @staticmethod
+    def _observe(bot, msg, bubbles):
+        state = bot.global_store.chats["测试群"]
+        state.new_self_messages = [m for m in bubbles if m.sender_type == SenderType.SELF]
+        bot.global_store.merge_tick.return_value = (state, [])
+        bot.perception.perceive.return_value = PerceptionResult(msg.chat_name, [msg, *bubbles], [], "")
+        bot._try_switch_to_unread_chat = Mock(return_value="")
+        bot.tick()
+
     def test_partial_send_failure_does_not_retry_delivered_reply(self, bot, send_batch):
         path, msg = send_batch
         bot.sender.send.side_effect = [
@@ -629,12 +640,9 @@ class TestWeChatBot:
 
         bot.global_store.mark_replied.assert_called_once_with("测试群", msg, "第一条")
         assert bot.sender.send.call_count == 2
-        assert self._batch_record(path) == ([
-            {"text": "第一条", "status": "sent"},
-            {"text": "第二条", "status": "failed", "error": "发送失败"},
-            {"text": "第三条", "status": "not_attempted"},
-        ], ["第一条"], 0)
-        assert [item["text"] for item in load_sent_replies(path)] == ["第一条"]
+        items, sent, success = self._batch_record(path)
+        assert [item["status"] for item in items] == ["unconfirmed", "failed", "not_attempted"]
+        assert sent == [] and success is None and load_sent_replies(path) == []
         with sqlite3.connect(os.environ['WECHAT_REPLY_TRACE_DB']) as db:
             rows = db.execute('SELECT trace_id, kind, request_json, result_json FROM reply_steps ORDER BY started_at').fetchall()
         assert [row[1] for row in rows] == ['reply', 'send', 'send']
@@ -642,6 +650,13 @@ class TestWeChatBot:
         assert [json.loads(row[2])['text'] for row in rows[1:]] == ['第一条', '第二条']
         assert [json.loads(row[3])['success'] for row in rows[1:]] == [True, False]
         assert json.loads(rows[2][3])['error'] == '发送失败'
+        self._observe(bot, msg, [replace(msg, text=t, sender="自己", sender_type=SenderType.SELF,
+                                         observed_at=time.time() + 1) for t in ("第一条", "第二条", "第三条")])
+        items, sent, success = self._batch_record(path)
+        assert [item["status"] for item in items] == ["sent", "failed", "not_attempted"]
+        assert sent == ["第一条"] and success == 0
+        assert [item["text"] for item in load_sent_replies(path)] == ["第一条"]
+        assert bot.sender.send.call_count == 2
 
     def test_interrupted_batch_commits_progress_before_each_send(self, bot, send_batch):
         path, _ = send_batch
@@ -655,17 +670,17 @@ class TestWeChatBot:
                 with sqlite3.connect(path) as db:
                     db.execute("INSERT INTO tick_log (session_id, tick_id) VALUES (?, ?)", (bot.session_id, 2))
                 return ActionResult(success=True)
-            assert sent == ["第一条"]
-            assert [item["status"] for item in items] == ["sent", "unconfirmed", "not_attempted"]
+            assert sent == []
+            assert [item["status"] for item in items] == ["unconfirmed", "unconfirmed", "not_attempted"]
             raise RuntimeError("模拟中断")
 
         bot.sender.send.side_effect = send
         with pytest.raises(RuntimeError, match="模拟中断"):
             bot.tick()
         items, sent, success = self._batch_record(path)
-        assert [item["status"] for item in items] == ["sent", "unconfirmed", "not_attempted"]
-        assert sent == ["第一条"] and success is None
-        assert [item["text"] for item in load_sent_replies(path)] == ["第一条"]
+        assert [item["status"] for item in items] == ["unconfirmed", "unconfirmed", "not_attempted"]
+        assert sent == [] and success is None
+        assert load_sent_replies(path) == []
         with sqlite3.connect(path) as db:
             assert db.execute("SELECT send_results_json FROM tick_log WHERE id=2").fetchone() == (None,)
 
@@ -676,15 +691,15 @@ class TestWeChatBot:
         with pytest.raises(InterruptedError):
             bot.tick()
         items, sent, success = self._batch_record(path)
-        assert [item["status"] for item in items] == ["sent", "not_attempted", "not_attempted"]
-        assert sent == ["第一条"] and success is None
+        assert [item["status"] for item in items] == ["unconfirmed", "not_attempted", "not_attempted"]
+        assert sent == [] and success is None
         bot.sender.send.assert_called_once_with("第一条", chat_name="测试群")
 
     @pytest.mark.parametrize("result, status, success", [
         (ActionResult(False, error="失败"), "failed", 0),
         (ActionResult(False, skipped=True), "skipped", 0),
         (ActionResult(False, unconfirmed=True), "unconfirmed", None),
-        (ActionResult(True), "sent", 1),
+        (ActionResult(True), "unconfirmed", None),
     ])
     def test_batch_outcomes(self, bot, send_batch, result, status, success):
         path, _ = send_batch
@@ -693,10 +708,61 @@ class TestWeChatBot:
         items, sent, actual = self._batch_record(path)
         assert actual == success
         assert [item["status"] for item in items] == (
-            ["sent"] * 3 if success else [status, "not_attempted", "not_attempted"])
-        assert sent == (["第一条", "第二条", "第三条"] if success else [])
-        assert bot.sender.send.call_count == (3 if success else 1)
+            [status] * 3 if result.success else [status, "not_attempted", "not_attempted"])
+        assert sent == []
+        assert bot.sender.send.call_count == (3 if result.success else 1)
         assert bot.global_store.mark_replied.called == (result.success or result.skipped)
+
+    def test_only_new_bubbles_confirm_submitted_replies(self, bot, send_batch, tmp_path):
+        path, msg = send_batch
+        msg = replace(msg, chatroom_id=None, observed_at=time.time() - 10)
+        old = replace(msg, sender="自己", sender_type=SenderType.SELF, text="旧回复")
+        bot.global_store = GlobalStore(state_file=tmp_path / "global_state.json")
+        bot._try_switch_to_unread_chat = Mock(return_value="")
+        bot.sender.send.return_value = ActionResult(True)
+        bot.generator.generate.return_value = ["第一条", "第二条"]
+        bot.perception.perceive.return_value = PerceptionResult("测试群", [old, msg], [], "")
+        bot.tick()
+        assert self._batch_record(path)[1:] == ([], None)
+        assert load_sent_replies(path) == []
+        first = replace(old, text="第一条", observed_at=time.time() + 1)
+        bot.perception.perceive.return_value = PerceptionResult("测试群", [old, msg, first], [], "")
+        bot.tick()
+        assert self._batch_record(path)[1:] == (["第一条"], None)
+        second = replace(first, text="第二条", observed_at=time.time() + 2)
+        bot.perception.perceive.return_value = PerceptionResult("测试群", [msg, first, second], [], "")
+        bot.tick()
+        bot.tick()
+        items, sent, success = self._batch_record(path)
+        assert [item["confirmed_at"] for item in items] == [first.observed_at, second.observed_at]
+        assert sent == ["第一条", "第二条"] and success == 1
+        assert bot.sender.send.call_count == 2
+
+    @pytest.mark.parametrize("case", ["other", "account", "room", "old", "expired", "title",
+                                      "duplicate", "ambiguous", "no_anchor", "similar", "timeout"])
+    def test_confirmation_requires_unambiguous_evidence(self, bot, send_batch, case):
+        path, msg = send_batch
+        bot.sender.send.return_value = ActionResult(case != "timeout", unconfirmed=case == "timeout")
+        bot.generator.generate.return_value = ["第一条"] * (2 if case == "duplicate" else 1)
+        bot.tick()
+        bubble = replace(msg, sender="自己", sender_type=SenderType.SELF, text="第一条",
+                         observed_at=time.time() + 1)
+        changes = {
+            "other": dict(sender="A", sender_type=SenderType.OTHER),
+            "account": dict(account="work"), "room": dict(chatroom_id="different"),
+            "old": dict(observed_at=time.time() - 1), "expired": dict(observed_at=time.time() + 180),
+            "title": dict(chat_name="1测试群"), "similar": dict(text="第一条！"),
+        }
+        bubble = replace(bubble, **changes.get(case, {}))
+        if case == "no_anchor":
+            msg = replace(msg, text="别的对话")
+        self._observe(bot, msg, [bubble, replace(bubble)] if case == "ambiguous" else [bubble])
+        items, sent, success = self._batch_record(path)
+        if case == "timeout":
+            assert sent == ["第一条"] and success == 1
+        else:
+            assert all(item["status"] == "unconfirmed" for item in items)
+            assert sent == [] and success is None
 
     def test_generation_failure_keeps_message_unreplied(self, bot, tmp_path):
         msg = ChatMessage(

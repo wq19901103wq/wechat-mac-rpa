@@ -113,7 +113,8 @@ def test_confirmed_prefix_of_pending_batch_is_seen_once_across_finalization(ledg
     with sqlite3.connect(path) as db:
         db.execute("ALTER TABLE tick_log ADD COLUMN send_results_json TEXT")
         db.execute("UPDATE tick_log SET send_results_json=? WHERE id=1", (json.dumps([
-            dict(text="重复", status="sent"), dict(text="重复", status="unconfirmed"),
+            dict(text="重复", status="sent", submitted_at=10, confirmed_at=12),
+            dict(text="重复", status="unconfirmed"),
         ]),))
     reader = SentReplyLedger(path)
     assert [item["text"] for item in reader.read()] == ["重复"]
@@ -121,7 +122,8 @@ def test_confirmed_prefix_of_pending_batch_is_seen_once_across_finalization(ledg
     assert reader.read() == []
     with sqlite3.connect(path) as db:
         db.execute("UPDATE tick_log SET send_success=1, replies_sent_json=?, send_results_json=? WHERE id=1",
-                   (json.dumps(["重复", "重复"]), json.dumps([dict(text="重复", status="sent")] * 2)))
+                   (json.dumps(["重复", "重复"]),
+                    json.dumps([dict(text="重复", status="sent", submitted_at=10, confirmed_at=12)] * 2)))
         db.execute("UPDATE tick_log SET send_results_json=? WHERE id=2",
                    (json.dumps([dict(text="无依据", status="unconfirmed")]),))
     assert [item["text"] for item in reader.read()] == ["重复"]

@@ -9,6 +9,16 @@ import sqlite3
 from zoneinfo import ZoneInfo
 
 
+def in_confirmation_window(submitted, observed):
+    return (type(submitted) in (int, float) and type(observed) in (int, float)
+            and 0 < submitted < observed and observed - submitted <= 120)
+
+
+def confirmed_send(item):
+    return item.get("status") == "sent" and in_confirmation_window(
+        item.get("submitted_at"), item.get("confirmed_at"))
+
+
 def _observation(message):
     basis = "observed_at" if message.get("observed_at") is not None else "create_time"
     observed = message.get(basis)
@@ -123,15 +133,18 @@ class SentReplyLedger:
 
     def _emit_row(self, identity, created, inputs, replies, *, success, results):
         try:
-            if success is None:
-                if not results:
-                    return []
+            positions = None
+            if results:
                 items = json.loads(results)
                 if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
                     return []
-                if [item.get("text") for item in items if item.get("status") == "sent"] != json.loads(replies):
+                positions = [i for i, item in enumerate(items) if confirmed_send(item)]
+                if [items[i].get("text") for i in positions] != json.loads(replies):
                     return []
-            return _row_evidence(created, inputs, replies, self.mapping, self.history)
+            elif success is None:
+                return []
+            evidence = _row_evidence(created, inputs, replies, self.mapping, self.history)
+            return enumerate(evidence) if positions is None else zip(positions, evidence)
         except (ValueError, TypeError, OverflowError, OSError):
             logging.getLogger(__name__).warning("跳过无效发送记录 id=%s", identity)
             return []
@@ -147,7 +160,7 @@ class SentReplyLedger:
             include_pending = f" OR id IN ({marks})" if pending else ""
             rows = connection.execute(
                 "SELECT id, created_at, session_input_messages_json, replies_sent_json, send_success, "
-                f"CASE WHEN send_success IS NULL THEN {detail} END FROM tick_log "
+                f"{detail} FROM tick_log "
                 f"WHERE id >= ?{include_pending} ORDER BY id", (self.cursor, *pending))
             for identity, created, inputs, replies, success, results in rows:
                 emitted = self._pending.pop(identity, set())
@@ -155,7 +168,7 @@ class SentReplyLedger:
                     emitted.update(self._frontier)
                 if replies is not None and replies != '[]':
                     batch = self._emit_row(identity, created, inputs, replies, success=success, results=results)
-                    for position, item in enumerate(batch):
+                    for position, item in batch:
                         key = (position, item['source_chat_id'], item['timestamp'], item['text'])
                         if key not in emitted:
                             evidence.append(item)

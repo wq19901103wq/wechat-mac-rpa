@@ -257,13 +257,13 @@ class BotLogger:
             payload["extra"] = extra
         self._append_execution("decision", payload)
 
-    def log_send(self, tick_id: int, success: bool, text: str, error: Optional[str] = None,
+    def log_send(self, tick_id: int, success: Optional[bool], text: str, error: Optional[str] = None,
                  *, index: int = 0, status: Optional[str] = None):
         text_str = str(text) if text is not None else ""
         if success:
             self.info(f"📤 发送成功 ({len(text_str)}字): {text_str[:60]}")
         elif status == "unconfirmed":
-            self.warning("发送结果未确认: %s", error)
+            self.info("微信发送待确认，第 %d 条", index + 1)
         elif status == "skipped":
             self.info("跳过发送: %s", error)
         else:
@@ -276,6 +276,13 @@ class BotLogger:
             "text_length": len(text_str),
             "text_preview": text_str[:200],
             "error": error,
+        })
+
+    def log_send_confirmation(self, tick_id: int, row_id: int, index: int, confirmed_at: float):
+        self.info("微信气泡已确认，记录 %d 第 %d 条", row_id, index + 1)
+        self._append_execution("send_confirmation", {
+            "tick_id": tick_id, "row_id": row_id, "index": index,
+            "status": "sent", "confirmed_at": confirmed_at,
         })
 
     def log_exception(self, tick_id: int, phase: str, exc: Exception):
