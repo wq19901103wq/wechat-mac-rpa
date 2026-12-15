@@ -109,8 +109,8 @@ def review_replies(client, replies, online_input, target_indices, generation_mes
             or any(not isinstance(value, str) or not value.strip() for value in overrides.values())):
         raise ValueError("回复审查提示覆盖无效")
     if type(direct_context) is not bool or (direct_context and (
-            parallel or prefetch is not None or "context" in overrides)):
-        raise ValueError("直接原文审查要求串行且不使用上下文预取或摘要提示覆盖")
+            prefetch is not None or "context" in overrides)):
+        raise ValueError("直接原文审查不能使用上下文预取或摘要提示覆盖")
     if context_client is not None and (parallel or prefetch is not None or direct_context):
         raise ValueError("独立上下文模型要求串行且不使用预取或直接原文审查")
     if type(shared_prefix) is not bool or (shared_prefix and (

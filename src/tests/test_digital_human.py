@@ -594,7 +594,7 @@ class Client:
             assert 'context_analysis' not in payload
         else:
             assert payload['context_analysis'] == dict(events=[], targets=[])
-        if self.mode == 'review_error':
+        if self.mode == 'review_error' or (self.mode == 'verify_error' and '独立质检员' in prompt):
             raise RuntimeError('review failed')
         if self.mode == 'first_block' or (self.mode == 'verify_block' and '独立质检员' in prompt):
             return json.dumps(dict(decision='block', issues=[dict(category='hallucination',
@@ -1090,11 +1090,12 @@ def test_shared_worker_binds_send_evidence_and_generator_once(worker_repository,
 
 @pytest.mark.parametrize('mode,blocked,failed,review_calls', [
     ('allow', False, False, 3), ('first_block', True, False, 2),
-    ('verify_block', True, False, 3), ('review_error', False, True, 2)])
-@pytest.mark.parametrize('direct_context', [False, True])
+    ('verify_block', True, False, 3), ('review_error', False, True, 2), ('verify_error', False, True, 3)])
+@pytest.mark.parametrize('direct_context,parallel', [(False, False), (True, False), (True, True)])
 def test_shared_worker_preserves_review_decisions(worker_repository, monkeypatch, mode, blocked, failed,
-                                                review_calls, direct_context):
-    generator = DigitalHumanReplyGenerator(worker_repository, 'test', timeout=10, direct_context=direct_context)
+                                                review_calls, direct_context, parallel):
+    generator = DigitalHumanReplyGenerator(worker_repository, 'test', timeout=10, direct_context=direct_context,
+                                           parallel_review=parallel)
     if direct_context:
         draft = generator._client.draft
         monkeypatch.setattr(generator._client, 'draft', lambda online_input: draft(online_input, target_indices=[0]))
@@ -1105,10 +1106,11 @@ def test_shared_worker_preserves_review_decisions(worker_repository, monkeypatch
         assert bool(generator.last_exposure_block) is blocked
         assert generator.last_generation_failed is failed
         if not failed:
+            assert generator.last_generation_trace[-1]['parallel'] is parallel
             assert generator.last_generation_trace[-1]['context_review']['prefetched'] is False
             assert generator.last_generation_trace[-1]['context_review'].get('skipped', False) is direct_context
         state = json.loads(generator._client._runtime.clients['private'].chat([dict(content='inspect')]))
-        assert len(state['calls']) == 1 + review_calls - int(direct_context)
+        assert len(state['calls']) == (3 if parallel else 1 + review_calls - int(direct_context))
         assert len(state['contexts']) == (0 if direct_context else 1)
     finally:
         generator.close()

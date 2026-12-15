@@ -166,7 +166,8 @@ def test_shared_prefix_rejects_unsupported_combinations_before_requests(options)
     ('allow', 'allow'), ('allow', 'block'), ('block', 'allow'), ('block', 'block'),
     ('allow', 'error'), ('error', 'allow'), ('block', 'error'),
 ])
-def test_parallel_reviews_overlap_preserve_context_and_never_bypass_a_veto(primary, verification):
+@pytest.mark.parametrize('direct_context', [False, True])
+def test_parallel_reviews_overlap_preserve_context_and_never_bypass_a_veto(primary, verification, direct_context):
     barrier = Barrier(2)
     marker = ContextVar('review_test_context', default=None)
     token = marker.set('same request')
@@ -181,17 +182,24 @@ def test_parallel_reviews_overlap_preserve_context_and_never_bypass_a_veto(prima
             raise TimeoutError('test reviewer failed')
         return json.dumps(dict(decision=decision, issues=[issue()] if decision == 'block' else []))
     model.chat.side_effect = respond
+    def review():
+        return review_replies(model, ['已经转好了'], {}, [0], [dict(role='system', content='依据')],
+                              parallel=True, direct_context=direct_context)
     try:
         if primary == 'error' or (primary == 'allow' and verification == 'error'):
             with pytest.raises(TimeoutError):
-                review_replies(model, ['已经转好了'], {}, [0], [dict(role='system', content='依据')], parallel=True)
+                review()
         else:
-            result = review_replies(model, ['已经转好了'], {}, [0], [dict(role='system', content='依据')], parallel=True)
+            result = review()
             assert result['decision'] == ('allow' if primary == verification == 'allow' else 'block')
             assert result['parallel'] is True
     finally:
         marker.reset(token)
-    assert model.chat.call_count == 3
+    assert model.chat.call_count == (2 if direct_context else 3)
+    if direct_context:
+        first, second = model.chat.call_args_list
+        assert first.args[0][1] == second.args[0][1]
+        assert 'context_analysis' not in json.loads(first.args[0][1]['content'])
 
 
 def test_verification_failure_never_releases_primary_allow():
@@ -352,7 +360,7 @@ def test_direct_context_review_failure_never_releases(stage, failure):
 
 
 @pytest.mark.parametrize('options', [dict(direct_context=1), dict(direct_context=None),
-    dict(direct_context=True, parallel=True), dict(direct_context=True, prefetch=object()),
+    dict(direct_context=True, prefetch=object()),
     dict(direct_context=True, prompt_overrides=dict(context='摘要'))])
 def test_direct_context_rejects_conflicting_modes_before_model_call(options):
     model = model_with(dict(decision='allow', issues=[]))

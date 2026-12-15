@@ -99,9 +99,12 @@ class WeChatBot:
         register_builtin_tools(registry)
         self.logger.info("正在初始化 digital-human，完成后开始聊天轮询...")
         startup_started = time.monotonic()
-        self.generator = DigitalHumanReplyGenerator(**load_digital_human_config(), tool_registry=registry)
-        self.logger.info("digital-human 初始化完成，耗时 %.2f 秒；使用 production；群聊回复%s；禁止回退原 C0",
-                         time.monotonic() - startup_started, "已开启" if self.group_reply_enabled else "已关闭")
+        config = load_digital_human_config()
+        parallel_review = config.get("direct_context") is True and os.environ.get("WECHAT_PARALLEL_REVIEW") == "1"
+        self.generator = DigitalHumanReplyGenerator(**config, tool_registry=registry, parallel_review=parallel_review)
+        self.logger.info("digital-human 初始化完成，耗时 %.2f 秒；使用 production；群聊回复%s；并行审核%s；禁止回退原 C0",
+                         time.monotonic() - startup_started, "已开启" if self.group_reply_enabled else "已关闭",
+                         "已开启" if parallel_review else "已关闭")
         self.sender = WeChatMessageSender(silent_mode=os.environ.get("WECHAT_SILENT_MODE") == "1")
 
         # 动态注册 send_file 工具（需要 sender 实例）
