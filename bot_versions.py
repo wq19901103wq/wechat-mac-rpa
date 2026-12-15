@@ -11,6 +11,8 @@ import time
 from pathlib import Path
 from zipfile import ZipFile
 
+import bot_bundle
+
 ROOT = Path(__file__).resolve().parent
 STORE = ROOT / "backups/bot-versions"
 START_TIMEOUT = 360
@@ -21,48 +23,58 @@ def state():
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def record(version, pid):
+def record(version, pid, *, bundled=False):
     old = state()
     previous = old.get("previous") if old.get("current") == version else old.get("current")
     tmp = STORE / f".selected-{os.getpid()}"
-    tmp.write_text(json.dumps(dict(current=version, previous=previous, pid=pid)))
+    tmp.write_text(json.dumps(dict(current=version, previous=previous, pid=pid, bundled=bundled,
+                                   python=sys.executable if bundled else None)))
     tmp.replace(STORE / "selected.json")
 
 
 def release(version):
     if not re.fullmatch("[0-9a-f]{40}", version or ""):
         raise SystemExit("无效版本号")
-    path = STORE / version
-    if not (path / "src/bot/wechat_bot.py").is_file() or not (path / "label").is_file():
+    directory = STORE / version
+    path = directory / "bundle" if (directory / "bundle").exists() else directory
+    if not (path / "src/bot/wechat_bot.py").is_file() or not (directory / "label").is_file():
         raise SystemExit(f"本地版本不完整 {version[:10]}")
     return path
 
 
-def save(ref, label):
-    version = subprocess.check_output(
+def save(ref, label, *, reconstruct=False):
+    commit = subprocess.check_output(
         ["git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"], cwd=ROOT, text=True
     ).strip()
-    if not (STORE / version).exists():
-        with tempfile.TemporaryDirectory(dir=STORE) as tmp:
-            tree = Path(tmp) / "tree"
-            archive = Path(tmp) / "code.zip"
-            subprocess.run(["git", "archive", "--format=zip", "-o", str(archive), version,
-                            "src", "scripts", "prompts", "skills"], cwd=ROOT, check=True)
-            with ZipFile(archive) as files:
-                files.extractall(tree)
-            for name in ("data", "config", "logs", "models", "third_party", ".env"):
-                (tree / name).symlink_to(ROOT / name)
-            for prompt in (ROOT / "prompts").iterdir():
-                destination = tree / "prompts" / prompt.name
-                if not destination.exists() and not prompt.is_symlink():
-                    destination.symlink_to(prompt)
-            # Local DH configuration uses ../digital-human relative to the Bot.
-            sibling = STORE / "digital-human"
-            if not sibling.is_symlink():
-                sibling.symlink_to(ROOT.parent / "digital-human")
-            (tree / "label").write_text(label)
-            tree.rename(STORE / version)
-    release(version)
+    if reconstruct and release(commit).name == "bundle":
+        raise SystemExit("已有配套存档，未覆盖")
+    with tempfile.TemporaryDirectory(dir=STORE) as tmp:
+        package = Path(tmp) / "package"
+        package.mkdir(mode=0o700)
+        tree = package / "bundle"
+        archive = Path(tmp) / "code.zip"
+        subprocess.run(["git", "archive", "--format=zip", "-o", str(archive), commit,
+                        "src", "scripts", "prompts", "skills"], cwd=ROOT, check=True)
+        with ZipFile(archive) as files:
+            files.extractall(tree)
+        tree.chmod(0o700)
+        if not (tree / "src/bot/wechat_bot.py").is_file():
+            raise SystemExit("所选提交缺少微信 Bot 入口")
+        info = bot_bundle.capture(ROOT, tree, commit, reconstructed=reconstruct)
+        version = commit
+        if reconstruct:
+            tree.rename(STORE / commit / "bundle")
+        else:
+            if (STORE / commit).exists():
+                # An unchanged RPA commit may have a different generator or runtime configuration.
+                existing = STORE / commit / "bundle/bundle.json"
+                if not existing.exists() or json.loads(existing.read_text())["sha256"] != info["sha256"]:
+                    version = info["sha256"][:40]
+            (package / "label").write_text(label)
+            if not (STORE / version).exists():
+                package.rename(STORE / version)
+            else:
+                bot_bundle.ensure_intact(release(version))
     print(f"已保存 {version[:10]}  {(STORE / version / 'label').read_text()}")
     return version
 
@@ -90,6 +102,12 @@ def process_command(pid):
 def is_bot_command(command):
     entry = f" -u {ROOT / 'run_bot.py'}"
     if command == sys.executable + entry:
+        return True
+    active = state()
+    saved = STORE / active.get("current", "") / "bundle/.env"
+    env = saved if saved.is_file() else ROOT / ".env"
+    python = active.get("python") or bot_bundle.env_file(env).get("WECHAT_RPA_PYTHON")
+    if python and command == os.path.abspath(ROOT / python) + entry:
         return True
     # Framework Python can appear in ps as Python.app instead of sys.executable.
     launcher, flag, _ = process_command(os.getpid()).partition(" -u ")
@@ -144,18 +162,42 @@ def start(version):
 
 
 def switch(target):
-    old = state()["current"]
+    active = state()
+    old = active["current"]
     pid = running_pid()
-    if pid and target == old and state().get("pid") == pid:
+    if pid and target == old and active.get("pid") == pid:
         print("已在运行该版本")
         return
-    release(target)
+    path = release(target)
+    if path.name == "bundle":
+        try:
+            bot_bundle.ensure_intact(path)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise SystemExit(f"未切换，目标存档不可用，请选择其他版本。{exc}") from exc
     if pid:
+        current = STORE / old / "bundle"
+        if (current / "wechat_reader/capture_lease.py").is_file():
+            sys.path.insert(0, str(current))
         stop_idle(pid)
     if not start(target):
         if old != target and not running_pid() and start(old):
             raise SystemExit("目标启动失败，已恢复原版本")
         raise SystemExit("启动未成功，请检查日志和进程状态")
+
+
+def describe_release(path):
+    label = (path / "label").read_text()
+    bundle = path / "bundle"
+    if not bundle.exists():
+        return f"{label}  旧存档 · 共用依赖"
+    info = json.loads((bundle / "bundle.json").read_text())
+    mode = "补录" if info["reconstructed"] else "配套"
+    options = bot_bundle.env_file(bundle / ".env")
+    sending = "可自动发送"
+    if os.environ.get("WECHAT_SILENT_MODE", options.get("WECHAT_SILENT_MODE")) == "1":
+        whitelist = os.environ.get("SILENT_WHITELIST", options.get("SILENT_WHITELIST", ""))
+        sending = "仅白名单可发" if any(name.strip() for name in whitelist.split(",")) else "静默"
+    return f"{label}  {mode} RPA {info['rpa'][:7]} · 生成器 {info['generator']} · {sending}"
 
 
 def menu(args):
@@ -170,7 +212,13 @@ def menu(args):
         for i, path in enumerate(versions, 1):
             tag = "当前" if path.name == selected.get("current") else (
                 "上一版" if path.name == selected.get("previous") else "")
-            print(f"  {i}  {path.name[:10]}  {(path / 'label').read_text()}  {tag}")
+            try:
+                detail = describe_release(path)
+                if tag == "当前" and pid and not selected.get("bundled") and (path / "bundle").exists():
+                    detail += " · 配套文件下次启动生效"
+            except (OSError, ValueError, KeyError, TypeError):
+                detail = "存档信息损坏，请选择其他版本"
+            print(f"  {i}  {path.name[:10]}  {tag}  {detail}")
         if args or not versions:
             return
         choice = input("输入版本序号切换，直接回车退出 > ").strip()
@@ -186,6 +234,11 @@ def menu(args):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise SystemExit("已有版本切换在进行")
+        if len(args) == 2 and args[0] == "complete":
+            if not re.fullmatch("[0-9a-f]{40}", args[1]):
+                raise SystemExit("请指定旧存档的完整提交号")
+            save(args[1], None, reconstruct=True)
+            return
         if len(args) == 3 and args[0] in ("baseline", "save"):
             if args[0] == "baseline" and state():
                 raise SystemExit("已有基线，请用 save 添加版本")
