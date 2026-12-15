@@ -544,6 +544,7 @@ def worker_repository(tmp_path):
     package.mkdir(parents=True)
     (tmp_path / 'src/__init__.py').write_text('')
     (package / '__init__.py').write_text('')
+    (tmp_path / 'src/llm.py').write_text('class LLMError(RuntimeError): pass\n')
     (tmp_path / '.env').write_text('DH_SETTINGS_FILE=worker-settings\n')
     (tmp_path / 'messages.jsonl').write_text('')
     (package / 'draft.py').write_text('''
@@ -555,6 +556,7 @@ from threading import Barrier, Event
 
 class Client:
     model_name = 'worker-review'
+    _timeout, _max_tokens, _max_retries = 360, 20000, 2
 
     def __init__(self):
         self.mode, self.calls = '', []
@@ -565,6 +567,7 @@ class Client:
     def chat(self, messages, **kwargs):
         prompt = messages[0]['content']
         if prompt == 'inspect':
+            assert (self._timeout, self._max_tokens, self._max_retries) == (360, 20000, 2)
             return json.dumps(dict(calls=self.calls, pid=os.getpid(),
                 contexts=self.contexts, options=self.options,
                 instance=os.environ.get('DH_INSTANCE'), settings=os.environ.get('DH_SETTINGS_FILE')))
@@ -594,6 +597,30 @@ class Client:
             assert 'context_analysis' not in payload
         else:
             assert payload['context_analysis'] == dict(events=[], targets=[])
+        if self.mode.startswith('truncate_'):
+            from src.llm import LLMError
+            _, stage, outcome = self.mode.split('_')
+            current = 'verify' if '独立质检员' in prompt else 'primary'
+            if current == stage or outcome == 'both':
+                if self._max_retries:
+                    self.original = messages
+                    if outcome == 'other':
+                        raise LLMError('worker-review 调用失败 HTTP 429')
+                    if outcome == 'empty':
+                        raise LLMError('worker-review 思考已用满 max_tokens=20000，未生成回复')
+                    raise LLMError('worker-review 输出被 max_tokens=20000 截断')
+                assert messages[1] == self.original[1] and prompt.startswith(self.original[0]['content'])
+                assert 0 < self._timeout < 10 and self._max_tokens == 20000
+                if outcome == 'repeat':
+                    raise LLMError('worker-review 输出被 max_tokens=20000 截断')
+                if outcome == 'invalid':
+                    return '{"decision":"allow"'
+                if outcome != 'block':
+                    return '{"decision":"allow","issues":[]}'
+            elif outcome != 'veto':
+                return '{"decision":"allow","issues":[]}'
+            return json.dumps(dict(decision='block', issues=[dict(category='hallucination',
+                reply_index=0, reason='test evidence', quote='synthetic')]))
         if self.mode == 'review_timeout':
             time.sleep(0.4)
         if self.mode == 'review_exit':
@@ -1118,6 +1145,59 @@ def test_shared_worker_preserves_review_decisions(worker_repository, monkeypatch
         state = json.loads(generator._client._runtime.clients['private'].chat([dict(content='inspect')]))
         assert len(state['calls']) == (3 if parallel else 1 + review_calls - int(direct_context))
         assert len(state['contexts']) == (0 if direct_context else 1)
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize('stage', ['primary', 'verify'])
+@pytest.mark.parametrize('outcome', ['allow', 'block', 'repeat', 'invalid', 'veto', 'both'])
+def test_truncated_review_retries_only_one_missing_verdict(worker_repository, stage, outcome):
+    generator = DigitalHumanReplyGenerator(worker_repository, 'test', timeout=10, direct_context=True,
+                                           parallel_review=True, review_client='group')
+    try:
+        target = message(text=f'direct_truncate_{stage}_{outcome}', observed_at=150)
+        replies = generator.generate([target], [target], is_group=True)
+        assert replies == (['synthetic draft'] if outcome == 'allow' else [])
+        assert generator.last_generation_failed == (outcome in ('repeat', 'invalid', 'both'))
+        assert bool(generator.last_exposure_block) == (outcome in ('block', 'veto'))
+        state = json.loads(generator._client._runtime.clients['group'].chat([dict(content='inspect')]))
+        assert state['calls'].count('actual generation evidence') == 1
+        for name in ('primary', 'verify'):
+            calls = [p for p in state['calls'][1:] if ('独立质检员' in p) == (name == 'verify')]
+            assert len(calls) == 1 + (name == stage and outcome not in ('veto', 'both'))
+        if outcome == 'allow':
+            assert [r['decision'] for r in generator.last_generation_trace[-1]['reviews']] == ['allow', 'allow']
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize('stage,outcome,allowed,calls', [
+    ('primary', 'empty', True, 4), ('verify', 'allow', True, 4),
+    ('primary', 'both', False, 4), ('primary', 'other', False, 2),
+])
+def test_truncated_review_serial_shares_one_retry(worker_repository, stage, outcome, allowed, calls):
+    generator = DigitalHumanReplyGenerator(worker_repository, 'test', timeout=10, direct_context=True)
+    try:
+        target = message(text=f'direct_truncate_{stage}_{outcome}', observed_at=150)
+        assert generator.generate([target], [target]) == (['synthetic draft'] if allowed else [])
+        assert generator.last_generation_failed == (not allowed)
+        runtime = generator._client._runtime
+        assert len(json.loads(runtime.clients['private'].chat([dict(content='inspect')]))['calls']) == calls
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize('observed,timeout', [(False, 10), (True, 1)])
+def test_truncated_review_keeps_offline_and_short_deadline_unchanged(worker_repository, observed, timeout):
+    generator = DigitalHumanReplyGenerator(worker_repository, 'test', timeout=10, direct_context=True,
+                                           parallel_review=True)
+    try:
+        runtime = generator._client._runtime
+        runtime.timeout = timeout
+        target = message(text='direct_truncate_primary_allow', observed_at=150 if observed else None)
+        assert generator.generate([target], [target]) == []
+        assert generator.last_generation_failed
+        assert len(json.loads(runtime.clients['private'].chat([dict(content='inspect')]))['calls']) == 3
     finally:
         generator.close()
 

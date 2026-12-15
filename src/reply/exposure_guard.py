@@ -98,7 +98,7 @@ def _analyze_context(client, prompt, payload):
 
 def review_replies(client, replies, online_input, target_indices, generation_messages, *, parallel=False, prefetch=None,
                    prompt_overrides=None, direct_context=False, context_client=None, reference_prefix=False,
-                   shared_prefix=False):
+                   shared_prefix=False, retry_client=None):
     started = time.monotonic()
     if not replies or not generation_messages:
         raise ValueError("回复审查缺少草稿或本轮生成依据")
@@ -144,24 +144,44 @@ def review_replies(client, replies, online_input, target_indices, generation_mes
     if shared_prefix:
         verify_prompt = common_prompt
         payload["review_stage"] = "primary"
+
+    def resolve(stage, stage_prompt, stage_payload, future=None, peer=None):
+        nonlocal retry_client
+        try:
+            if future is not None:
+                return future.result()
+            return _review_once(client, stage_prompt, stage_payload, replies, stage)
+        except RuntimeError as exc:
+            retry = retry_client(exc) if retry_client is not None else None
+            if retry is None:
+                raise
+            if peer is not None:
+                verdict = peer.result()
+                if verdict["decision"] == "block":
+                    return verdict
+            retry_client = None
+            pipeline_log.note("review.truncation_retry", dict(stage=stage))
+            stage_prompt += "\n请完整执行上述全部核对。保留所有必需字段和具体依据，简明输出完整 JSON，避免重复展开。"
+            return _review_once(retry, stage_prompt, stage_payload, replies, stage)
+
     if parallel:
         with ThreadPoolExecutor(max_workers=2) as pool:
             primary = pool.submit(copy_context().run, _review_once, client, prompt, payload, replies, "primary")
             verification = pool.submit(copy_context().run, _review_once, client, verify_prompt,
                                        payload, replies, "verify")
-            result = primary.result()
-            if result["decision"] == "allow":
-                verified = verification.result()
-                result = {**verified, "reviews": [result, verified]}
+        result = resolve("primary", prompt, payload, primary, verification)
+        if result["decision"] == "allow":
+            verified = resolve("verify", verify_prompt, payload, verification)
+            result = {**verified, "reviews": [result, verified]}
     else:
         try:
-            result = _review_once(client, prompt, payload, replies, "primary")
+            result = resolve("primary", prompt, payload)
         except Exception:
             pipeline_log.note("review.verify", dict(reason="primary_failed"), status="skipped")
             raise
         if result["decision"] == "allow":
             verify_payload = {**payload, "review_stage": "verify"} if shared_prefix else payload
-            verified = _review_once(client, verify_prompt, verify_payload, replies, "verify")
+            verified = resolve("verify", verify_prompt, verify_payload)
             result = {**verified, "reviews": [result, verified]}
         else:
             pipeline_log.note("review.verify", dict(reason="primary_blocked"), status="skipped")

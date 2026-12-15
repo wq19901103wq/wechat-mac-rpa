@@ -3,12 +3,15 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, redirect_stdout
+from copy import copy
+from functools import partial
 import hashlib
 import json
 import logging
 import os
 from pathlib import Path
 import sys
+import time
 import traceback
 
 from dotenv import load_dotenv
@@ -75,6 +78,23 @@ def review_client(runtime, request, prefetch, config_key="review_model_config"):
     from src.infrastructure.config import load_settings
     from src.llm import ChatClient
     return ChatClient(load_settings(), config)
+
+
+def truncated_review_client(client, deadline, error):
+    from src.llm import LLMError
+    if type(error) is not LLMError:
+        return None
+    limit = f"max_tokens={client._max_tokens}"
+    if str(error) not in (f"{client.model_name} 输出被 {limit} 截断",
+                          f"{client.model_name} 思考已用满 {limit}，未生成回复"):
+        return None
+    remaining = deadline - time.monotonic() - 2
+    if remaining <= 0:
+        return None
+    retry = copy(client)
+    retry._timeout = min(client._timeout, remaining)
+    retry._max_retries = 0
+    return retry
 
 
 def main():
@@ -208,20 +228,23 @@ def main():
                     elif request["operation"] == "review":
                         prefetch, pending = pending, None
                         client = review_client(runtime, request, prefetch)
-                        context_options = {}
+                        review_options = {}
+                        if "review_deadline" in request:
+                            review_options["retry_client"] = partial(
+                                truncated_review_client, client, request["review_deadline"])
                         if request.get("context_model_config") is not None:
-                            context_options["context_client"] = review_client(
+                            review_options["context_client"] = review_client(
                                 runtime, request, prefetch, "context_model_config")
                         with request_trace(request.get("trace_dir"), runtime,
                                 dict(request_id=request.get("trace_case_id", request["id"]),
                                      review=request["review"]), kind="review") as trace_ref:
-                            result = review_replies(client, **request["review"], prefetch=prefetch, **context_options)
+                            result = review_replies(client, **request["review"], prefetch=prefetch, **review_options)
                         if trace_ref is not None:
                             result["trace_ref"] = trace_ref
                         if request.get("review_model_config") is not None:
                             result["client_identity"] = client.cache_identity()
-                        if context_options:
-                            result["context_review"]["client_identity"] = context_options["context_client"].cache_identity()
+                        if "context_client" in review_options:
+                            result["context_review"]["client_identity"] = review_options["context_client"].cache_identity()
                     elif request["operation"] == "score":
                         from src.infrastructure.config import load_settings, sha256_file, valid_name
                         from src.iteration.versions import judge_dir
