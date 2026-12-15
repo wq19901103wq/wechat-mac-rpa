@@ -104,12 +104,16 @@ def sender():
 class TestPasteVerification:
     """修复方向：paste 后验证输入框内容，不匹配则重试"""
 
+    @pytest.fixture(autouse=True)
+    def matching_title(self, monkeypatch):
+        monkeypatch.setattr(WeChatMessageSender, "_read_chat_title", lambda self: "测试群（12）")
+
     def test_paste_verification_success(self):
         """paste 验证通过，直接发送，无需重试"""
         automation = MockSystemAutomation(pasted_texts=["测试消息"])
         sender = WeChatMessageSender(automation=automation)
 
-        result = sender.send("测试消息")
+        result = sender.send("测试消息", chat_name="测试群")
 
         assert result.success is True
         assert automation.get_frontmost_app("WeChat")[0] is True
@@ -122,7 +126,7 @@ class TestPasteVerification:
         automation = MockSystemAutomation(pasted_texts=["测试消息"], clipboard_image=True)
         sender = WeChatMessageSender(automation=automation)
 
-        result = sender.send("测试消息")
+        result = sender.send("测试消息", chat_name="测试群")
 
         assert result.success is True
         assert automation.image_backup_path is not None
@@ -140,7 +144,7 @@ class TestPasteVerification:
         automation = MockSystemAutomation(pasted_texts=["", "测试消息"])
         sender = WeChatMessageSender(automation=automation)
 
-        result = sender.send("测试消息")
+        result = sender.send("测试消息", chat_name="测试群")
 
         assert result.success is True
         # 原始剪贴板 + 验证1 + 验证2 = 至少 3 次 get_clipboard_text
@@ -152,7 +156,7 @@ class TestPasteVerification:
         automation = MockSystemAutomation(pasted_texts=["", "", "", ""])
         sender = WeChatMessageSender(automation=automation)
 
-        result = sender.send("测试消息")
+        result = sender.send("测试消息", chat_name="测试群")
 
         assert result.success is False
         assert "paste" in result.error.lower() or "验证" in result.error.lower() or "发送" in result.error.lower()
@@ -164,7 +168,7 @@ class TestPasteVerification:
         )
         sender = WeChatMessageSender(automation=automation)
 
-        result = sender.send("测试消息")
+        result = sender.send("测试消息", chat_name="测试群")
 
         assert result.success is False
 
@@ -188,3 +192,30 @@ class TestPasteVerification:
 
         assert sender.in_silent_whitelist("柚子群 (12)") is True
         assert sender.in_silent_whitelist("旧柚子群备份") is False
+
+
+@pytest.mark.parametrize("seen,pastes", [
+    (["其他群"], 0), ([""], 0), (["测试群…"], 0), (["1测试群"], 0),
+    (["测试群", "其他群"], 1), (["测试群", ""], 1),
+])
+def test_target_change_stops_send(monkeypatch, seen, pastes):
+    automation = MockSystemAutomation(pasted_texts=["测试消息"])
+    sender = WeChatMessageSender(automation=automation)
+    monkeypatch.setattr(sender, "_read_chat_title", iter(seen).__next__)
+    result = sender.send("测试消息", chat_name="测试群")
+    assert not result.success and not result.skipped and "会话" in result.error
+    scripts = [args[0] for name, args, _ in automation.calls if name == "run_applescript"]
+    assert sum('keystroke "v"' in s for s in scripts) == pastes
+    assert not any("keystroke return" in s or "key code 51" in s for s in scripts)
+
+
+@pytest.mark.parametrize("titles", [["其他群"], ["测试群", "其他群"], ["测试群", "测试群", "其他群"]])
+def test_file_stops_on_target_change(monkeypatch, tmp_path, titles):
+    path = tmp_path / "example.txt"
+    path.write_text("test")
+    automation = MockSystemAutomation()
+    sender = WeChatMessageSender(automation=automation)
+    monkeypatch.setattr(sender, "_read_chat_title", iter(titles).__next__)
+    result = sender.send_file(str(path), chat_name="测试群")
+    assert not result.success and "会话" in result.error
+    assert not any("keystroke return" in args[0] for name, args, _ in automation.calls if name == "run_applescript")
