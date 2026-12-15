@@ -196,6 +196,10 @@ class DigitalHumanDraftClient:
             target_indices=target_indices, generation_messages=self._review_messages,
             parallel=self.parallel_review, direct_context=self.direct_context)
 
+    @property
+    def closed(self) -> bool:
+        return self._runtime is None or self._runtime.closed
+
     def close(self):
         runtime, self._runtime = self._runtime, None
         if runtime is not None:
@@ -319,6 +323,8 @@ class DigitalHumanReplyGenerator:
                 except Exception as exc:
                     self.last_generation_trace.append({"type": "reply_review_error", "tick_id": tick_id,
                         "error": str(exc), "latency_ms": (time.perf_counter() - started) * 1000})
+                    if self._client.closed:
+                        self.close()
                     _logger.exception("大模型回复审查失败，本轮不发送，保留未读等待重试")
                     return []
             self.last_generation_failed = False

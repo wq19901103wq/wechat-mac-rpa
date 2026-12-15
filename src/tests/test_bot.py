@@ -183,7 +183,8 @@ class TestWeChatBot:
             bot._try_switch_to_unread_chat.assert_called_once()
 
     @pytest.mark.parametrize('is_group', [False, True])
-    @pytest.mark.parametrize('outcome', ['draft', 'silence', 'failure', 'missing_time', 'blocked', 'review_failure'])
+    @pytest.mark.parametrize('outcome', ['draft', 'silence', 'failure', 'missing_time', 'blocked',
+                                         'review_failure', 'review_closed'])
     def test_tick_routes_through_digital_human(self, bot, is_group, outcome):
         bot.group_reply_enabled = True
         target = ChatMessage('在吗', 'A', SenderType.OTHER, 'example',
@@ -195,7 +196,7 @@ class TestWeChatBot:
         bot.policy.should_reply = Mock(return_value=True)
         bot.sender = Mock(silent_mode=False)
         bot.sender.send.return_value = ActionResult(success=True, sent_text='DH 回复')
-        client = Mock()
+        client = Mock(closed=outcome == 'review_closed')
         client.draft.return_value = dict(replies=[] if outcome == 'silence' else ['DH 回复'],
                                         binding=dict(instance='test', generator='g-test', data='d-test'))
         client.review.return_value = dict(decision='block' if outcome == 'blocked' else 'allow',
@@ -203,7 +204,7 @@ class TestWeChatBot:
                    if outcome == 'blocked' else [])
         if outcome == 'failure':
             client.draft.side_effect = DigitalHumanError('DH unavailable')
-        if outcome == 'review_failure':
+        if outcome in ('review_failure', 'review_closed'):
             client.review.side_effect = TimeoutError('review unavailable')
         bot.generator._client = client
 
@@ -225,9 +226,11 @@ class TestWeChatBot:
                 assert bot.generator.last_generation_failed is True
                 if outcome == 'review_failure':
                     client.close.assert_not_called()
-                    assert bot.generator.last_generation_trace[-1]['type'] == 'reply_review_error'
                 else:
                     client.close.assert_called_once()
+                if outcome in ('review_failure', 'review_closed'):
+                    assert bot.generator.last_generation_trace[-1]['type'] == 'reply_review_error'
+                    assert (bot.generator._client is None) == (outcome == 'review_closed')
         if outcome in ('silence', 'failure', 'missing_time'):
             client.review.assert_not_called()
         else:

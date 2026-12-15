@@ -594,6 +594,12 @@ class Client:
             assert 'context_analysis' not in payload
         else:
             assert payload['context_analysis'] == dict(events=[], targets=[])
+        if self.mode == 'review_timeout':
+            time.sleep(0.4)
+        if self.mode == 'review_exit':
+            os._exit(1)
+        if self.mode == 'model_timeout':
+            raise TimeoutError('synthetic remote timeout')
         if self.mode == 'review_error' or (self.mode == 'verify_error' and '独立质检员' in prompt):
             raise RuntimeError('review failed')
         if self.mode == 'first_block' or (self.mode == 'verify_block' and '独立质检员' in prompt):
@@ -1112,6 +1118,40 @@ def test_shared_worker_preserves_review_decisions(worker_repository, monkeypatch
         state = json.loads(generator._client._runtime.clients['private'].chat([dict(content='inspect')]))
         assert len(state['calls']) == (3 if parallel else 1 + review_calls - int(direct_context))
         assert len(state['contexts']) == (0 if direct_context else 1)
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize('fault', ['review_timeout', 'review_exit', 'model_timeout'])
+@pytest.mark.parametrize('next_mode', ['allow', 'verify_block'])
+def test_review_recovery_on_first_followup(worker_repository, monkeypatch, fault, next_mode):
+    generator = DigitalHumanReplyGenerator(worker_repository, 'test', timeout=10, direct_context=True,
+                                           parallel_review=True, review_client='group')
+    try:
+        original = generator._client
+        process = original._runtime._process
+        failed = message(text='direct_' + fault)
+        with monkeypatch.context() as patch:
+            if fault == 'review_timeout':
+                patch.setattr('src.reply.dh_runtime.REVIEW_TIMEOUT_SECONDS', 0.05)
+            assert generator.generate([failed], [failed], is_group=True, tick_id=1) == []
+        assert generator.last_generation_failed and generator.last_exposure_block is None
+        assert generator.last_generation_trace[-1]['type'] == 'reply_review_error'
+        if fault == 'model_timeout':
+            assert generator._client is original and process.poll() is None
+        else:
+            assert process.poll() is not None and generator._client is None
+
+        latest = message(text='direct_' + next_mode, create_time=101)
+        replies = generator.generate([failed, latest], [failed, latest], is_group=True, tick_id=2)
+        assert replies == (['synthetic draft'] if next_mode == 'allow' else [])
+        assert not generator.last_generation_failed
+        assert (generator._client is original) == (fault == 'model_timeout')
+        assert json.loads(generator.last_user_prompt)['context'][-1]['text'] == latest.text
+        review = generator.last_generation_trace[-1]
+        assert review['type'] == 'reply_review' and review['tick_id'] == 2
+        assert review['parallel'] and review['context_review']['skipped']
+        assert [r['decision'] for r in review['reviews']] == ['allow', 'allow' if replies else 'block']
     finally:
         generator.close()
 
