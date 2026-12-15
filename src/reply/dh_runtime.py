@@ -113,9 +113,13 @@ class WorkerRuntime:
         self._process.stdin.write(line)
         self._process.stdin.flush()
 
+    @property
+    def closed(self) -> bool:
+        return self._process is None or self._process.poll() is not None
+
     def call(self, operation, *, timeout=None, **payload):
         with self._lock, pipeline_log.step("bridge." + operation, payload) as record:
-            if self._process is None or self._process.poll() is not None:
+            if self.closed:
                 raise RuntimeError("DH worker 已关闭")
             request_id = uuid.uuid4().hex
             self._send(dict(id=request_id, operation=operation,
