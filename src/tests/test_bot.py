@@ -739,11 +739,14 @@ class TestWeChatBot:
         assert bot.sender.send.call_count == 2
 
     @pytest.mark.parametrize("case", ["other", "account", "room", "old", "expired", "title",
-                                      "duplicate", "ambiguous", "no_anchor", "similar", "timeout"])
+                                      "duplicate", "ambiguous", "already_visible", "similar", "timeout"])
     def test_confirmation_requires_unambiguous_evidence(self, bot, send_batch, case):
         path, msg = send_batch
         bot.sender.send.return_value = ActionResult(case != "timeout", unconfirmed=case == "timeout")
         bot.generator.generate.return_value = ["第一条"] * (2 if case == "duplicate" else 1)
+        if case == "already_visible":
+            bot.perception.perceive.return_value.messages.insert(
+                0, replace(msg, text="第一条", sender="自己", sender_type=SenderType.SELF))
         bot.tick()
         bubble = replace(msg, sender="自己", sender_type=SenderType.SELF, text="第一条",
                          observed_at=time.time() + 1)
@@ -754,8 +757,6 @@ class TestWeChatBot:
             "title": dict(chat_name="1测试群"), "similar": dict(text="第一条！"),
         }
         bubble = replace(bubble, **changes.get(case, {}))
-        if case == "no_anchor":
-            msg = replace(msg, text="别的对话")
         self._observe(bot, msg, [bubble, replace(bubble)] if case == "ambiguous" else [bubble])
         items, sent, success = self._batch_record(path)
         if case == "timeout":
@@ -763,6 +764,24 @@ class TestWeChatBot:
         else:
             assert all(item["status"] == "unconfirmed" for item in items)
             assert sent == [] and success is None
+
+    def test_confirms_new_bubbles_after_earlier_messages_scroll_offscreen(self, bot, send_batch, tmp_path):
+        path, msg = send_batch
+        bot.global_store = GlobalStore(state_file=tmp_path / "global_state.json")
+        bot._try_switch_to_unread_chat = Mock(return_value="")
+        bot.sender.send.return_value = ActionResult(True)
+        bot.generator.generate.return_value = ["第一条", "第二条"]
+        card = replace(msg, text="", message_type="link_card", chatroom_id=None, observed_at=time.time() - 5)
+        bot.perception.perceive.return_value = PerceptionResult("测试群", [card], [], "")
+        bot.tick()
+        bot.policy.should_reply.return_value = False
+        later = [replace(msg, chatroom_id=None, text="新消息")]
+        later.extend(replace(msg, sender="自己", sender_type=SenderType.SELF, chatroom_id=None,
+                             text=text, observed_at=time.time() + 1) for text in ("第一条", "第二条"))
+        bot.perception.perceive.return_value = PerceptionResult("测试群", later, [], "")
+        bot.tick()
+        assert self._batch_record(path)[1:] == (["第一条", "第二条"], 1)
+        assert bot.sender.send.call_count == 2
 
     def test_generation_failure_keeps_message_unreplied(self, bot, tmp_path):
         msg = ChatMessage(
