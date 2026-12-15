@@ -83,6 +83,19 @@ def running_pid():
         return None
 
 
+def process_command(pid):
+    return subprocess.check_output(["ps", "-ww", "-p", str(pid), "-o", "command="], text=True).strip()
+
+
+def is_bot_command(command):
+    entry = f" -u {ROOT / 'run_bot.py'}"
+    if command == sys.executable + entry:
+        return True
+    # Framework Python can appear in ps as Python.app instead of sys.executable.
+    launcher, flag, _ = process_command(os.getpid()).partition(" -u ")
+    return bool(flag and launcher and command == launcher + entry)
+
+
 def stop_idle(pid):
     from wechat_reader.capture_lease import CaptureLease
 
@@ -90,8 +103,7 @@ def stop_idle(pid):
     with CaptureLease(blocking=True):
         if running_pid() != pid:
             raise SystemExit("Bot 进程已改变，停止切换")
-        command = subprocess.check_output(["ps", "-ww", "-p", str(pid), "-o", "command="], text=True).strip()
-        if command != f"{sys.executable} -u {ROOT / 'run_bot.py'}":
+        if not is_bot_command(process_command(pid)):
             raise SystemExit("进程与本项目入口不符，未停止")
         os.kill(pid, signal.SIGTERM)
         for _ in range(300):

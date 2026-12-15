@@ -10,7 +10,20 @@ from pathlib import Path
 
 import pytest
 
+import bot_versions
+
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_only_same_launcher_and_exact_bot_entry_are_accepted(monkeypatch):
+    launcher = "/Library/Frameworks/Python.framework/Resources/Python.app/Contents/MacOS/Python"
+    command = f"{launcher} -u {ROOT / 'run_bot.py'}"
+    monkeypatch.setattr(bot_versions, "process_command", lambda pid: command + " --versions previous")
+    assert bot_versions.is_bot_command(command)
+    assert bot_versions.is_bot_command(f"{sys.executable} -u {ROOT / 'run_bot.py'}")
+    assert not bot_versions.is_bot_command(command + " --versions previous")
+    assert not bot_versions.is_bot_command(f"{launcher} -u /another/run_bot.py")
+    assert not bot_versions.is_bot_command(f"/other/python -u {ROOT / 'run_bot.py'}")
 
 
 def test_saved_versions_switch_idle_and_restore_on_start_failure(tmp_path):
@@ -36,6 +49,9 @@ def test_saved_versions_switch_idle_and_restore_on_start_failure(tmp_path):
 
     def selected():
         return json.loads((store / "selected.json").read_text())
+
+    def stopped():
+        return not pid_file.exists()
 
     def wait_for(predicate):
         limit = time.monotonic() + 10
@@ -124,7 +140,7 @@ def CaptureLease(blocking):
         assert selected()["pid"] != current["pid"]
         assert (root / "data/pending").read_text() == "unconfirmed"
         os.kill(selected()["pid"], signal.SIGTERM)
-        wait_for(lambda: not pid_file.exists())
+        wait_for(stopped)
         with subprocess.Popen(entry, cwd=root, env=env) as restart:
             try:
                 wait_for(lambda: selected()["pid"] == restart.pid)
@@ -135,4 +151,4 @@ def CaptureLease(blocking):
     finally:
         if pid_file.exists() and pid_file.read_text() == str(selected()["pid"]):
             os.kill(selected()["pid"], signal.SIGTERM)
-            wait_for(lambda: not pid_file.exists())
+            wait_for(stopped)
