@@ -1195,6 +1195,7 @@ def test_early_review_requires_all_checks_for_the_final_version(early_worker, mo
 @pytest.mark.parametrize('change', ['client', 'prompt', 'target', 'material', 'conversation', 'draft'])
 def test_early_review_discards_both_verdicts_when_input_changes(change):
     from concurrent.futures import ThreadPoolExecutor
+
     from src.reply.exposure_guard import ReviewPrefetch
 
     client = Mock(model_name='test')
