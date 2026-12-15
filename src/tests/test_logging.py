@@ -178,6 +178,12 @@ class TestBotLogger:
         assert records[0]["success"] is False
         assert records[0]["error"] == "applescript_failed"
 
+    def test_log_send_unconfirmed(self, tmp_logs_dir, logger):
+        logger.log_send(tick_id=6, success=False, text="hello", index=1, status="unconfirmed")
+        logger.close()
+        record = _read_execution_jsonl(tmp_logs_dir)[0]
+        assert record["index"] == 1 and record["status"] == "unconfirmed"
+
     def test_log_exception(self, tmp_logs_dir, logger):
         try:
             raise RuntimeError("vision failed")

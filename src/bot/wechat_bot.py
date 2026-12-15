@@ -593,6 +593,8 @@ class WeChatBot:
             self.logger.info(f"[Perf][Tick] LLM generate total={t_gen_ms:.0f}ms replies={len(replies)}")
             # 写 tick_log
             conn = None
+            tick_row_id = None
+            send_results = [dict(text=reply, status="not_attempted") for reply in replies]
             try:
                 import json as _json
 
@@ -644,16 +646,16 @@ class WeChatBot:
                         data.append(d)
                     return _json.dumps(data, ensure_ascii=False, default=str)
 
-                conn.execute("""INSERT INTO tick_log
+                cursor = conn.execute("""INSERT INTO tick_log
                     (session_id, tick_id, chat_name, is_group,
                      messages_count, new_messages_count,
                      system_prompt, user_prompt, raw_response, tool_calls_json, tool_results_json,
                      session_input_messages_json, session_output_unreplied_json,
-                     should_reply, replies_sent_json, send_success, screenshot_path,
+                     should_reply, replies_sent_json, send_results_json, send_success, screenshot_path,
                      self_refine_applied, feedback_decision, feedback_issues, iterate_count,
                      react_round_count, think_tool_called,
                      feedback_raw_response, iterate_raw_response, llm_messages_json)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
                     self.session_id,
                     tick_id, chat_name, 1 if is_group else 0,
                     len(all_messages) if all_messages else 0,
@@ -667,6 +669,7 @@ class WeChatBot:
                     _serialize_msgs(unreplied) if unreplied else '[]',
                     1 if replies else 0,
                     '[]',
+                    _json.dumps(send_results, ensure_ascii=False),
                     None,  # send_success 预写为 NULL（待终结），发送完成后由 _update_tick_send_result 置 0/1
                     result.screenshot_path or '',
                     1 if getattr(self.generator, 'last_self_refine_applied', False) else 0,
@@ -680,6 +683,7 @@ class WeChatBot:
                     _serialize_llm_messages(self.generator.messages_for_logging(getattr(self.generator, 'last_llm_messages', []) or [])),
                 ))
                 conn.commit()
+                tick_row_id = cursor.lastrowid
             except Exception as e:
                 self.logger.warning("tick_log 写入失败: %s", e)
             finally:
@@ -740,11 +744,19 @@ class WeChatBot:
             for i, reply in enumerate(replies):
                 with pipeline_log.bind(reply_trace_context), pipeline_log.step(
                         "send", dict(chat_name=chat_name, text=reply, index=i)) as record:
+                    item = send_results[i]
+                    item["status"] = "unconfirmed"
+                    self._update_tick_send_result(tick_row_id, send_results)
                     action_result = self.sender.send(reply, chat_name=raw_chat_name)
                     record.result = action_result
+                    item["status"] = action_result.send_status
+                    if action_result.error:
+                        item["error"] = action_result.error
+                    self._update_tick_send_result(tick_row_id, send_results)
+                self.logger.log_send(tick_id, success=action_result.success, text=reply,
+                                     error=action_result.error, index=i, status=item["status"])
                 if action_result.success:
                     sent_replies.append(reply)
-                    self.logger.log_send(tick_id, success=True, text=reply)
                     self.debug_logger.log_action("send", action_input=reply, success=True)
                     # Bot 自己发的消息不直接进 history，放入 pending 等感知层确认
                     self_msg = ChatMessage(
@@ -761,23 +773,15 @@ class WeChatBot:
                 elif action_result.skipped:
                     # 静默模式主动跳过（非白名单聊天）：不真实发送，但视为已处理，
                     # mark_replied 避免该聊天因"未回复"反复重试占满轮询、挡住白名单群。
-                    self.logger.log_send(tick_id, success=False, text=reply, error=action_result.error)
                     self.debug_logger.log_action("send", action_input=reply, success=False, error=action_result.error or "")
                     send_skipped = True
                     break
                 else:
-                    self.logger.log_send(tick_id, success=False, text=reply, error=action_result.error)
                     self.debug_logger.log_action("send", action_input=reply, success=False, error=action_result.error or "")
                     send_failed = True
                     break
                 if i < len(replies) - 1:
                     time.sleep(1.5)
-
-            self._update_tick_send_result(
-                tick_id,
-                sent_replies,
-                success=not send_failed and not send_skipped and len(sent_replies) == len(replies),
-            )
 
             # 首条真实发送失败时保留未处理以便重试；若已有部分发送成功，则整批结束，
             # 避免下一轮再次发送前面已经送达的回复。
@@ -862,18 +866,25 @@ class WeChatBot:
         except Exception as e:
             self.logger.warning(f"保存全局状态失败: {e}")
 
-    def _update_tick_send_result(self, tick_id: int, replies_sent: list[str], success: bool) -> None:
-        """用实际发送结果修正生成阶段预写的 tick 日志。"""
+    def _update_tick_send_result(self, row_id: int | None, results: list[dict[str, str]]) -> None:
+        """逐条提交发送进度，整批未终结时保留 NULL。"""
+        if row_id is None:
+            return
         conn = None
         try:
             import json
 
             from src.badcase.case_db import get_db
+            sent = [item["text"] for item in results if item["status"] == "sent"]
+            success = None
+            if len(sent) == len(results):
+                success = 1
+            elif any(item["status"] in ("failed", "skipped") for item in results):
+                success = 0
             conn = get_db()._get_conn()
             conn.execute(
-                """UPDATE tick_log SET replies_sent_json=?, send_success=?
-                   WHERE id=(SELECT MAX(id) FROM tick_log WHERE session_id=? AND tick_id=?)""",
-                (json.dumps(replies_sent, ensure_ascii=False), 1 if success else 0, self.session_id, tick_id),
+                """UPDATE tick_log SET send_results_json=?, replies_sent_json=?, send_success=? WHERE id=?""",
+                (json.dumps(results, ensure_ascii=False), json.dumps(sent, ensure_ascii=False), success, row_id),
             )
             conn.commit()
         except Exception as e:

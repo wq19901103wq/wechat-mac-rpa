@@ -119,10 +119,18 @@ class SentReplyLedger:
         self._frontier = set()
         # 预写未终结行（send_success IS NULL）：游标已越过但发送结果可能稍后 UPDATE 进来，
         # 需要按 id 复认，避免已送达的回复丢失于 DH 历史
-        self._pending: dict[int, tuple] = {}
+        self._pending: dict[int, set] = {}
 
-    def _emit_row(self, identity, created, inputs, replies):
+    def _emit_row(self, identity, created, inputs, replies, *, success, results):
         try:
+            if success is None:
+                if not results:
+                    return []
+                items = json.loads(results)
+                if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+                    return []
+                if [item.get("text") for item in items if item.get("status") == "sent"] != json.loads(replies):
+                    return []
             return _row_evidence(created, inputs, replies, self.mapping, self.history)
         except (ValueError, TypeError, OverflowError, OSError):
             logging.getLogger(__name__).warning("跳过无效发送记录 id=%s", identity)
@@ -132,41 +140,30 @@ class SentReplyLedger:
         evidence = []
         connection = sqlite3.connect(self.database, uri=True)
         try:
-            revived: dict[int, set] = {}
-            if self._pending:
-                marks = ",".join("?" * len(self._pending))
-                pending_rows = connection.execute(
-                    "SELECT id, created_at, session_input_messages_json, replies_sent_json, send_success "
-                    f"FROM tick_log WHERE id IN ({marks})", sorted(self._pending)).fetchall()
-                for identity, created, inputs, replies, success in pending_rows:
-                    if success is None:
-                        continue  # 仍未终结，下次再认
-                    self._pending.pop(identity, None)
-                    if replies is None or replies == '[]':
-                        continue
-                    batch = self._emit_row(identity, created, inputs, replies)
-                    evidence.extend(batch)
-                    revived[identity] = {
-                        (position, item['source_chat_id'], item['timestamp'], item['text'])
-                        for position, item in enumerate(batch)
-                    }
-            rows = connection.execute("SELECT id, created_at, session_input_messages_json, "
-                "replies_sent_json, send_success FROM tick_log WHERE id >= ? ORDER BY id", (self.cursor,))
-            for identity, created, inputs, replies, success in rows:
-                previous = self._frontier if identity == self.cursor else set()
-                emitted = set(previous)
-                if identity in revived:
-                    # 本轮已由复认路径发出，并入 frontier 防下一次重读重复
-                    emitted |= revived[identity]
-                elif success is None:
-                    self._pending[identity] = (created, inputs, replies)
-                elif replies is not None and replies != '[]':
-                    for position, item in enumerate(self._emit_row(identity, created, inputs, replies)):
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(tick_log)")}
+            detail = "send_results_json" if "send_results_json" in columns else "NULL"
+            pending = sorted(self._pending)
+            marks = ",".join("?" * len(pending))
+            include_pending = f" OR id IN ({marks})" if pending else ""
+            rows = connection.execute(
+                "SELECT id, created_at, session_input_messages_json, replies_sent_json, send_success, "
+                f"CASE WHEN send_success IS NULL THEN {detail} END FROM tick_log "
+                f"WHERE id >= ?{include_pending} ORDER BY id", (self.cursor, *pending))
+            for identity, created, inputs, replies, success, results in rows:
+                emitted = self._pending.pop(identity, set())
+                if identity == self.cursor:
+                    emitted.update(self._frontier)
+                if replies is not None and replies != '[]':
+                    batch = self._emit_row(identity, created, inputs, replies, success=success, results=results)
+                    for position, item in enumerate(batch):
                         key = (position, item['source_chat_id'], item['timestamp'], item['text'])
-                        if key not in previous:
+                        if key not in emitted:
                             evidence.append(item)
                             emitted.add(key)
-                self.cursor, self._frontier = identity, emitted
+                if success is None and results != '[]':
+                    self._pending[identity] = emitted
+                if identity >= self.cursor:
+                    self.cursor, self._frontier = identity, emitted
             return sorted(evidence, key=lambda item: item['timestamp'])
         finally:
             connection.close()

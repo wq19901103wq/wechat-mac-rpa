@@ -257,14 +257,21 @@ class BotLogger:
             payload["extra"] = extra
         self._append_execution("decision", payload)
 
-    def log_send(self, tick_id: int, success: bool, text: str, error: Optional[str] = None):
+    def log_send(self, tick_id: int, success: bool, text: str, error: Optional[str] = None,
+                 *, index: int = 0, status: Optional[str] = None):
         text_str = str(text) if text is not None else ""
         if success:
             self.info(f"📤 发送成功 ({len(text_str)}字): {text_str[:60]}")
+        elif status == "unconfirmed":
+            self.warning("发送结果未确认: %s", error)
+        elif status == "skipped":
+            self.info("跳过发送: %s", error)
         else:
             self.error(f"❌ 发送失败: {error}")
         self._append_execution("send", {
             "tick_id": tick_id,
+            "index": index,
+            "status": status or ("sent" if success else "failed"),
             "success": success,
             "text_length": len(text_str),
             "text_preview": text_str[:200],
