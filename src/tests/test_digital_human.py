@@ -661,6 +661,14 @@ class DraftRuntime:
             time.sleep(10)
         if mode == 'request-error':
             raise ValueError('synthetic request failure')
+        if mode in ('prepare-rejected', 'correction-rejected'):
+            class DraftRejected(RuntimeError): pass
+            raise DraftRejected('synthetic draft rejection')
+        if mode == 'llm-error':
+            from src.llm import LLMError
+            raise LLMError('synthetic model failure')
+        if mode == 'stale-input':
+            raise RuntimeError('本机资料已变，须重新加载')
         client = self.generator._llm['private']
         self.client.direct_context = mode.startswith('direct_')
         if self.client.direct_context:
@@ -1075,6 +1083,148 @@ class DraftRuntime:
         generator.close()
 
 
+@pytest.fixture
+def early_worker(worker_repository):
+    for name, module, content in [
+            ('data', 'online', 'class OnlineCase(dict): pass'),
+            ('generator/context', 'web_tools', 'class WebTools: binding = {}')]:
+        package = worker_repository / 'src' / name
+        package.mkdir()
+        (package / '__init__.py').write_text('')
+        (package / (module + '.py')).write_text(content)
+    (worker_repository / 'src/generator/draft.py').write_text('''
+import json
+from threading import Barrier
+from types import SimpleNamespace
+from src.data.online import OnlineCase
+from src.llm import LLMError
+
+class Client:
+    model_name = 'synthetic'
+    _max_tokens, _timeout, _max_retries = 20000, 30, 2
+    def cache_identity(self): return dict(model=self.model_name)
+
+    def chat(self, messages, **kwargs):
+        prompt = messages[0]['content']
+        if prompt == 'inspect':
+            return json.dumps(self.calls)
+        if prompt.startswith('你为微信接话准备必要信息'):
+            return '{"information":"synthetic"}'
+        if prompt == 'draft':
+            return json.dumps(dict(analysis='synthetic', replies=['final' if self.corrected else 'first']))
+        body = json.loads(messages[1]['content'])
+        text = body['replies'][0]
+        info = 'previous_checks' in body
+        stage = 'info' if info else 'verify' if '独立质检员' in prompt else 'primary'
+        self.calls.append((stage, text))
+        if self.mode != 'disabled' and text == 'first' and self._max_retries:
+            self.barrier.wait(timeout=3)
+        if info:
+            revise = self.mode == 'reject' or (text == 'first' and self.mode.startswith('revise'))
+            self.corrected = revise
+            return json.dumps(dict(checks=[dict(reply=text, evidence=[dict(source='context:0', quote=self.mode)],
+                analysis='test', decision='revise' if revise else 'accept', reason='correct' if revise else '')]))
+        assert body['target_indices'] == [0] and body['conversation']['context'][0]['text'] == self.mode
+        assert body['generation_material'][0]['content'] == 'draft'
+        if self.mode == 'truncate' and stage == 'primary' and self._max_retries:
+            raise LLMError('synthetic 输出被 max_tokens=20000 截断')
+        if self.mode == 'error' and stage == 'verify':
+            raise RuntimeError('synthetic failure')
+        if self.mode == stage or (self.mode == 'revise_block' and text == 'final' and stage == 'verify'):
+            return json.dumps(dict(decision='block',issues=[dict(category='repetition', reply_index=0,
+                quote=text,reason='test')]))
+        return '{"decision":"allow","issues":[]}'
+
+class DraftRuntime:
+    def __init__(self, instance):
+        self.binding = dict(instance=instance, generator='g-test', data='d-test',
+            config_sha256='a'*64, sources_sha256='b'*64)
+        self.client = Client()
+        base = SimpleNamespace(tool_mode=True, check=lambda:None, parse=lambda raw,*_:json.loads(raw),
+            message=lambda *args:dict(role='system',content='background'))
+        self.generator = SimpleNamespace(_background=base, _llm=dict(group=self.client,private=self.client))
+
+    def draft(self, request):
+        case = OnlineCase(request['input'])
+        client = self.client
+        client.mode,client.calls = case['context'][0]['text'], []
+        client.corrected,client.barrier = False, Barrier(3)
+        lookup = self.generator._background
+        messages = [dict(role='system',content='draft'),lookup.message(case,client)]
+        result = lookup.generate(case,messages,self.generator._llm['private'],False,lambda:None)
+        return dict(request_id=request['request_id'],binding=self.binding,draft_only=True,
+                    sent=False,status='draft',replies=result['replies'])
+    def close(self): pass
+''')
+    return dict(repository=worker_repository, instance='test', timeout=10, direct_context=True,
+                parallel_review=True, review_client='group', sent_replies_history_db=worker_repository / 'test.db',
+                online_lookup=dict(history_days=7, max_calls=1, web_enabled=False))
+
+
+@pytest.mark.parametrize('mode', ['allow', 'primary', 'verify', 'revise', 'revise_block',
+                                  'reject', 'error', 'truncate', 'disabled'])
+def test_early_review_requires_all_checks_for_the_final_version(early_worker, monkeypatch, mode):
+    monkeypatch.setenv('WECHAT_OVERLAP_REVIEW', '0' if mode == 'disabled' else '1')
+    generator = DigitalHumanReplyGenerator(**early_worker)
+    try:
+        target = message(text=mode, observed_at=150)
+        client = generator._client
+        replies = generator.generate([target], [target], tick_id=1)
+        assert replies == {'allow':['first'], 'revise':['final'], 'truncate':['first'],
+                           'disabled':['first']}.get(mode, [])
+        assert generator.last_generation_failed == (mode in ('reject', 'error'))
+        assert bool(generator.last_exposure_block) == (mode in ('primary', 'verify', 'revise_block'))
+        assert generator._client is client
+        calls = json.loads(client._runtime.clients['group'].chat([dict(content='inspect')]))
+        expected = [[stage, 'first'] for stage in ('info', 'primary', 'verify')]
+        if mode.startswith('revise'):
+            expected.extend([[stage, 'final'] for stage in ('info', 'primary', 'verify')])
+        if mode == 'reject':
+            expected.append(['info', 'final'])
+        if mode == 'truncate':
+            expected.append(['primary', 'first'])
+        assert sorted(calls) == sorted(expected)
+        if replies:
+            result = generator.last_generation_trace[-1]
+            assert result.get('started_early', False) == (mode in ('allow', 'truncate'))
+            assert [r['decision'] for r in result['reviews']] == ['allow', 'allow']
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize('change', ['client', 'prompt', 'target', 'material', 'conversation', 'draft'])
+def test_early_review_discards_both_verdicts_when_input_changes(change):
+    from concurrent.futures import ThreadPoolExecutor
+    from src.reply.exposure_guard import ReviewPrefetch
+
+    client = Mock(model_name='test')
+    client.chat.return_value = '{"decision":"allow","issues":[]}'
+    args = dict(replies=['first'], online_input={'context': ['original']},
+                target_indices=[0], generation_messages=[dict(content='original')])
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        early = ReviewPrefetch(pool, client, args['online_input'], args['target_indices'])
+        early.start(args['replies'], args['generation_messages'])
+    assert all(f.result()['decision'] == 'allow' for f in early.futures)
+    if change == 'client':
+        client = Mock(model_name='test')
+    elif change == 'prompt':
+        args['prompt_overrides'] = {'verify': 'changed'}
+    elif change == 'target':
+        args['target_indices'][0] = 1
+    elif change == 'material':
+        args['generation_messages'][0]['content'] = 'changed'
+    elif change == 'conversation':
+        args['online_input']['context'][0] = 'changed'
+    else:
+        args['replies'][0] = 'changed'
+    client.chat.reset_mock()
+    client.chat.return_value = json.dumps(dict(decision='block', issues=[dict(
+        category='repetition', reply_index=0, quote=args['replies'][0], reason='test')]))
+    result = review_replies(client, **args, direct_context=True, parallel=True, early_review=early)
+    assert result['decision'] == 'block' and client.chat.call_count == 2
+    assert 'started_early' not in result
+
+
 @pytest.mark.parametrize('source', ['recent', 'archive'])
 def test_shared_worker_binds_send_evidence_and_generator_once(worker_repository, tmp_path, monkeypatch, source):
     import sqlite3
@@ -1288,6 +1438,55 @@ def test_shared_worker_does_not_wait_for_silent_draft_or_reuse_it_next_turn(pref
         target = message(text='allow')
         assert generator.generate([target], [target]) == ['synthetic draft']
         assert generator.last_generation_trace[-1]['context_review']['prefetched'] is True
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize('fault', [
+    'prepare-rejected', 'correction-rejected', 'llm-error', 'request-error', 'stale-input',
+    'exit', 'timeout', 'wrong-request',
+])
+@pytest.mark.parametrize('observed', [False, True])
+@pytest.mark.parametrize('next_mode', ['allow', 'verify_block'])
+def test_bot_draft_failure_recovery_requires_current_input_and_review(
+        worker_repository, monkeypatch, fault, observed, next_mode):
+    generator = DigitalHumanReplyGenerator(worker_repository, 'test', timeout=10)
+    original = generator._client
+    runtime = original._runtime
+    process = runtime._process
+    reusable = observed and fault in ('prepare-rejected', 'correction-rejected', 'llm-error')
+    failed = message(text=fault, observed_at=150 if observed else None)
+    try:
+        with monkeypatch.context() as patch:
+            if fault == 'timeout':
+                patch.setattr(runtime, 'timeout', 0.05)
+            if fault == 'wrong-request':
+                patch.setattr(runtime, '_receive',
+                              lambda _: dict(type='error', id='wrong', error='LLMError'))
+            assert generator.generate([failed], [failed], tick_id=1) == []
+        assert generator.last_generation_failed
+        assert generator.last_exposure_block is None
+        assert generator.last_generation_trace[-1]['type'] == 'digital_human_error'
+        if reusable:
+            assert generator._client is original and process.poll() is None
+        else:
+            assert generator._client is None and process.poll() is not None
+
+        latest = message(text=next_mode, create_time=101, observed_at=151 if observed else None)
+        replies = generator.generate([failed, latest], [failed, latest], tick_id=2)
+        assert replies == (['synthetic draft'] if next_mode == 'allow' else [])
+        assert not generator.last_generation_failed
+        assert (generator._client is original) == reusable
+        response = json.loads(generator.last_raw_response)
+        assert (response['pid'] == process.pid) == reusable
+        current = json.loads(generator.last_user_prompt)
+        assert [row['text'] for row in current['context']] == [fault, next_mode]
+        assert response['input_payload_sha256'] == input_digest(current)
+        review = generator.last_generation_trace[-1]
+        assert review['type'] == 'reply_review' and review['tick_id'] == 2
+        assert [item['decision'] for item in review['reviews']] == [
+            'allow', 'allow' if next_mode == 'allow' else 'block']
+        assert bool(generator.last_exposure_block) == (next_mode == 'verify_block')
     finally:
         generator.close()
 

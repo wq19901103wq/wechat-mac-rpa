@@ -4,6 +4,7 @@ import json
 import logging
 from functools import partial
 import math
+import os
 import time
 import uuid
 from pathlib import Path
@@ -123,6 +124,9 @@ class DigitalHumanDraftClient:
         self.review_client = review_client
         self.direct_context = direct_context
         self.parallel_review = parallel_review
+        self.overlap_review = (direct_context and parallel_review and online_lookup is not None
+                               and os.environ.get("WECHAT_OVERLAP_REVIEW", "1") == "1")
+        self._review_started = None
         self._runtime = None
         try:
             runtime = _load_runtime(repository)
@@ -150,12 +154,17 @@ class DigitalHumanDraftClient:
     def draft(self, online_input: dict, *, target_indices=None, keep_worker_on_request_error=False) -> dict:
         started = time.perf_counter()
         self._review_messages = []
+        self._review_started = None
         if self._runtime is None:
             raise DigitalHumanError("DH 草稿客户端已关闭")
         request_id = uuid.uuid4().hex
         try:
             request = {"request_id": request_id, "input": online_input}
-            if target_indices is not None and not self.direct_context:
+            if self.overlap_review and target_indices is not None and online_input.get("kind") == "observed":
+                response = self._runtime.draft(request, review=dict(client=self.review_client or online_input["chat_type"],
+                    target_indices=target_indices, overlap=True))
+                self._review_started = response.pop("review_started", None)
+            elif target_indices is not None and not self.direct_context:
                 response = self._runtime.draft(request, review=dict(
                     client=self.review_client or online_input["chat_type"], target_indices=target_indices))
             else:
@@ -181,7 +190,7 @@ class DigitalHumanDraftClient:
                                          "draft": (time.perf_counter() - started) * 1000}
             return response
         except Exception as exc:
-            if keep_worker_on_request_error and isinstance(exc, WorkerRequestError):
+            if keep_worker_on_request_error and isinstance(exc, WorkerRequestError) and not self.closed:
                 raise
             self.close()
             if isinstance(exc, DigitalHumanError):
@@ -192,9 +201,11 @@ class DigitalHumanDraftClient:
         if self._runtime is None:
             raise DigitalHumanError("DH 草稿客户端已关闭")
         name = self.review_client or online_input["chat_type"]
+        started, self._review_started = self._review_started, None
+        options = {"review_started": started} if started is not None else {}
         return self._runtime.review(name, replies=replies, online_input=online_input,
             target_indices=target_indices, generation_messages=self._review_messages,
-            parallel=self.parallel_review, direct_context=self.direct_context)
+            parallel=self.parallel_review, direct_context=self.direct_context, **options)
 
     @property
     def closed(self) -> bool:
@@ -254,6 +265,7 @@ class DigitalHumanReplyGenerator:
         self.last_raw_response = ""
         self.last_generation_trace = []
         self.last_active_llm = "digital-human"
+        observed = False
         try:
             if not messages:
                 raise DigitalHumanError("缺少待回复消息")
@@ -293,7 +305,11 @@ class DigitalHumanReplyGenerator:
             if self._client is None:
                 self._client = DigitalHumanDraftClient(self.repository, self.instance, timeout=self.timeout,
                                                        **self.runtime_config)
-            response = self._client.draft(online_input)
+            if observed:
+                options = {"target_indices": target_indices} if getattr(self._client, "overlap_review", False) is True else {}
+                response = self._client.draft(online_input, keep_worker_on_request_error=True, **options)
+            else:
+                response = self._client.draft(online_input)
             self.last_raw_response = json.dumps(response, ensure_ascii=False)
             binding = response["binding"]
             self.last_active_llm = f"digital-human:{binding['instance']}/{binding['generator']}/{binding['data']}"
@@ -331,7 +347,10 @@ class DigitalHumanReplyGenerator:
             self._exposure_block_streaks.clear()
             return response["replies"]
         except Exception as exc:
-            self.close()
+            if not (observed and isinstance(exc, WorkerRequestError)
+                    and exc.remote_type in ("DraftRejected", "LLMError")
+                    and self._client is not None and not self._client.closed):
+                self.close()
             self.last_raw_response = json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False)
             self.last_generation_trace = [{"type": "digital_human_error", "tick_id": tick_id, "error": str(exc)}]
             _logger.exception("digital-human 生成失败，保留未回复消息；不回退旧生成器")

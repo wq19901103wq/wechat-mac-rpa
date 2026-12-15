@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from contextvars import copy_context
 from pathlib import Path
@@ -57,6 +57,29 @@ def capture_generation(clients, on_messages=None):
         clients.update(original)
 
 
+class ReviewPrefetch:
+    def __init__(self, pool, client, online_input, target_indices):
+        self.pool, self.client = pool, client
+        self.input = dict(conversation=online_input, target_indices=target_indices)
+        self.context = copy_context()
+        self.futures = ()
+        self.started = None
+
+    def start(self, replies, generation_messages):
+        self.prompts = (_PROMPT.read_text(encoding="utf-8"), _VERIFY_PROMPT.read_text(encoding="utf-8"))
+        self.snapshot = json.dumps(dict(**self.input, generation_material=generation_messages, replies=replies),
+                                   ensure_ascii=False)
+        payload = json.loads(self.snapshot)
+        self.started = time.monotonic()
+        self.futures = tuple(self.pool.submit(self.context.copy().run, _review_once, self.client, prompt,
+                                             payload, payload["replies"], stage)
+                             for stage, prompt in zip(("primary", "verify"), self.prompts))
+
+    def matches(self, client, prompts, payload):
+        return (self.started is not None and client is self.client and prompts == self.prompts
+                and self.snapshot == json.dumps(payload, ensure_ascii=False))
+
+
 class ContextPrefetch:
     def __init__(self, pool, client, online_input, target_indices, *, reference_prefix=False):
         self.pool, self.client = pool, client
@@ -98,7 +121,7 @@ def _analyze_context(client, prompt, payload):
 
 def review_replies(client, replies, online_input, target_indices, generation_messages, *, parallel=False, prefetch=None,
                    prompt_overrides=None, direct_context=False, context_client=None, reference_prefix=False,
-                   shared_prefix=False, retry_client=None):
+                   shared_prefix=False, retry_client=None, early_review=None):
     started = time.monotonic()
     if not replies or not generation_messages:
         raise ValueError("回复审查缺少草稿或本轮生成依据")
@@ -164,11 +187,17 @@ def review_replies(client, replies, online_input, target_indices, generation_mes
             stage_prompt += "\n请完整执行上述全部核对。保留所有必需字段和具体依据，简明输出完整 JSON，避免重复展开。"
             return _review_once(retry, stage_prompt, stage_payload, replies, stage)
 
+    overlapped = False
     if parallel:
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            primary = pool.submit(copy_context().run, _review_once, client, prompt, payload, replies, "primary")
-            verification = pool.submit(copy_context().run, _review_once, client, verify_prompt,
-                                       payload, replies, "verify")
+        if direct_context and early_review is not None and early_review.matches(client, (prompt, verify_prompt), payload):
+            primary, verification = early_review.futures
+            wait((primary, verification))
+            overlapped = True
+        else:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                primary = pool.submit(copy_context().run, _review_once, client, prompt, payload, replies, "primary")
+                verification = pool.submit(copy_context().run, _review_once, client, verify_prompt,
+                                           payload, replies, "verify")
         result = resolve("primary", prompt, payload, primary, verification)
         if result["decision"] == "allow":
             verified = resolve("verify", verify_prompt, payload, verification)
@@ -185,6 +214,8 @@ def review_replies(client, replies, online_input, target_indices, generation_mes
             result = {**verified, "reviews": [result, verified]}
         else:
             pipeline_log.note("review.verify", dict(reason="primary_blocked"), status="skipped")
+    if overlapped:
+        result = {**result, "started_early": True}
     return {**result, "context_review": context_review,
             "parallel": parallel, "seconds": time.monotonic() - started}
 

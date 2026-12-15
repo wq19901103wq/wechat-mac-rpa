@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 
 import dh_profile
 import pipeline_log
-from exposure_guard import ContextPrefetch, capture_generation, review_replies
+from exposure_guard import ContextPrefetch, ReviewPrefetch, capture_generation, review_replies
 from sent_ledger import SentReplyLedger
 from online_lookup import OnlineLookupBackground
 
@@ -106,8 +106,10 @@ def main():
     ledger = None
     lookup = None
     judges = {}
-    pool = ThreadPoolExecutor(max_workers=1)
+    pool = ThreadPoolExecutor(max_workers=2)
     pending = active = None
+    pending_review = None
+    outstanding = ()
     try:
         line = sys.stdin.buffer.readline(16 * 1024 * 1024 + 1)
         if len(line) > 16 * 1024 * 1024 or not line.endswith(b"\n"):
@@ -185,6 +187,7 @@ def main():
                             break
                     raise ValueError("DH worker 输入超过协议限制")
                 request = json.loads(line)
+                early_review, pending_review = pending_review, None
                 with pipeline_log.bind(request.get("pipeline_context")), \
                         pipeline_log.step("worker." + request["operation"],
                                           dict(request=request, binding=runtime.binding)) as record, \
@@ -196,7 +199,15 @@ def main():
                                 runtime.update_sent_replies(evidence)
                         pending = None
                         review = request.get("review")
-                        if review is not None and (active is None or active.future is None or active.future.done()):
+                        candidate = None
+                        if review is not None and review.get("overlap"):
+                            if (lookup is not None and not request.get("trace_dir")
+                                    and request["request"]["input"].get("kind") == "observed"
+                                    and all(task.done() for task in outstanding)):
+                                candidate = ReviewPrefetch(pool, runtime.generator._llm[review["client"]],
+                                    request["request"]["input"], review["target_indices"])
+                                lookup.start_review = candidate.start
+                        elif review is not None and (active is None or active.future is None or active.future.done()):
                             pending = active = ContextPrefetch(pool, runtime.generator._llm[review["client"]],
                                 request["request"]["input"], review["target_indices"])
                         dh_profile.begin(request["request"]["request_id"])
@@ -214,6 +225,12 @@ def main():
                                 result["recalled_lookup_calls"] = lookup.recalled_calls
                                 result["information_reviews"] = lookup.information_reviews
                                 result["selected_reply_scene"] = lookup.selected_reply_scene
+                                if (candidate is not None and candidate.started is not None
+                                        and len(lookup.information_reviews) == 1
+                                        and lookup.information_reviews[0]["decision"] == "accept"
+                                        and lookup.information_reviews[0]["replies"] == result["replies"]):
+                                    pending_review = candidate
+                                    result["review_started"] = candidate.started
                         except Exception:
                             # draft 失败：取消预取并清空引用，避免陈旧 future 占住单线程池
                             if pending is not None and pending.future is not None:
@@ -221,6 +238,12 @@ def main():
                             pending = active = None
                             raise
                         finally:
+                            if candidate is not None:
+                                lookup.start_review = None
+                                outstanding = candidate.futures
+                                if pending_review is None:
+                                    for task in outstanding:
+                                        task.cancel()
                             dh_profile.finish()
                     elif request["operation"] == "chat":
                         result = runtime.generator._llm[request["client"]].chat(
@@ -228,7 +251,7 @@ def main():
                     elif request["operation"] == "review":
                         prefetch, pending = pending, None
                         client = review_client(runtime, request, prefetch)
-                        review_options = {}
+                        review_options = {"early_review": early_review}
                         if "review_deadline" in request:
                             review_options["retry_client"] = partial(
                                 truncated_review_client, client, request["review_deadline"])
