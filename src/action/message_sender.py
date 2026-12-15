@@ -373,6 +373,15 @@ class WeChatMessageSender(MessageSender):
             )
             return is_match, pasted_text, ""
 
+        uncertain_return: ActionResult | None = None
+
+        def _press_return() -> tuple[int, str]:
+            nonlocal uncertain_return
+            rc, error = self._send_return(chat_name)
+            if rc < 0:
+                uncertain_return = ActionResult(success=False, unconfirmed=True, error=f"回车结果未确认: {error}")
+            return rc, error
+
         try:
             # 主重试循环：每次失败都从头开始
             for attempt in range(3):
@@ -388,7 +397,7 @@ class WeChatMessageSender(MessageSender):
                         _logger.error(f"[Sender] {label} 回车前焦点丢失，放弃本次发送并重试: {focus_err}")
                         is_match, err = False, ""
                 if is_match:
-                    rc, err = self._send_return(chat_name)
+                    rc, err = _press_return()
                     if rc == 0:
                         t_total_ms = (time.time() - t_send_start) * 1000
                         _logger.info(
@@ -402,9 +411,7 @@ class WeChatMessageSender(MessageSender):
                         )
                         return ActionResult(success=True, sent_text=text)
                     else:
-                        return ActionResult(
-                            success=False, error=f"回车发送失败: {err}"
-                        )
+                        return uncertain_return or ActionResult(success=False, error=f"回车发送失败: {err}")
 
                 # 不是最后一次：如果流程正常走到了 verify（err 为空），先清空输入框
                 if attempt < 2 and err == "":
@@ -420,7 +427,7 @@ class WeChatMessageSender(MessageSender):
             )
             is_match, pasted_text, err = _try_once(1.0, "fallback paste")
             if is_match:
-                rc, err = self._send_return(chat_name)
+                rc, err = _press_return()
                 if rc == 0:
                     _logger.info("[Sender] fallback paste 发送成功")
                     return ActionResult(success=True, sent_text=text)
@@ -433,7 +440,7 @@ class WeChatMessageSender(MessageSender):
             if ok:
                 rc, err = self._focus_input()
                 if rc != 0:
-                    return ActionResult(success=False, error=f"focus 失败: {err}")
+                    return uncertain_return or ActionResult(success=False, error=f"focus 失败: {err}")
                 self._clear_input(chat_name)
                 rc, err = self._pbcopy(text)
                 if rc == 0:
@@ -451,13 +458,13 @@ class WeChatMessageSender(MessageSender):
                             f"raw_repr={repr(pasted_text[:120])}"
                         )
                         if is_match:
-                            rc2, err2 = self._send_return(chat_name)
+                            rc2, err2 = _press_return()
                             if rc2 == 0:
                                 _logger.info("[Sender] fallback paste 发送成功")
                                 return ActionResult(success=True, sent_text=text)
 
             # 全部失败
-            return ActionResult(
+            return uncertain_return or ActionResult(
                 success=False,
                 error=(
                     f"发送失败，3 次重试+fallback 后仍不匹配。"
@@ -467,7 +474,7 @@ class WeChatMessageSender(MessageSender):
 
         except Exception as e:
             _logger.error(f"[Sender] 发送异常: {e}")
-            return ActionResult(success=False, error=str(e))
+            return uncertain_return or ActionResult(success=False, error=str(e))
         finally:
             # 恢复用户原始剪贴板内容
             try:

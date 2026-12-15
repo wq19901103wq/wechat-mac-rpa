@@ -2,6 +2,8 @@
 """L5 Bot Orchestrator 单元测试"""
 
 import json
+import os
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -9,6 +11,7 @@ from unittest.mock import Mock
 import pytest
 
 from src.action.login_recovery import LoginRecoveryResult, LoginRecoveryStatus
+from src.badcase.case_db import CaseDB
 from src.benchmarks.production_replay_archive import (
     DecisionPointCutoff,
     ProductionReplayArchive,
@@ -20,6 +23,7 @@ from src.capture.window_capture import WeChatNotReadyError
 from src.layout.profile import PROFILE_WECHAT_MAC_1760X1280
 from src.models.base import ActionResult, ChatMessage, PerceptionResult, SenderType
 from src.reply.digital_human import DigitalHumanError, DigitalHumanReplyGenerator
+from src.reply.sent_ledger import load_sent_replies
 from src.session.global_store import ChatState, GlobalStore
 
 
@@ -590,38 +594,47 @@ class TestWeChatBot:
         bot.generator.generate.assert_not_called()
         bot.global_store.mark_replied.assert_called_once_with("公众号", msg, "")
 
-    def test_partial_send_failure_does_not_retry_delivered_reply(self, bot, tmp_path, monkeypatch):
+    @pytest.fixture
+    def send_batch(self, bot, tmp_path, monkeypatch):
+        cases = CaseDB(tmp_path / "cases.db")
+        monkeypatch.setattr("src.badcase.case_db.get_db", lambda: cases)
+        monkeypatch.setattr("src.bot.wechat_bot.time.sleep", Mock())
         bot._tick_id = 1
-        msg = ChatMessage(text="分两条回", sender="A", sender_type=SenderType.OTHER, chat_name="测试群")
-        bot.perception = Mock()
-        bot.perception.perceive.return_value = PerceptionResult(
-            chat_name="测试群", messages=[msg], chat_list_items=[], screenshot_path=str(tmp_path / "partial.png")
-        )
-        bot.policy = Mock()
-        bot.policy.should_reply.return_value = True
-        bot.generator = Mock()
-        bot.generator.generate.return_value = ["第一条", "第二条"]
-        bot.generator.text_for_logging.side_effect = lambda text: text
-        bot.generator.messages_for_logging.side_effect = lambda messages: messages
+        msg = ChatMessage("分条回", "A", SenderType.OTHER, "测试群", chatroom_id="group-test")
+        bot.perception.perceive.return_value = PerceptionResult("测试群", [msg], [], "")
+        bot.policy.should_reply = Mock(return_value=True)
+        bot.generator.generate = Mock(return_value=["第一条", "第二条", "第三条"])
         bot.sender = Mock(silent_mode=False)
+        state = ChatState("group-test", "测试群", False, [msg])
+        bot.global_store.merge_tick.return_value = (state, [msg])
+        bot.global_store.chats = {"测试群": state}
+        return cases.db_path, msg
+
+    @staticmethod
+    def _batch_record(path):
+        with sqlite3.connect(path) as db:
+            results, sent, success = db.execute(
+                "SELECT send_results_json, replies_sent_json, send_success FROM tick_log WHERE id=1"
+            ).fetchone()
+        return json.loads(results), json.loads(sent), success
+
+    def test_partial_send_failure_does_not_retry_delivered_reply(self, bot, send_batch):
+        path, msg = send_batch
         bot.sender.send.side_effect = [
             ActionResult(success=True, sent_text="第一条"),
             ActionResult(success=False, error="发送失败"),
         ]
-        state = Mock(messages=[msg], pending_self_messages=[])
-        bot.global_store = Mock()
-        bot.global_store.merge_tick.return_value = (state, [msg])
-        bot.global_store.chats = {"测试群": state}
-        bot._update_tick_send_result = Mock()
-        monkeypatch.setattr("src.bot.wechat_bot.time.sleep", Mock())
 
         bot.tick()
 
         bot.global_store.mark_replied.assert_called_once_with("测试群", msg, "第一条")
-        bot._update_tick_send_result.assert_called_once_with(2, ["第一条"], success=False)
-        import json
-        import os
-        import sqlite3
+        assert bot.sender.send.call_count == 2
+        assert self._batch_record(path) == ([
+            {"text": "第一条", "status": "sent"},
+            {"text": "第二条", "status": "failed", "error": "发送失败"},
+            {"text": "第三条", "status": "not_attempted"},
+        ], ["第一条"], 0)
+        assert [item["text"] for item in load_sent_replies(path)] == ["第一条"]
         with sqlite3.connect(os.environ['WECHAT_REPLY_TRACE_DB']) as db:
             rows = db.execute('SELECT trace_id, kind, request_json, result_json FROM reply_steps ORDER BY started_at').fetchall()
         assert [row[1] for row in rows] == ['reply', 'send', 'send']
@@ -629,6 +642,61 @@ class TestWeChatBot:
         assert [json.loads(row[2])['text'] for row in rows[1:]] == ['第一条', '第二条']
         assert [json.loads(row[3])['success'] for row in rows[1:]] == [True, False]
         assert json.loads(rows[2][3])['error'] == '发送失败'
+
+    def test_interrupted_batch_commits_progress_before_each_send(self, bot, send_batch):
+        path, _ = send_batch
+
+        def send(text, chat_name):
+            items, sent, success = self._batch_record(path)
+            assert success is None
+            if text == "第一条":
+                assert sent == []
+                assert [item["status"] for item in items] == ["unconfirmed", "not_attempted", "not_attempted"]
+                with sqlite3.connect(path) as db:
+                    db.execute("INSERT INTO tick_log (session_id, tick_id) VALUES (?, ?)", (bot.session_id, 2))
+                return ActionResult(success=True)
+            assert sent == ["第一条"]
+            assert [item["status"] for item in items] == ["sent", "unconfirmed", "not_attempted"]
+            raise RuntimeError("模拟中断")
+
+        bot.sender.send.side_effect = send
+        with pytest.raises(RuntimeError, match="模拟中断"):
+            bot.tick()
+        items, sent, success = self._batch_record(path)
+        assert [item["status"] for item in items] == ["sent", "unconfirmed", "not_attempted"]
+        assert sent == ["第一条"] and success is None
+        assert [item["text"] for item in load_sent_replies(path)] == ["第一条"]
+        with sqlite3.connect(path) as db:
+            assert db.execute("SELECT send_results_json FROM tick_log WHERE id=2").fetchone() == (None,)
+
+    def test_interrupt_between_sends_keeps_remaining_items_unattempted(self, bot, send_batch, monkeypatch):
+        path, _ = send_batch
+        bot.sender.send.return_value = ActionResult(True)
+        monkeypatch.setattr("src.bot.wechat_bot.time.sleep", Mock(side_effect=InterruptedError))
+        with pytest.raises(InterruptedError):
+            bot.tick()
+        items, sent, success = self._batch_record(path)
+        assert [item["status"] for item in items] == ["sent", "not_attempted", "not_attempted"]
+        assert sent == ["第一条"] and success is None
+        bot.sender.send.assert_called_once_with("第一条", chat_name="测试群")
+
+    @pytest.mark.parametrize("result, status, success", [
+        (ActionResult(False, error="失败"), "failed", 0),
+        (ActionResult(False, skipped=True), "skipped", 0),
+        (ActionResult(False, unconfirmed=True), "unconfirmed", None),
+        (ActionResult(True), "sent", 1),
+    ])
+    def test_batch_outcomes(self, bot, send_batch, result, status, success):
+        path, _ = send_batch
+        bot.sender.send.return_value = result
+        bot.tick()
+        items, sent, actual = self._batch_record(path)
+        assert actual == success
+        assert [item["status"] for item in items] == (
+            ["sent"] * 3 if success else [status, "not_attempted", "not_attempted"])
+        assert sent == (["第一条", "第二条", "第三条"] if success else [])
+        assert bot.sender.send.call_count == (3 if success else 1)
+        assert bot.global_store.mark_replied.called == (result.success or result.skipped)
 
     def test_generation_failure_keeps_message_unreplied(self, bot, tmp_path):
         msg = ChatMessage(

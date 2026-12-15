@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS tick_log (
     judge_raw_response TEXT,
     should_reply INTEGER DEFAULT 0,
     replies_sent_json TEXT, send_success INTEGER DEFAULT 0, send_duration_ms INTEGER,
+    send_results_json TEXT,
     judge_score REAL, judge_is_badcase INTEGER, judge_dimensions_json TEXT,
     human_is_badcase INTEGER, human_badcase_type TEXT, human_notes TEXT,
     tokens_estimated INTEGER DEFAULT 0, duration_ms INTEGER,
@@ -266,6 +267,8 @@ class CaseDB:
             try:
                 cur = conn.execute("PRAGMA table_info(tick_log)")
                 columns = {row[1] for row in cur.fetchall()}
+                if "send_results_json" not in columns:
+                    conn.execute("ALTER TABLE tick_log ADD COLUMN send_results_json TEXT")
                 if "session_input_messages_json" not in columns:
                     conn.execute("ALTER TABLE tick_log ADD COLUMN session_input_messages_json TEXT")
                 if "session_output_unreplied_json" not in columns:

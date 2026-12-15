@@ -216,13 +216,54 @@ def dashboard():
     </div>
     <div class="metrics">
       <div class="metric"><div class="value" style="color:var(--blue)">{total}</div><div class="label">今日 Tick</div></div>
-      <div class="metric"><div class="value" style="color:var(--green)">{replied}</div><div class="label">回复数</div></div>
+      <div class="metric"><div class="value" style="color:var(--green)">{replied}</div><div class="label">生成回复轮次</div></div>
       <div class="metric"><div class="value" style="color:var(--purple)">{avg_score}</div><div class="label">平均 Judge 分</div></div>
       <div class="metric"><div class="value" style="color:var(--muted)">{skipped}</div><div class="label">跳过数</div></div>
       <div class="metric"><div class="value" style="color:var(--yellow)">{round(skipped*100/max(total,1))}%</div><div class="label">跳过率</div></div>
     </div>
     <p style="color:var(--muted);font-size:13px">数据来自 tick_log 表 · 刷新页面更新</p>"""
     return HTMLResponse(_page("Dashboard", content, "/"))
+
+
+_SEND_LABELS = {
+    "sent": "已发出", "failed": "发送失败", "unconfirmed": "结果未确认",
+    "skipped": "静默跳过", "not_attempted": "未尝试",
+}
+
+
+def _tick_send_status(row):
+    if row["skip_reason"]:
+        return "⏭️跳过", []
+    try:
+        items = _json.loads(row["send_results_json"] or "[]")
+        if not isinstance(items, list) or any(
+            not isinstance(item, dict) or not isinstance(item.get("text"), str)
+            or item.get("status") not in _SEND_LABELS for item in items
+        ):
+            raise ValueError
+    except (TypeError, ValueError):
+        return "⚠️发送记录异常", []
+    if items:
+        states = [item["status"] for item in items]
+        count = states.count("sent")
+        if count == len(items):
+            return "✅已发送", items
+        if count:
+            status = f"部分发送（{count}/{len(items)}）"
+            if "unconfirmed" in states:
+                status += " · 有结果未确认"
+            return status, items
+        return _SEND_LABELS[states[0]], items
+    if row["send_success"]:
+        return "✅已发送", []
+    if row["replies_sent_json"] not in (None, "", "[]"):
+        return ("部分发送（无逐条记录）" if row["send_success"] == 0 else "结果未确认"), []
+    if row["should_reply"]:
+        raw = row["raw_response"] or ""
+        if raw.startswith("[空回复"):
+            return "⚠️模型空回复", []
+        return "结果未确认（无逐条记录）", []
+    return "⏭️无消息", []
 
 
 @app.get("/ticks", response_class=HTMLResponse)
@@ -232,39 +273,24 @@ def tick_list(page: int = Query(1), filter: str = Query("all")):
     offset = (page - 1) * 20
     if filter == "skipped":
         rows = conn.execute(
-            "SELECT id, session_id, tick_id, chat_name, messages_count, new_messages_count, should_reply, send_success, skip_reason, judge_score, human_is_badcase, human_badcase_type, replies_sent_json, raw_response, duration_ms, created_at FROM tick_log WHERE skip_reason IS NOT NULL ORDER BY created_at DESC, tick_id DESC LIMIT ? OFFSET ?",
+            "SELECT id, session_id, tick_id, chat_name, messages_count, new_messages_count, should_reply, send_success, skip_reason, judge_score, human_is_badcase, human_badcase_type, replies_sent_json, send_results_json, raw_response, duration_ms, created_at FROM tick_log WHERE skip_reason IS NOT NULL ORDER BY created_at DESC, tick_id DESC LIMIT ? OFFSET ?",
             (20, offset),
         ).fetchall()
     elif filter == "replied":
         rows = conn.execute(
-            "SELECT id, session_id, tick_id, chat_name, messages_count, new_messages_count, should_reply, send_success, skip_reason, judge_score, human_is_badcase, human_badcase_type, replies_sent_json, raw_response, duration_ms, created_at FROM tick_log WHERE should_reply=1 ORDER BY created_at DESC, tick_id DESC LIMIT ? OFFSET ?",
+            "SELECT id, session_id, tick_id, chat_name, messages_count, new_messages_count, should_reply, send_success, skip_reason, judge_score, human_is_badcase, human_badcase_type, replies_sent_json, send_results_json, raw_response, duration_ms, created_at FROM tick_log WHERE should_reply=1 ORDER BY created_at DESC, tick_id DESC LIMIT ? OFFSET ?",
             (20, offset),
         ).fetchall()
     else:
         rows = conn.execute(
-            "SELECT id, session_id, tick_id, chat_name, messages_count, new_messages_count, should_reply, send_success, skip_reason, judge_score, human_is_badcase, human_badcase_type, replies_sent_json, raw_response, duration_ms, created_at FROM tick_log ORDER BY created_at DESC, tick_id DESC LIMIT ? OFFSET ?",
+            "SELECT id, session_id, tick_id, chat_name, messages_count, new_messages_count, should_reply, send_success, skip_reason, judge_score, human_is_badcase, human_badcase_type, replies_sent_json, send_results_json, raw_response, duration_ms, created_at FROM tick_log ORDER BY created_at DESC, tick_id DESC LIMIT ? OFFSET ?",
             (20, offset),
         ).fetchall()
     conn.close()
 
     rows_html = ""
     for r in rows:
-        rp_raw = r["raw_response"] or ""
-        if r["skip_reason"]:
-            status = "⏭️跳过"
-        elif r["send_success"]:
-            status = "✅已发送"
-        elif r["replies_sent_json"] and r["replies_sent_json"] not in ("[]", ""):
-            status = "⚠️未发送（有草稿）"
-        elif r["should_reply"]:
-            if rp_raw.startswith("[空回复"):
-                status = "⚠️模型空回复"
-            elif '"replies"' in rp_raw:
-                status = "⏭️决定不回复"
-            else:
-                status = "⚠️未生成回复"
-        else:
-            status = "⏭️无消息"
+        status, _ = _tick_send_status(r)
         llm_score = f'{r["judge_score"]:.0f}' if r['judge_score'] else "-"
         human = ""
         if r['human_is_badcase'] == 1:
@@ -295,7 +321,7 @@ def tick_list(page: int = Query(1), filter: str = Query("all")):
         total = conn.execute("SELECT COUNT(*) FROM tick_log").fetchone()[0]
     conn.close()
     total_pages = (total + 19) // 20
-    content = f"""<p style="margin-bottom:12px"><a href="?filter=all">全部({total})</a> | <a href="?filter=replied">已回复</a> | <a href="?filter=skipped">跳过</a> | <span style="color:var(--muted);font-size:12px">每页20条</span></p>
+    content = f"""<p style="margin-bottom:12px"><a href="?filter=all">全部({total})</a> | <a href="?filter=replied">已生成回复</a> | <a href="?filter=skipped">跳过</a> | <span style="color:var(--muted);font-size:12px">每页20条</span></p>
     <table><tr><th>Tick</th><th>聊天</th><th>消息</th><th>状态</th><th>回复</th><th>LLM</th><th>👤</th><th>耗时</th><th>时间</th></tr>{rows_html}</table>
     <div style="margin-top:12px;font-size:13px">
       <a href="?page={page-1}&filter={html.escape(filter)}" style="color:var(--blue);margin-right:12px" {'hidden' if page<=1 else ''}>← 上一页</a>
@@ -314,14 +340,24 @@ def tick_detail(id: int):
     if not r:
         return HTMLResponse("<h1>Tick not found</h1>")
     d = dict(r)
+    status, items = _tick_send_status(d)
     replies = d.get("replies_sent_json", "[]") or "[]"
     # 格式化 Bot 回复
-    try:
-        import json as _j4
-        reply_list = _j4.loads(replies) if replies else []
-        replies_display = "<br>".join(f'<span style="background:rgba(88,166,255,.15);padding:2px 8px;border-radius:4px;margin:2px;display:inline-block;font-size:13px">{html.escape(str(r))}</span>' for r in reply_list) if reply_list else html.escape(replies)
-    except:
-        replies_display = replies
+    if items:
+        lines = []
+        for i, item in enumerate(items, 1):
+            label = _SEND_LABELS[item["status"]]
+            line = f'<b>第 {i} 条 · {label}</b>　{html.escape(item["text"])}'
+            if item.get("error"):
+                line += f' <small>（{html.escape(str(item["error"]))}）</small>'
+            lines.append(line)
+        replies_display = "<br>".join(lines)
+    else:
+        try:
+            reply_list = _json.loads(replies)
+            replies_display = "<br>".join(html.escape(str(text)) for text in reply_list)
+        except (TypeError, ValueError):
+            replies_display = "回复记录异常"
     sp = d.get("system_prompt") or ""
     up = d.get("user_prompt") or ""
     raw = d.get("raw_response") or ""
@@ -330,26 +366,10 @@ def tick_detail(id: int):
 
     # 原有信息卡片
     ms = d.get("duration_ms",0) or 0
-    raw_response = d.get("raw_response") or ""
-    if d.get("skip_reason"):
-        status = "⏭️跳过"
-    elif d.get("send_success"):
-        status = "✅已发送"
-    elif d.get("replies_sent_json") and d.get("replies_sent_json") not in ("[]", ""):
-        status = "⚠️未发送（有草稿）"
-    elif d.get("should_reply"):
-        if raw_response.startswith("[空回复"):
-            status = "⚠️模型空回复"
-        elif '"replies"' in raw_response:
-            status = "⏭️决定不回复"
-        else:
-            status = "⚠️未生成回复"
-    else:
-        status = "⏭️无消息"
     content = f"""
     <div class="card"><b>{html.escape(d.get("session_id",""))}:#{d["tick_id"]}</b> — {html.escape(d.get("created_at",""))}</div>
     <div class="card"><b>聊天:</b> {html.escape(d.get("chat_name","?"))} {"(群)" if d.get("is_group") else "(私)"} | <b>状态:</b> {html.escape(status)} | <b>耗时:</b> {ms}ms</div>
-    <div class="card"><b>消息:</b> 总{d.get("messages_count",0)}条 新{d.get("new_messages_count",0)}条 | <b>发送:</b> {"OK" if d.get("send_success") else "N/A"}</div>
+    <div class="card"><b>消息:</b> 总{d.get("messages_count",0)}条 新{d.get("new_messages_count",0)}条</div>
     """
     # Bot 回复卡片（最终输出），按实际流程放在 Self-Refine 之后
     raw_response = d.get("raw_response") or ""

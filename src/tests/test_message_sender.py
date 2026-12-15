@@ -121,6 +121,16 @@ class TestPasteVerification:
         assert any(c[0] == "run_applescript" for c in automation.calls)
         assert any(c[0] == "get_clipboard_text" for c in automation.calls)
 
+    @pytest.mark.parametrize("pasted", [["测试消息"], ["", "", "", "测试消息", ""],
+                                         ["", "", "", "", "测试消息"]])
+    def test_return_timeout_is_unconfirmed(self, monkeypatch, pasted):
+        sender = WeChatMessageSender(automation=MockSystemAutomation(pasted_texts=pasted))
+        monkeypatch.setattr(sender, "_send_return", lambda chat: (-1, "timeout"))
+        monkeypatch.setattr("src.action.message_sender.time.sleep", lambda _: None)
+        result = sender.send("测试消息", chat_name="测试群")
+        assert not result.success and result.send_status == "unconfirmed"
+        assert "未确认" in result.error and "timeout" in result.error
+
     def test_clipboard_image_backup_and_restore(self):
         """剪贴板是图片时：备份图片、发送后还原，不得用空文本覆盖。"""
         automation = MockSystemAutomation(pasted_texts=["测试消息"], clipboard_image=True)
@@ -204,6 +214,7 @@ def test_target_change_stops_send(monkeypatch, seen, pastes):
     monkeypatch.setattr(sender, "_read_chat_title", iter(seen).__next__)
     result = sender.send("测试消息", chat_name="测试群")
     assert not result.success and not result.skipped and "会话" in result.error
+    assert result.send_status == "failed"
     scripts = [args[0] for name, args, _ in automation.calls if name == "run_applescript"]
     assert sum('keystroke "v"' in s for s in scripts) == pastes
     assert not any("keystroke return" in s or "key code 51" in s for s in scripts)
