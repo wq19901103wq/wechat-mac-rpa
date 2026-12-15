@@ -675,6 +675,18 @@ class TestWeChatBot:
         if allow:
             bot.sender.send.assert_called_with("新稿", chat_name="测试群")
 
+    def test_cached_frame_cannot_clear_ambiguous_title(self, bot, send_batch):
+        bot.sender.send.return_value = ActionResult(False, error=TARGET_MISMATCH)
+        result = bot.perception.perceive.return_value
+        result.debug_info = {"api_chat_list": [{"nickname": result.chat_name}] * 2}
+        bot.tick()
+        assert bot.sender.send.call_args.kwargs["reference"].ambiguous
+        bot.perception.perceive.return_value = PerceptionResult(result.chat_name, [], [], "")
+        bot.tick()
+        bot.sender.target_matches.assert_not_called()
+        assert bot.generator.generate.call_count == bot.sender.send.call_count == 1
+        bot.global_store.mark_replied.assert_not_called()
+
     @pytest.mark.parametrize("change", ["new", "identical", "self", "other_chat"])
     def test_target_retry_never_holds_new_context(self, bot, send_batch, change):
         _, msg = send_batch

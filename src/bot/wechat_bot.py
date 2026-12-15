@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from src.action.chat_list_clicker import ChatListClicker
+from src.action.chat_title import title_reference
 from src.action.login_recovery import LoginRecoveryStatus, WeChatLoginHandler
 from src.action.message_sender import TARGET_MISMATCH, WeChatMessageSender
 from src.benchmarks.production_replay_archive import (
@@ -182,7 +183,7 @@ class WeChatBot:
         self._last_switch_target: str = ""
         self._last_switch_time: float = 0.0
         self._switch_debounce_seconds: float = 10.0
-        self._target_retries: dict[tuple[str, bool], tuple[ChatMessage, ...]] = {}
+        self._target_retries: dict[tuple[str, bool], tuple[tuple[ChatMessage, ...], bool]] = {}
 
         # 服务号/公众号列表恢复冷却
         self._last_recovery_time: float = 0.0
@@ -553,10 +554,15 @@ class WeChatBot:
             if not isinstance(all_messages, list):
                 all_messages = []
             target = (raw_chat_name, is_group)
-            previous = self._target_retries.get(target)
-            if previous is not None:
-                if (len(previous) == len(to_reply) and all(a is b for a, b in zip(previous, to_reply))
-                        and not new_self and not self.sender.target_matches(raw_chat_name)):
+            reference = title_reference(result)
+            title_options = {"reference": reference} if reference is not None else {}
+            pending = self._target_retries.get(target)
+            if pending is not None:
+                previous, ambiguous = pending
+                same_batch = len(previous) == len(to_reply) and all(a is b for a, b in zip(previous, to_reply))
+                needs_list = ambiguous and not (result.debug_info or {}).get("api_chat_list")
+                if (same_batch and not new_self
+                        and (needs_list or not self.sender.target_matches(raw_chat_name, **title_options))):
                     reason = "会话标题仍未确认，保留待回复，跳过重复生成"
                     self.logger.log_decision(tick_id, should_reply=False, reason=reason, latest_text="")
                     self.debug_logger.log_action("none", action_input="", success=False, error=reason)
@@ -775,7 +781,7 @@ class WeChatBot:
                     item = send_results[i]
                     item["status"] = "unconfirmed"
                     self._update_tick_send_result(tick_row_id, send_results)
-                    action_result = self.sender.send(reply, chat_name=raw_chat_name)
+                    action_result = self.sender.send(reply, chat_name=raw_chat_name, **title_options)
                     record.result = action_result
                     item["status"] = action_result.send_status
                     if item["status"] == "unconfirmed":
@@ -797,7 +803,7 @@ class WeChatBot:
                 else:
                     self.debug_logger.log_action("send", action_input=reply, success=False, error=action_result.error or "")
                     if i == 0 and item["status"] == "failed" and action_result.error == TARGET_MISMATCH:
-                        self._target_retries[target] = tuple(to_reply)
+                        self._target_retries[target] = (tuple(to_reply), bool(reference and reference.ambiguous))
                     send_failed = True
                     break
                 if i < len(replies) - 1:

@@ -12,9 +12,11 @@ import threading
 import time
 import unicodedata
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 
+from src.action.chat_title import TitleReference, read_title
 from src.action.system_automation import MacOSSystemAutomation, SystemAutomation
-from src.models.base import ActionResult, Rect
+from src.models.base import ActionResult
 from src.utils.chat_utils import _chat_name_key
 
 _logger = logging.getLogger("src.message_sender")
@@ -70,6 +72,7 @@ class WeChatMessageSender(MessageSender):
         # 发送锁：确保整个 save_clipboard → send → restore_clipboard 流程串行，
         # 防止并发 send 导致剪贴板内容互相覆盖/丢失
         self._send_lock = threading.Lock()
+        self._title_reference: TitleReference | None = None
 
     def _in_silent_whitelist(self, chat_name: str) -> bool:
         """判断 chat_name 是否在静默白名单内。
@@ -136,31 +139,42 @@ class WeChatMessageSender(MessageSender):
             return 0, ""
         return 1, "pbcopy 失败"
 
-    def _read_chat_title(self) -> str:
-        from wechat_reader.ocr.vision_ocr import VisionOCREngine
+    @contextmanager
+    def _target_scope(self, chat_name, reference):
+        with self._send_lock:
+            self._title_reference = reference if reference and reference.name == chat_name else None
+            try:
+                yield
+            finally:
+                self._title_reference = None
 
+    def _read_chat_title(self) -> str:
+        if not isinstance(self.automation, MacOSSystemAutomation):
+            return ""
         ok, window, _ = self.automation.get_window_rect("WeChat")
         if not ok or window is None or window.height < 52:
             return ""
-        header = Rect(window.x, window.y, window.width, 52)
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "title.png")
-            ok, _ = self.automation.capture_screen(header, path)
-            if not ok:
-                return ""
-            ocr = VisionOCREngine()
-            elements = ocr.recognize(path)
-            titles = [e.text for e in elements if 0.30 * ocr.image_width <= e.bbox.x < 0.80 * ocr.image_width]
-            return titles[0] if len(titles) == 1 else ""
+        return read_title(window, self._title_reference)
 
     def _require_target(self, chat_name: str) -> None:
         expected = _chat_name_key(chat_name)
-        if not expected or "..." in expected or _chat_name_key(self._read_chat_title()) != expected:
+        if not expected or "..." in expected or "⋯" in expected:
+            raise RuntimeError(TARGET_MISMATCH)
+        try:
+            actual = self._read_chat_title()
+        except Exception as exc:
+            _logger.warning("无法读取微信窗口标题: %s", type(exc).__name__)
+            raise RuntimeError(TARGET_MISMATCH) from exc
+        if _chat_name_key(actual) != expected:
+            raise RuntimeError(TARGET_MISMATCH)
+        count = re.search(r"[（(](\d+)[）)]\s*$", chat_name)
+        if count and not re.search(rf"[（(]{count[1]}[）)]\s*$", actual):
             raise RuntimeError(TARGET_MISMATCH)
 
-    def target_matches(self, chat_name: str) -> bool:
+    def target_matches(self, chat_name: str, *, reference=None) -> bool:
         try:
-            self._require_target(chat_name)
+            with self._target_scope(chat_name, reference):
+                self._require_target(chat_name)
             return True
         except Exception as exc:
             _logger.info("重试前未能确认微信会话: %s", exc)
@@ -275,14 +289,14 @@ class WeChatMessageSender(MessageSender):
     # 主发送方法
     # ------------------------------------------------------------------
 
-    def send(self, text: str, chat_name: str = "") -> ActionResult:
+    def send(self, text: str, chat_name: str = "", *, reference=None) -> ActionResult:
         """发送文本消息到当前微信聊天。
 
         静默模式下不实际发送，只记录日志并返回模拟成功。
         白名单内的聊天在静默模式下仍然实际发送。
         整个流程加锁，防止并发 send 导致剪贴板内容互相覆盖。
         """
-        with self._send_lock:
+        with self._target_scope(chat_name, reference):
             return self._send_impl(text, chat_name)
 
     def _send_impl(self, text: str, chat_name: str = "") -> ActionResult:
