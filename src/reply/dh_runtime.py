@@ -148,8 +148,11 @@ class WorkerRuntime:
         return self.call("draft", request=request, review=review)
 
     def review(self, client, **review):
-        return self.call("review", timeout=min(self.timeout, REVIEW_TIMEOUT_SECONDS),
-                         client=client, review=review)
+        timeout = min(self.timeout, REVIEW_TIMEOUT_SECONDS)
+        options = {}
+        if review.get("direct_context") and review["online_input"].get("kind") == "observed":
+            options["review_deadline"] = time.monotonic() + timeout
+        return self.call("review", timeout=timeout, client=client, review=review, **options)
 
     def close(self):
         process, self._process = self._process, None
