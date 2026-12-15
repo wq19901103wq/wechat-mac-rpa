@@ -136,7 +136,7 @@ class WeChatMessageSender(MessageSender):
         return 1, "pbcopy 失败"
 
     def _read_chat_title(self) -> str:
-        from src.ocr.vision_ocr import VisionOCREngine
+        from wechat_reader.ocr.vision_ocr import VisionOCREngine
 
         ok, window, _ = self.automation.get_window_rect("WeChat")
         if not ok or window is None or window.height < 52:
