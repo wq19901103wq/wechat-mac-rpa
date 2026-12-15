@@ -31,7 +31,16 @@ if __name__ == "__main__":
         print(f"使用项目 Python: {project_python}", flush=True)
         os.execv(str(project_python), [str(project_python), "-u", str(entry), *sys.argv[1:]])
 
-sys.path.insert(0, str(Path(__file__).parent))
+version = None
+if __name__ == "__main__":
+    import bot_versions
+
+    if sys.argv[1:2] == ["--versions"]:
+        bot_versions.menu(sys.argv[2:])
+        sys.exit(0)
+    version = os.environ.pop("WECHAT_BOT_START_VERSION", None) or bot_versions.state().get("current")
+
+sys.path.insert(0, str(bot_versions.release(version) if version else entry.parent))
 
 from src.bot.wechat_bot import WeChatBot
 from src.layout.profile import PROFILE_WECHAT_MAC_1760X1280
@@ -115,6 +124,9 @@ def main():
                 get_logger().error("Bot 启动失败", exc_info=True)
                 raise
 
+            if version:
+                bot_versions.record(version, os.getpid())
+                get_logger().info("Bot 已启用本地版本 %s", version)
             bot.run_auto(interval=interval)
         except KeyboardInterrupt:
             pass

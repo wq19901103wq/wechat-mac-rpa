@@ -4,8 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import src.reply.sent_ledger as sent_ledger
-from src.reply.sent_ledger import SentReplyLedger, load_sent_replies
+from src.reply.sent_ledger import SentReplyLedger, _observation, load_sent_replies
 
 
 @pytest.fixture
@@ -165,7 +164,7 @@ def test_explicit_no_reply_rows_do_not_accumulate_or_load_inputs(ledger, archive
 
             return track()
 
-    monkeypatch.setattr(sent_ledger.sqlite3, "connect",
+    monkeypatch.setattr(sqlite3, "connect",
                         lambda *a, **kw: original_connect(*a, factory=TrackingConnection, **kw))
     reader = SentReplyLedger(path, history_sources=archive([]))
     assert [item["text"] for item in reader.read()] == ["kept"]
@@ -233,7 +232,7 @@ def test_history_wanted_preserves_mutable_rows_and_conflicts(ledger, archive, st
                             sender="Alice", is_self=False, time_basis="recorded")
                        for identity in ("group-1", "group-2")])
     reader = SentReplyLedger(path, history_sources=sources)
-    assert reader.history[sent_ledger._observation(message)] == {"group-1", "group-2"}
+    assert reader.history[_observation(message)] == {"group-1", "group-2"}
     assert reader.read() == []
     if state != "partial":
         with sqlite3.connect(path) as db:
