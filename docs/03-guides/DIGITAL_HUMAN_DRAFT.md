@@ -6,6 +6,8 @@
 
 工作区和独立草稿脚本直接调用配置指定的 DH checkout，默认目录为相邻的 `../digital-human`。常驻子进程隔离两个项目的 `src` 包和环境变量。已选择[配套存档](../../README.md#切换微信-bot-版本)的 Bot 从存档加载 DH 源码、提示词和设置。更新这些文件或切换 production 指针后，需另存新版本并选择它，普通重启沿用原选择。
 
+工作区 Bot 未指定 `generator_ref` 时，`DigitalHumanReplyGenerator` 在每轮起草前读取实例的 `production_gen`。版本变化时重建草稿客户端，整轮草稿和回复审查使用同一个版本。评分请求省略 `judge_ref` 时按当时的 `production_judge` 选择。显式指定的版本、配套存档和冻结实验保持固定。仅更改开发指针不会触发切换。独立回退入口见 [DH 共同 SOP](../../../digital-human/docs/SOP.md#生产流程兼容与回退)。
+
 保存时将明确指定的 `generator_ref` 或当时的 `production_gen` 固定到存档配置，同时保留生成器和绑定的 Share 材料副本。带 `ranker/provenance.json` 的生成器要求训练材料保持原绝对路径。切换器先核对原目录中的生成器和 Share 内容与副本一致，DH 再从原实例目录按指定版本加载并核验来源。请保留该实例的历史版本、数据和训练证据。其他生成器直接读取副本，共用原数据目录。连接凭证继续从原 `env_file` 读取。
 
 需要使用支持 `src.generator.draft.DraftRuntime` 和 `observed` 截图输入协议的 DH 版本，并在该 checkout 中准备好 production 实例材料和依赖。公开仓库的任意版本不一定具备这些入口；本仓库不包含 DH 私有材料或未发布源码。子进程优先使用 DH 自己的 `.venv/bin/python`，没有时使用宿主解释器。

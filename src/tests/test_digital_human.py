@@ -138,7 +138,7 @@ def test_review_model_override_uses_an_isolated_client_and_requires_tracing(monk
 
 class FakeRuntime:
     def __init__(self, instance, **config):
-        self.binding = dict(instance=instance, generator="g-test", data="d-test",
+        self.binding = dict(instance=instance, generator=config.get("generator_ref", "g-test"), data="d-test",
                             config_sha256="a" * 64, sources_sha256="b" * 64)
         self.config, self.closed = config, False
         model = Mock(model_name='review-test')
@@ -311,6 +311,46 @@ def test_recorded_replay_excludes_future_reply(endpoint):
         value = json.loads(generator.last_user_prompt)
         assert value['kind'] == 'messages'
         assert [row['text'] for row in value['context']] == ['到了吗']
+    finally:
+        generator.close()
+
+
+def test_reply_generator_rebinds_production_pointer_each_round_and_on_rollback(endpoint):
+    pointers = endpoint / 'instances/test/pointers.json'
+    pointers.parent.mkdir(parents=True)
+    pointers.write_text(json.dumps({'production_gen': 'g-one'}))
+    target = message()
+    generator = DigitalHumanReplyGenerator(endpoint, 'test')
+    try:
+        first = generator._client
+        pointers.write_text(json.dumps({'production_gen': 'g-one', 'iteration_gen': 'g-next'}))
+        assert generator.generate([target], [target]) == ['synthetic draft']
+        assert generator._client is first
+        for ref in ('g-two', 'g-one'):
+            previous = generator._client
+            pointers.write_text(json.dumps({'production_gen': ref}))
+            assert generator.generate([target], [target]) == ['synthetic draft']
+            assert previous.closed and generator._client.binding['generator'] == ref
+        pointers.write_text('{')
+        assert generator.generate([target], [target]) == []
+        assert generator.last_generation_failed and generator._client is None
+        assert '读取 DH production_gen 指针失败' in generator.last_raw_response
+    finally:
+        generator.close()
+
+
+def test_explicit_generator_ref_ignores_production_pointer_changes(endpoint):
+    pointers = endpoint / 'custom/test/pointers.json'
+    pointers.parent.mkdir(parents=True)
+    pointers.write_text(json.dumps({'production_gen': 'g-one'}))
+    generator = DigitalHumanReplyGenerator(endpoint, 'test', instances_root=endpoint / 'custom',
+                                           generator_ref='g-experiment')
+    client = generator._client
+    pointers.write_text(json.dumps({'production_gen': 'g-two'}))
+    target = message()
+    try:
+        assert generator.generate([target], [target]) == ['synthetic draft']
+        assert generator._client is client and client.binding['generator'] == 'g-experiment'
     finally:
         generator.close()
 
@@ -717,6 +757,38 @@ def test_shared_worker_isolates_imports_environment_and_reuses_runtime(worker_re
     from src.reply.digital_human import _load_runtime
     with pytest.raises(DigitalHumanError, match='缺失'):
         _load_runtime(worker_repository / 'absent')
+
+
+def test_worker_score_follows_production_unless_pinned(worker_repository):
+    package = worker_repository / 'src'
+    for name in ('infrastructure', 'iteration', 'judge'):
+        (package / name).mkdir()
+        (package / name / '__init__.py').write_text('')
+    (package / 'infrastructure/config.py').write_text('''
+def load_settings(): return {}
+def sha256_file(path): return 'synthetic'
+def valid_name(name): return name
+''')
+    (package / 'iteration/versions.py').write_text('''
+from pathlib import Path
+def judge_dir(ref): return dict(id=ref, dir=Path(__file__).parent)
+def current_judge(role):
+    assert role == 'production'
+    return judge_dir(Path('production').read_text())
+''')
+    (package / 'judge/judge.py').write_text('''
+def build_judge(settings, info):
+    class Judge:
+        def is_ai(self, case, replies): return info['id'] == 'j-two'
+    return Judge()
+''')
+    with DigitalHumanDraftClient(worker_repository, 'test', timeout=10) as client:
+        for ref in ('j-one', 'j-two', 'j-one'):
+            (worker_repository / 'production').write_text(ref)
+            score = client._runtime.call('score', case={}, replies=['draft'])
+            assert score['judge_ref'] == ref and score['identified_ai'] == (ref == 'j-two')
+            fixed = client._runtime.call('score', case={}, replies=['draft'], judge_ref='j-experiment')
+            assert fixed['judge_ref'] == 'j-experiment'
 
 
 @pytest.mark.parametrize('with_case_trace', [False, True])

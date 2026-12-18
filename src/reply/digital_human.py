@@ -235,6 +235,8 @@ class DigitalHumanReplyGenerator:
             source_chat_ids=source_chat_ids, sent_replies_history_db=sent_replies_history_db,
             direct_context=direct_context, online_lookup=online_lookup,
             parallel_review=parallel_review).items() if value is not None}
+        pointers = Path(instances_root or repository / "instances") / instance / "pointers.json"
+        self._production_pointers = pointers if generator_ref is None and pointers.is_file() else None
         self.last_generation_failed = False
         self.last_exposure_block = None
         # 同一消息被审查连续拦截的计数，用于识别无限误拦并给出告警出口
@@ -243,8 +245,26 @@ class DigitalHumanReplyGenerator:
         self.last_raw_response = ""
         self.last_generation_trace = []
         self.last_active_llm = "digital-human"
-        self._client = DigitalHumanDraftClient(self.repository, self.instance, timeout=self.timeout,
-                                               **self.runtime_config)
+        self._client = None
+        self._ensure_client()
+
+    def _ensure_client(self):
+        options = self.runtime_config
+        if self._production_pointers is not None:
+            try:
+                ref = json.loads(self._production_pointers.read_text(encoding="utf-8"))["production_gen"]
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                raise DigitalHumanError("读取 DH production_gen 指针失败") from exc
+            if not isinstance(ref, str) or not ref.strip():
+                raise DigitalHumanError("DH production_gen 指针无效")
+            if self._client is not None and self._client.binding["generator"] != ref:
+                self.close()
+            options = dict(options, generator_ref=ref)
+        if self._client is None:
+            self._client = DigitalHumanDraftClient(self.repository, self.instance, timeout=self.timeout, **options)
+            if "generator_ref" in options and self._client.binding["generator"] != options["generator_ref"]:
+                self.close()
+                raise DigitalHumanError("DH 生成器与指定版本不符")
 
     def generate(self, messages: list[ChatMessage], context: list[ChatMessage], *, is_group: bool = False,
                  tick_id: int = 0) -> list[str]:
@@ -291,9 +311,7 @@ class DigitalHumanReplyGenerator:
             online_input["context"] = [online_input["context"][index] for index in retained]
             target_indices = [retained.index(index) for index in target_indices]
             self.last_user_prompt = json.dumps(online_input, ensure_ascii=False)
-            if self._client is None:
-                self._client = DigitalHumanDraftClient(self.repository, self.instance, timeout=self.timeout,
-                                                       **self.runtime_config)
+            self._ensure_client()
             if observed:
                 options = {"target_indices": target_indices} if getattr(self._client, "overlap_review", False) is True else {}
                 response = self._client.draft(online_input, keep_worker_on_request_error=True, **options)

@@ -280,7 +280,11 @@ def main():
                         from src.iteration.versions import judge_dir
                         from src.judge.judge import build_judge
 
-                        info = judge_dir(valid_name(request["judge_ref"]))
+                        if "judge_ref" in request:
+                            info = judge_dir(valid_name(request["judge_ref"]))
+                        else:
+                            from src.iteration.versions import current_judge
+                            info = current_judge("production")
                         judge_ref = info["id"]
                         config_sha256 = sha256_file(info["dir"] / "config.json")
                         result = record.result = dict(judge_ref=judge_ref, config_sha256=config_sha256)
