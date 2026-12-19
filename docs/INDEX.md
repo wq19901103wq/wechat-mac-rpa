@@ -1,13 +1,13 @@
 # 项目文档索引
 
-按问题直达 [离线实验与性能](#experiments)、[回复生成与质量](#reply)、[运行故障与代码定位](#runtime) 或 [历史资料](#history)。运行状态以已有日志和产物为准。执行规则见本机 `AGENTS.md`，测试、回放等验证须由用户明确同意。
+按问题直达 [离线实验与性能](#experiments)、[回复生成与质量](#reply)、[运行故障与代码定位](#runtime) 或 [历史资料](#history)。运行状态以已有日志和产物为准。任务范围内的修改和验证可直接执行，见本机 `AGENTS.md`。
 
 <a id="maintenance"></a>
 ## 文档分工与维护位置
 
 | 内容 | 放在哪里 |
 | --- | --- |
-| RPA 执行规则与授权 | 本机 [AGENTS.md](../AGENTS.md)。 |
+| RPA 执行规则 | 本机 [AGENTS.md](../AGENTS.md)。 |
 | 贡献、修改文档与更新 SOP | [贡献指南](../CONTRIBUTING.md) · [SOP 更新规则](../AGENTS.md#修改流程) |
 | Judge、Gen 的迭代与晋级规则 | [现行 SOP 入口](03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop)。数据、版本和参数由相应入口的清单及配置维护。 |
 | 离线运行设置 | [配置来源与改动联动表](03-guides/RPA_OFFLINE_EXPERIMENTS.md#config-sources) 索引并发、缓存和续跑配置。文档链接实际读取的配置，确需分别维护时才列出联动位置。 |
