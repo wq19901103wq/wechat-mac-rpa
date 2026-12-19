@@ -117,3 +117,8 @@ Judge 分数仅供参考；已有实际改善时按授权采用，不反复追�
 ## U22 群聊 Gen 暂缓图片选题
 
 现阶段从文字群聊选迭代方向，图片相关方向暂缓。已有回复要求见 [U14](#u14)，历史案例从[图片不可见](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#unseen-image)进入。[用户原话](../../../data/reply-quality-knowledge/USER_SOURCES.md#c40)
+
+<a id="u23"></a>
+## U23 区分 fsjev 和 judgejev
+
+`fsjev` 指给 few-shot 历史示例排序的模型。`judgejev` 指判断回复更像真人还是 AI 的模型。实验和汇报沿用这两个名称。两者都能用于选稿时，写明实际使用的模型和版本。[用户纠正与命名](../../../data/reply-quality-knowledge/USER_SOURCES.md#c138-fsjev)
