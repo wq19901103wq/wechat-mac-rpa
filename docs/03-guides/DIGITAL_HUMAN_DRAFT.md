@@ -153,7 +153,7 @@ FROM reply_steps WHERE trace_id = :trace_id ORDER BY started_at;
 
 ## 历史隐私检查工具
 
-用户明确同意具体检查时使用。授权口径见 [项目规则](../../AGENTS.md)。
+提交前可用此工具检查暂存区，参见[项目规则](../../AGENTS.md)。
 
 ```bash
 .venv/bin/python scripts/check_privacy.py --staged
