@@ -198,6 +198,8 @@
 <a id="e13"></a>
 ## E13 群聊 Gen 迭代与错例
 
+2026-12-19 减少复述和总结的群聊试点。20 对开发题中，现用版有 4 题被判存在无效复述或总结，增加删减提示后改善 1 题。按上下文复核，新版 5 胜、2 负、13 平。固定 Judge 仅 1 题可复用同文判定，未统计整体识别率。保留现用版。[开发题对照及判据（本机）](../../../data/reply-quality-20261219/group-echo/development/review.md) · [原稿删减试验（本机）](../../../data/reply-quality-20261219/group-echo/local/review.md)
+
 漏答已采用的改动是 `g-0243` 的群聊请教先答实际问题。安排确认、优先答明确提问和同话题追问各有独立结果，现有记录未估算整体漏答率。[漏答迭代与采用记录](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#missed-answers)
 
 2026-12-12 群聊生成模型试点仅切换 `deepseek-v4.1-flash` 至 `doubao-seed-2.1-turbo`。7 题有效配对，0 胜、0 负、7 平，两版均有 6/7 被 Judge 识别为 AI。4 道原错例修正 1 道，3 道边界题保留核心交流动作 2 道，均无判定翻转。保留 `g-0243`，候选结束在小试点。[本机轮次记录](../../../data/reply-quality-knowledge/GROUP_ITERATION_CASES.md#idea-20261212-model-and-effort)
