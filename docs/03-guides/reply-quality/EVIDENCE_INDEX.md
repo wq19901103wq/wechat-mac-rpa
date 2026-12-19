@@ -199,7 +199,10 @@
 ## E13 群聊 Gen 迭代与错例
 
 <a id="c140"></a>
-2026-12-19 [多策略生成与统一选稿](USER_REQUIREMENTS.md#u24)。本机 Qwen2.5-7B 用相同四组示例，比较普通四稿与保留原稿、另三稿分别尝试好奇追问、本人看法和顺势质疑的组合。20 道群私开发题有 19 道齐稿。按上下文逐稿复核，多策略相对普通四稿用独立 judgejev C135 选时 3 胜 3 负 13 平，用 fsjev 选时 4 胜 1 负 14 平。14 道适用的齐稿题中仅 1 道新增贴切主动稿。直接排除照搬示例的整稿也会误删正常短应答。未在现用 DeepSeek 上重跑主动提示，未做正式 judgejev 评分，保留现用版。[本机判据与结果](../../../data/reply-quality-20261219/multi-strategy/review.md) · [已有 DeepSeek 开发稿补看](../../../data/reply-quality-20261219/multi-strategy/extra.md)
+2026-12-19 [多策略生成与统一选稿](USER_REQUIREMENTS.md#u24)。固定四组示例，比较普通四稿与保留原稿、另三稿分别尝试好奇追问、本人看法和顺势质疑的组合。20 道群私开发题按上下文逐稿复核，分别统计候选里有没有贴切的主动回复、最终有没有选中。
+
+- 本机 Qwen2.5-7B 有 19 道齐稿。多策略相对普通四稿用独立 judgejev C135 选时 3 胜 3 负 13 平，用 fsjev 选时 4 胜 1 负 14 平。14 道适用的齐稿题中仅 1 道新增贴切主动稿。直接排除照搬示例的整稿也会误删正常短应答。[本机判据与结果](../../../data/reply-quality-20261219/multi-strategy/review.md) · [已有 DeepSeek 稿补看](../../../data/reply-quality-20261219/multi-strategy/extra.md)
+- 同批 DeepSeek V4.1 Flash 的 20 道题四稿齐全。15 道适合主动接话的题中，至少一稿贴切主动的题数从 10 增到 13。独立 judgejev C135 选中数从 6 到 6，fsjev 从 6 到 7。按上下文复核，两组分别为 1 胜 5 负 14 平、2 胜 2 负 16 平。正式 judgejev 直接比较两种策略的选中稿，分别为 4 胜 12 负 4 平、3 胜 9 负 8 平。保留现用版。[同款模型复测与逐题依据（本机）](../../../data/reply-quality-20261219/multi-strategy/deepseek/review.md)
 
 2026-12-19 减少复述和总结的群聊试点。20 对开发题中，现用版有 4 题被判存在无效复述或总结，增加删减提示后改善 1 题。按上下文复核，新版 5 胜、2 负、13 平。固定 Judge 仅 1 题可复用同文判定，未统计整体识别率。保留现用版。[开发题对照及判据（本机）](../../../data/reply-quality-20261219/group-echo/development/review.md) · [原稿删减试验（本机）](../../../data/reply-quality-20261219/group-echo/local/review.md)
 
