@@ -38,6 +38,7 @@
 | 工具结果、跨轮、上一句知道下一句不知道 | [U09](USER_REQUIREMENTS.md#u09)、[P05](PITFALLS.md#p05) |
 | few-shot、本人示例、同一朋友、情境错配 | [U10](USER_REQUIREMENTS.md#u10)、[G03](GENERATION.md#g03)、[P03](PITFALLS.md#p03)、[E06](EVIDENCE_INDEX.md#e06) |
 | fsjev、judgejev、选例与判别模型命名 | [U23](USER_REQUIREMENTS.md#u23) |
+| 多策略生成、主动接话与选稿 | [U24](USER_REQUIREMENTS.md#u24)、[多策略开发试点](EVIDENCE_INDEX.md#c140) |
 | 完整提示、新旧规则、冲突、合并 | [E08](EVIDENCE_INDEX.md#e08)、[P10](PITFALLS.md#p10) |
 | 正常追问、提议、情绪回应、误拦 | [B02](REVIEW_BOUNDARIES.md#b02)、[E01](EVIDENCE_INDEX.md#e01) |
 | 本人手发、机器人代发、答案泄漏 | [G05](GENERATION.md#g05)、[P04](PITFALLS.md#p04) |

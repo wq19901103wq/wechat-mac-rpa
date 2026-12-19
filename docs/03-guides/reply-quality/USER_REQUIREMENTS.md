@@ -122,3 +122,8 @@ Judge 分数仅供参考；已有实际改善时按授权采用，不反复追�
 ## U23 区分 fsjev 和 judgejev
 
 `fsjev` 指给 few-shot 历史示例排序的模型。`judgejev` 指判断回复更像真人还是 AI 的模型。实验和汇报沿用这两个名称。两者都能用于选稿时，写明实际使用的模型和版本。[用户纠正与命名](../../../data/reply-quality-knowledge/USER_SOURCES.md#c138-fsjev)
+
+<a id="u24"></a>
+## U24 多种策略分别生成回复，再统一选稿
+
+后续 Gen 的方向是让多种策略各自生成候选，再从中选出最适合当前对话的一份。具体策略、候选数量和选稿器仍在试验中。[用户原话](../../../data/reply-quality-knowledge/USER_SOURCES.md#c140) · [开发试点](EVIDENCE_INDEX.md#c140)
