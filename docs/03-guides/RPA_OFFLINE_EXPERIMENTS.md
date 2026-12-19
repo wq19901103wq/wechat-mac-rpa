@@ -7,6 +7,8 @@
 <a id="iteration-sop"></a>
 ## 现行 SOP 入口
 
+涉及 JEV 时按[命名约定](reply-quality/USER_REQUIREMENTS.md#u23)写明 `fsjev` 或 `judgejev`。选稿实验分别记录排序模型和评价依据。
+
 从本机 `config/digital_human.json` 的 `repository` 定位 Digital Human 工作区，打开该工作区的 `docs/`。表中快捷链接对应两个仓库相邻的布局。先查[历史迭代记录](../INDEX.md#iteration-history)，再从[实例指针和 Data 清单](#current-experiment-data)读取本轮版本和题集。依据 [RPA 项目规则](../../AGENTS.md)，在任务范围内可直接进行测试、回放、复核或评测。
 
 每轮迭代按四阶段拆分（获取 idea → 实现 idea → 实验流程 → 复盘）：
