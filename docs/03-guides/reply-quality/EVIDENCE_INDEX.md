@@ -219,6 +219,17 @@
 <a id="scenario-skills-confirmed-human"></a>
 2026-12-20 3 个接话场景 skill 按 2026-04 前确定真人语料重写 + 确定真人参照两臂小样本对照（本机）。用户指出上一轮 `human_reply`（线上 500 抽样的下一条自己消息）非真人、skill 也不对，口径「2026年4月之前的确定都是真人」。确定真人 = fewshot_pool 中 `source_provenance=before_automation_cutoff` 且时间戳早于 2026-04-01 00:00 +08:00（99,016 行；`explicit_human_marker` 560 行未用）；关键词命中 market_move_banter 427、red_packet_treat 211、personal_gossip 924、ai_bot_persona 1（噪声，维持不回复）。重写 3 个样例文件（17/18/15 例）与 3 个 `rules_plus` SKILL.md 的 behavior_delta/接话要点（路由 description/summary/include/exclude 未动；personal_gossip 删单身期旧答，改已结婚 2025 国庆泰州、不准备生娃），候选分支 `feat/scenario-reply-skills` 同步（05dbdd3）。预注册 [confirmed_human_small_plan.md](../../../data/skills/reply-scenario-skills/confirmed_human_small_plan.md)：确定真人行机械过滤 + 样例泄漏剔除得候选 355/174/837，SkillRouter（23 条 manifest）只路由 2025+ 优先档 264 行，路由首位命中 25/5/18，每 skill 抽 5 题共 15 题（全部优先档，seed 20261220）；两臂同 `deepseek-v4-flash`，基线 19 manifest 自然路由（casual_chat 9、group_banter 4、receiving_share 1、cooling_profit_guess 1），候选 22 manifest 强制目标 skill；注入 15/15、`<active_skill>` 15/15、技术失败 0；两臂均出稿 14、仅基线空 1（chs_010）。15 题原始案例（确定真人回复 = 2026-04-01 前 fewshot_pool `reply` 原样）整批交用户本人判断。用户随后要求「你用2b jev先判断下哪个更像呢」：用 C135 独立版 judgejev 2B（`jev-2b-standalone/judge.py`，本机无外部特征；正式 judgejev 需外部 Luna 共享特征未运行）对同上下文打分 human/base/cand 三稿，14 题配对候选 10 胜、基线 4 胜、0 平，候选−基线均差 +7.73（分 skill market_move_banter 3–2、red_packet_treat 3–1 另 chs_010 仅候选出稿、personal_gossip 4–1；基线胜 chs_004/005/006/011）；确定真人参照 15/15 高于两臂；chs_010 基线空稿无法打分（候选单稿 −30.90，单稿绝对分未校准）。只记 2B judgejev 分数，不做 AI 风格判断，最终仍由用户本人看原始案例判断；按用户选择卡要求整理 15 题并排对照页（上下文/确定真人原话/基线稿/候选稿/2B 判定）并以签名链接发给本人，待本人拍板三场景是否推上线；用户看对照页后判断「实际不太行」（2026-12-20），三场景未推上线；未改生产 `skills/` 与 config。[原始案例（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_cases.md) · [15 题并排对照页（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_compare.md) · [2B judgejev 逐题分（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_jev.json) · [复盘（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_review.md)
 
+<a id="recent-wiki-c159"></a>
+### 2026-12-21 · 从同群历史预先提取近况，再判断是否值得分享
+
+接续 [C158](#scenario-initiative-c158)。从 d-0018 开发样本按来话和已有记录选 7 个群的 11 段，7 段预期能补充，4 段检查能否收住。火山 DeepSeek V4.1 Flash 先看人工筛过的 59 条脱敏历史片段，标出 24 条本人自述和 9 条其他人自述。其余参与者的记录没有进入本人选材或起草。对照现用 s-0006 的直接证据，未找到所选 59 个消息 ID 的引用，不能据此排除同义材料。
+
+[离线近况索引](../../../scripts/experiments/recent_wiki.py)保留原始归属和时间。候选只取已审阅的本人同群原话，排除目标窗口和过期资料。使用 g-0243 的基础人设和群聊场景，温度 0。同一简化起草提示，只有是否提供一条近况不同。首轮按主题取最近一条，适用题送达 6/7，主评正确补充 1/7。第二轮只改为根据对话选择原句编号或放弃，送达 7/7，正确补充 2/7。送达不保证材料有用。复测复用原稿，仅新增 5 份草稿。
+
+两轮相对无近况对照，主评各 3 胜 3 负 5 平，整稿合适数分别为 8→7、8→6。独立复核为 3 胜 2 负 6 平、3 胜 1 负 7 平。复核把部分追问计入近况，两种口径分开。对旧状态能否沿用也有分歧。人工选窗、简化输入、同题复测，未验证全流程或线上收益。未达预设门槛，未扩量，未写入生产 Wiki 或改变线上生成。
+
+[本机方案](../../../data/skills/reply-scenario-skills/history_v8/plan.md) · [策略执行与逐题翻转](../../../data/skills/reply-scenario-skills/history_v8/review.md) · [对照页](../../../data/skills/reply-scenario-skills/history_v8/coverage.html) · [用户意见](../../../data/reply-quality-knowledge/USER_SOURCES.md#c159) · [隔离测试](../../../src/tests/test_recent_wiki.py)
+
 <a id="scenario-initiative-c158"></a>
 ### 2026-12-21 · 接话时能否顺带补充一件具体的事
 
