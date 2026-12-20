@@ -219,6 +219,34 @@
 <a id="scenario-skills-confirmed-human"></a>
 2026-12-20 3 个接话场景 skill 按 2026-04 前确定真人语料重写 + 确定真人参照两臂小样本对照（本机）。用户指出上一轮 `human_reply`（线上 500 抽样的下一条自己消息）非真人、skill 也不对，口径「2026年4月之前的确定都是真人」。确定真人 = fewshot_pool 中 `source_provenance=before_automation_cutoff` 且时间戳早于 2026-04-01 00:00 +08:00（99,016 行；`explicit_human_marker` 560 行未用）；关键词命中 market_move_banter 427、red_packet_treat 211、personal_gossip 924、ai_bot_persona 1（噪声，维持不回复）。重写 3 个样例文件（17/18/15 例）与 3 个 `rules_plus` SKILL.md 的 behavior_delta/接话要点（路由 description/summary/include/exclude 未动；personal_gossip 删单身期旧答，改已结婚 2025 国庆泰州、不准备生娃），候选分支 `feat/scenario-reply-skills` 同步（05dbdd3）。预注册 [confirmed_human_small_plan.md](../../../data/skills/reply-scenario-skills/confirmed_human_small_plan.md)：确定真人行机械过滤 + 样例泄漏剔除得候选 355/174/837，SkillRouter（23 条 manifest）只路由 2025+ 优先档 264 行，路由首位命中 25/5/18，每 skill 抽 5 题共 15 题（全部优先档，seed 20261220）；两臂同 `deepseek-v4-flash`，基线 19 manifest 自然路由（casual_chat 9、group_banter 4、receiving_share 1、cooling_profit_guess 1），候选 22 manifest 强制目标 skill；注入 15/15、`<active_skill>` 15/15、技术失败 0；两臂均出稿 14、仅基线空 1（chs_010）。15 题原始案例（确定真人回复 = 2026-04-01 前 fewshot_pool `reply` 原样）整批交用户本人判断。用户随后要求「你用2b jev先判断下哪个更像呢」：用 C135 独立版 judgejev 2B（`jev-2b-standalone/judge.py`，本机无外部特征；正式 judgejev 需外部 Luna 共享特征未运行）对同上下文打分 human/base/cand 三稿，14 题配对候选 10 胜、基线 4 胜、0 平，候选−基线均差 +7.73（分 skill market_move_banter 3–2、red_packet_treat 3–1 另 chs_010 仅候选出稿、personal_gossip 4–1；基线胜 chs_004/005/006/011）；确定真人参照 15/15 高于两臂；chs_010 基线空稿无法打分（候选单稿 −30.90，单稿绝对分未校准）。只记 2B judgejev 分数，不做 AI 风格判断，最终仍由用户本人看原始案例判断；按用户选择卡要求整理 15 题并排对照页（上下文/确定真人原话/基线稿/候选稿/2B 判定）并以签名链接发给本人，待本人拍板三场景是否推上线；用户看对照页后判断「实际不太行」（2026-12-20），三场景未推上线；未改生产 `skills/` 与 config。[原始案例（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_cases.md) · [15 题并排对照页（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_compare.md) · [2B judgejev 逐题分（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_jev.json) · [复盘（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_review.md)
 
+<a id="scenario-skills-history-review"></a>
+### 2026-12-20 · 11 类接话场景的历史重写与复核
+
+**保留候选，未上线。** [上一轮](#scenario-skills-confirmed-human)的草稿常把不同互动写成同一种玩笑。本轮区分话头、对象和实际接法，修改路由器读的摘要及生成时读的正文。下表链接是实测的候选文件，放在文档目录，生产 `skills/` 和配置不变。
+
+频次按最后一条来话和至多两条前文自动归类，不给分类器后续回复。线上 500 条来自同一个群，历史两列是从有真人回复的文字对话中分别抽样。分类可能误判，宽泛的话题数只帮助选题，不能当作应答数或技能覆盖率。
+
+| 话题与候选规则 | 单群 500 | 历史群聊 100 | 历史私聊 100 | 复测命中 / 目标题 |
+| --- | ---: | ---: | ---: | ---: |
+| [盘面行情](skill-candidates/market_move_banter/SKILL.md) | 75 | 5 | 4 | 3/3 |
+| [熟人打趣](skill-candidates/familiar_teasing/SKILL.md) | 73 | 14 | 7 | 1/3 |
+| [买卖与持仓](skill-candidates/trade_timing_banter/SKILL.md) | 58 | 3 | 0 | 3/3 |
+| [个人盈亏和收入](skill-candidates/profit_and_loss_chat/SKILL.md) | 57 | 4 | 8 | 3/3 |
+| [感情与家庭，限问本人](skill-candidates/personal_gossip/SKILL.md) | 44 | 3 | 4 | 3/3 |
+| [资讯与观点](skill-candidates/news_opinion/SKILL.md) | 39 | 7 | 7 | 2/3 |
+| [近况与约见](skill-candidates/daily_plans/SKILL.md) | 35 | 8 | 14 | 3/3 |
+| [吃喝、出游与消费体验](skill-candidates/food_travel_spend/SKILL.md) | 34 | 8 | 7 | 3/3 |
+| [红包和请客](skill-candidates/red_packet_treat/SKILL.md) | 17 | 2 | 2 | 3/3 |
+| [工作近况与去留](skill-candidates/work_updates/SKILL.md) | 17 | 16 | 25 | 3/3 |
+| [房子与落户](skill-candidates/housing_hukou/SKILL.md) | 2 | 13 | 6 | 3/3 |
+
+- 按本人确认的时间范围，从 `d-online-20261106b` 的 `fewshot_pool` 核实 2026-04-01 零点（北京时间）前的完整回合，保留 105 段接法和 27 段反例。追溯时发现一段补充住房样例与旧题共用上文，已替换。最终样例、旧 15 题和这次 37 题间没有共用的消息 ID。被叫 AI 时沿用此前候选的静默规则。
+- 同题比较 17 道开发题和 20 道历史题，使用 RPA C0 入口、同一 `deepseek-v4-flash` 和相同的三条例子。两版都保留原清单和静默候选，只有新版增加上表 11 份候选。实际自然单选，检查首次生成请求内的全文。首测 26/33 命中，修改后同题 30/33，4 道反例均正确排除。30 道命中中完整做到预期且接话合适 4 道，部分做到 12 道，未做到 14 道。
+- 逐题复核按交流作用、对象和事实判断。新版较好 9 题，原版较好 7 题，相当 20 题，难判 1 题。新版单稿合适 7 题（包括两道反例），有保留 17 题，不合适 13 题。主要问题是接错人物、替本人断言当时的状态，以及强行续梗。
+- 复测两边都出稿 33 题，独立版 2B judgejev 偏向新版 14 题、原版 15 题、平 4 题。复核有明确偏向的 16 题中有 8 题与该分数相反。复核已看过原回答和部分分数。每类仅 3 题且同题修订，不能据此宣称独立提升。
+
+[本机复盘与来源](../../../data/skills/reply-scenario-skills/history_v3/review.md) · [37 题对照页](../../../data/skills/reply-scenario-skills/history_v3/cases.local.html) · [用户意见](../../../data/reply-quality-knowledge/USER_SOURCES.md#c154)
+
 <a id="c139-quality"></a>
 2026-12-19 [不同 few-shot 四选一的接话质量复核（本机）](../../../data/reply-quality-20261219/best-of-fewshot/c135/quality-check/review.md)。40 道群私开发题中，独立版 judgejev C135 换稿 29 题。正式 judgejev 与选稿器共用 2B 适配器，判 27 胜 2 负。按上文匿名复核，8 题改善、7 题退步、11 题相当、2 题各有得失、1 题难判。换稿前后各有 23 稿可用，保留现用版。
 
