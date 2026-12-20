@@ -71,3 +71,27 @@ def test_batch_does_not_mix_audiences_or_repeat_a_message():
             wiki.extraction_request([excerpt(), second])
         with pytest.raises(ValueError):
             wiki.index_batch([excerpt(), second], [label(0), label(1)])
+
+
+def test_prior_messages_scopes_before_limiting_and_preserves_implicit_subjects():
+    earlier = excerpt(timestamp=2000 - 604800, text="前天打了两场球")
+    later = excerpt(timestamp=1199, message_id="later", text="今天下雨没去")
+    rows = [later, earlier]
+    for i, changes in enumerate([
+        {"group": "two"}, {"author": "friend"}, {"is_self": False}, {"approved": False},
+        {"withdrawn_at": 2000}, {"timestamp": 1200}, {"timestamp": 2001},
+        {"timestamp": 2000 - 604801}, {"text": "晚饭"}, {"text": " "},
+    ]):
+        rows.append(excerpt(message_id=str(i), **changes))
+    rows.append(excerpt(message_id="overlap"))
+    assert wiki.prior_messages(rows, **scope()) == [earlier, later]
+    assert wiki.prior_messages(rows, **scope(), limit=1) == [later]
+    assert wiki.prior_messages(rows, **scope(), limit=0) == []
+    with pytest.raises(ValueError):
+        wiki.prior_messages([earlier, earlier], **scope())
+
+
+def test_prior_messages_only_use_withdrawals_known_at_the_time():
+    row = excerpt(withdrawn_at=2001)
+    assert wiki.prior_messages([row], **scope()) == [row]
+    assert wiki.prior_messages([row], **dict(scope(), owner="")) == []
