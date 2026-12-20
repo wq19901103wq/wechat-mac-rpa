@@ -219,6 +219,16 @@
 <a id="scenario-skills-confirmed-human"></a>
 2026-12-20 3 个接话场景 skill 按 2026-04 前确定真人语料重写 + 确定真人参照两臂小样本对照（本机）。用户指出上一轮 `human_reply`（线上 500 抽样的下一条自己消息）非真人、skill 也不对，口径「2026年4月之前的确定都是真人」。确定真人 = fewshot_pool 中 `source_provenance=before_automation_cutoff` 且时间戳早于 2026-04-01 00:00 +08:00（99,016 行；`explicit_human_marker` 560 行未用）；关键词命中 market_move_banter 427、red_packet_treat 211、personal_gossip 924、ai_bot_persona 1（噪声，维持不回复）。重写 3 个样例文件（17/18/15 例）与 3 个 `rules_plus` SKILL.md 的 behavior_delta/接话要点（路由 description/summary/include/exclude 未动；personal_gossip 删单身期旧答，改已结婚 2025 国庆泰州、不准备生娃），候选分支 `feat/scenario-reply-skills` 同步（05dbdd3）。预注册 [confirmed_human_small_plan.md](../../../data/skills/reply-scenario-skills/confirmed_human_small_plan.md)：确定真人行机械过滤 + 样例泄漏剔除得候选 355/174/837，SkillRouter（23 条 manifest）只路由 2025+ 优先档 264 行，路由首位命中 25/5/18，每 skill 抽 5 题共 15 题（全部优先档，seed 20261220）；两臂同 `deepseek-v4-flash`，基线 19 manifest 自然路由（casual_chat 9、group_banter 4、receiving_share 1、cooling_profit_guess 1），候选 22 manifest 强制目标 skill；注入 15/15、`<active_skill>` 15/15、技术失败 0；两臂均出稿 14、仅基线空 1（chs_010）。15 题原始案例（确定真人回复 = 2026-04-01 前 fewshot_pool `reply` 原样）整批交用户本人判断。用户随后要求「你用2b jev先判断下哪个更像呢」：用 C135 独立版 judgejev 2B（`jev-2b-standalone/judge.py`，本机无外部特征；正式 judgejev 需外部 Luna 共享特征未运行）对同上下文打分 human/base/cand 三稿，14 题配对候选 10 胜、基线 4 胜、0 平，候选−基线均差 +7.73（分 skill market_move_banter 3–2、red_packet_treat 3–1 另 chs_010 仅候选出稿、personal_gossip 4–1；基线胜 chs_004/005/006/011）；确定真人参照 15/15 高于两臂；chs_010 基线空稿无法打分（候选单稿 −30.90，单稿绝对分未校准）。只记 2B judgejev 分数，不做 AI 风格判断，最终仍由用户本人看原始案例判断；按用户选择卡要求整理 15 题并排对照页（上下文/确定真人原话/基线稿/候选稿/2B 判定）并以签名链接发给本人，待本人拍板三场景是否推上线；用户看对照页后判断「实际不太行」（2026-12-20），三场景未推上线；未改生产 `skills/` 与 config。[原始案例（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_cases.md) · [15 题并排对照页（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_compare.md) · [2B judgejev 逐题分（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_jev.json) · [复盘（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_review.md)
 
+<a id="scenario-skills-routing"></a>
+### 2026-12-20 · 线上来话按话题和互动方式回放
+
+沿用[校订试点](#scenario-skills-edit)的 11 类候选及原清单。用真实进入生成的 411 次线上请求，合并同批重试为 369 批（一个群 356、两个私聊 13）。单选和拆分均用 `deepseek-v4-flash` 离线回放相同输入。生产 DH 未挂载这批候选。生成前的系统消息类型错误另列，不按失败重试次数计入分母。
+
+- 单选命中 57 批，拆分首版 128 批。首版把泛吐槽和群友互逗误当熟人打趣，收紧对象后命中 114 批。76 批有具体话题，45 批有熟人打趣，重叠 7 批。复核双方所有命中，完整选对从 42 到 79 批。最终另有 1 批部分选对，17 批误选，17 批难判。逐项复核包含已知样本，不能作为独立评测。
+- 修改后另抽 100 个群聊回合，判定 28 条信息不足。其余 72 条完整选对从 7 到 14，误选从 3 到 7。小范围同稿校订 17 组仅两组结果不同，不能推断回复质量同比提升。保留离线候选，未进固定验收，未启用线上路由。
+
+[回放入口](../../../scripts/experiments/README.md#scenario-routing) · [本机方案](../../../data/skills/reply-scenario-skills/history_v5/plan.md) · [本机逐条记录](../../../data/skills/reply-scenario-skills/history_v5/review.md) · [覆盖明细](../../../data/skills/reply-scenario-skills/history_v5/coverage.html) · [用户意见](../../../data/reply-quality-knowledge/USER_SOURCES.md#c156)
+
 <a id="scenario-skills-edit"></a>
 ### 2026-12-20 · 历史接话校订试点
 

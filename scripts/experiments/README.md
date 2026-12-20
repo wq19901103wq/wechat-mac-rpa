@@ -12,3 +12,13 @@ Older experiments are kept under `legacy/` for reference. Review their dependenc
 [revision_messages 与 revised_draft](scenario_revision.py) 负责构造校订请求和读取输出。传入截点前的消息（`sender`、`text`、`is_self`、`timestamp`）、原稿字符串列表和群聊标志。`self_names` 只给已核实的本人称呼。`behavior` 仅取原路由命中的[场景候选](../../docs/03-guides/reply-quality/skill-candidates)的 `behavior_delta` 内容，无对应候选时留空。`examples` 用原稿当时已拿到的历史示例。禁止加入同题真人答复或后续内容。
 
 试点使用同一模型额外校订一次，温度 0、最多 320 tokens。保留原稿、原始响应和失败项。解析失败不算主动沉默。配对评审先隐藏版本、真人答复与分数，按上下文判断后再揭盲。分开统计实际改写、无需介入、仍待本人、普通回复误删及单稿合适数。[记录](../../docs/03-guides/reply-quality/EVIDENCE_INDEX.md#scenario-skills-edit)
+
+<a id="scenario-routing"></a>
+## 线上来话的离线路由回放
+
+用 [scenario_routing.py](scenario_routing.py) 对比上轮的单选与话题、互动方式分别选择。两侧使用同一清单、聊天类型、来话末句和至多三条文字上文。当前输入为空时沿用当时已有的图片描述。把脱敏后的本人发言人标为“我”，不能替换正文里的普通代词。
+
+1. 按线上生成请求的聊天和来话序列（首次观察时间、发送者、内容、类型）合并重试。保留静默和失败批次。未进入生成的错误单列，不能按重试次数折算成来话。
+2. 将单选的技能清单和输入交给 `routing_messages(manifest, text, history, group=...)`。一轮返回的话题和互动经 `parse_route(raw, manifest)` 校验。每批最多选一个具体话题和一个熟人打趣，统计 11 类时取并集。普通方式、旧技能及 AI 身份静默均不计。解析失败单列。
+3. `revision_behavior(route, rules)` 接收 11 个名称到各自 `behavior_delta` 正文的映射。返回 `None` 表示身份静默，跳过校订并保留空稿。其他返回值原样传给 `revision_messages` 的 `behavior`。这一路只供离线对照。
+4. 先隐藏路由标注适用性，再查两侧增减。多选中只要有一项不适用就不算完全正确。报告群私分布、覆盖、误选、未知、双方均未选中的漏例和实际改稿。历史数据的回放覆盖率与生产加载、回复率分别记录。见[试点](../../docs/03-guides/reply-quality/EVIDENCE_INDEX.md#scenario-skills-routing)。
