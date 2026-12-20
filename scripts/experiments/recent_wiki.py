@@ -20,6 +20,22 @@ def _check_batch(excerpts):
         raise ValueError("duplicate source")
 
 
+def prior_messages(excerpts, *, group, owner, start, cutoff, context, excluded, limit=20):
+    """Return a chronological window of approved raw lines for selection, not assertions."""
+    if not group or not owner or not context or start > cutoff or limit <= 0:
+        return []
+    rows = [
+        r for r in excerpts
+        if r["group"] == group and r["author"] == owner and r["is_self"] is True
+        and r["approved"] is True and r["message_id"] and r["message_id"] not in excluded
+        and r["text"].strip() and r["text"] not in context
+        and cutoff - 604800 <= r["timestamp"] < start - 300
+        and (r.get("withdrawn_at") is None or r["withdrawn_at"] > cutoff)
+    ]
+    _check_batch(rows)
+    return sorted(rows, key=lambda r: r["timestamp"])[-limit:]
+
+
 def extraction_request(excerpts):
     """Only a pre-screened source batch, without the target turn or speaker identities."""
     _check_batch(excerpts)
