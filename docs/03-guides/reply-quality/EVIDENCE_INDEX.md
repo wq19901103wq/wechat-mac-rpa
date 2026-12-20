@@ -207,6 +207,9 @@
 <a id="scenario-skills-effect-new"></a>
 2026-12-20 4 个新接话场景 skill 回复效果配对实验（本机）。预注册 [new_skills_plan.md](../../../data/skills/reply-scenario-skills/new_skills_plan.md)（含看到任何质量分前登记的扩展题池修订）。两臂同用 `deepseek-v4-flash`：基线 = 10 原 skill + 9 候选（19 条 manifest，自然路由），候选 = 23 条 manifest 并强制注入命中目标新 skill。主池 d-0018 dev_pool 1,000 题首位命中新 skill 19 题（1.9%：personal_gossip 10、red_packet_treat 4、market_move_banter 4、ai_bot_persona 1），注入 19/19、`<active_skill>` 19/19、技术失败 0；两臂均出稿 9 题，候选胜 1、基线胜 8（11.1%，净 −7，双侧符号检验 p=0.039，方向为基线胜）；真人 > 基线 8/9。扩展池 `gen_optimization` 1,000 题（未封存）命中 24 题（2.4%：red_packet_treat 11、market_move_banter 11、personal_gossip 2），注入 24/24，两臂均出稿 16 题，候选胜 8、基线胜 8（50.0%，p=1.0）；真人 > 基线 18/18。预注册 E2 两池均不成立 → 4 个新 skill 不合入 `skills/`，留在候选分支 `feat/scenario-reply-skills`；逐 skill 合并配对 personal_gossip 1/5、red_packet_treat 4/9 为负，market_move_banter 3/2、ai_bot_persona 1/0 证据不足。[复盘（本机）](../../../data/skills/reply-scenario-skills/new_skills_review.md)
 
+<a id="scenario-skills-online-small"></a>
+2026-12-20 4 个新接话场景 skill 线上小样本配对验证（本机）。预注册 [online_small_plan.md](../../../data/skills/reply-scenario-skills/online_small_plan.md)。线上 500 抽样先剔除与 4 个新 skill 样例精确匹配的 29 题，再按档位每个新 skill 抽 5 题共 20 题（17 题带真实真人回复）；两臂同用 `deepseek-v4-flash`：基线 = 10 原 skill + 9 候选（19 条 manifest，自然路由），候选 = 23 条 manifest 并强制注入对应新 skill。注入 20/20、`<active_skill>` 20/20、技术失败 0；两臂均出稿 11 题，候选胜 6、基线胜 5（54.5%，净 +1，双侧符号检验 p=1.0）；仅候选出稿 4 题、仅基线出稿 1 题、两臂均空 4 题。judgejev 2B 校准未过（真人 > 基线 7/12 = 58.3% < 60%），分数只作参考；逐条人工对照配对题候选更像本人 3、基线更像本人 5、相当 3。预注册 E2 方向为正但不显著、E3 不通过 → 证据不足，不推全；4 个新 skill 保留在候选分支 `feat/scenario-reply-skills`，不合入 `skills/`。[复盘（本机）](../../../data/skills/reply-scenario-skills/online_small_review.md)
+
 <a id="c139-quality"></a>
 2026-12-19 [不同 few-shot 四选一的接话质量复核（本机）](../../../data/reply-quality-20261219/best-of-fewshot/c135/quality-check/review.md)。40 道群私开发题中，独立版 judgejev C135 换稿 29 题。正式 judgejev 与选稿器共用 2B 适配器，判 27 胜 2 负。按上文匿名复核，8 题改善、7 题退步、11 题相当、2 题各有得失、1 题难判。换稿前后各有 23 稿可用，保留现用版。
 
