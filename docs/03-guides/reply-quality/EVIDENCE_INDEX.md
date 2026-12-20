@@ -219,6 +219,40 @@
 <a id="scenario-skills-confirmed-human"></a>
 2026-12-20 3 个接话场景 skill 按 2026-04 前确定真人语料重写 + 确定真人参照两臂小样本对照（本机）。用户指出上一轮 `human_reply`（线上 500 抽样的下一条自己消息）非真人、skill 也不对，口径「2026年4月之前的确定都是真人」。确定真人 = fewshot_pool 中 `source_provenance=before_automation_cutoff` 且时间戳早于 2026-04-01 00:00 +08:00（99,016 行；`explicit_human_marker` 560 行未用）；关键词命中 market_move_banter 427、red_packet_treat 211、personal_gossip 924、ai_bot_persona 1（噪声，维持不回复）。重写 3 个样例文件（17/18/15 例）与 3 个 `rules_plus` SKILL.md 的 behavior_delta/接话要点（路由 description/summary/include/exclude 未动；personal_gossip 删单身期旧答，改已结婚 2025 国庆泰州、不准备生娃），候选分支 `feat/scenario-reply-skills` 同步（05dbdd3）。预注册 [confirmed_human_small_plan.md](../../../data/skills/reply-scenario-skills/confirmed_human_small_plan.md)：确定真人行机械过滤 + 样例泄漏剔除得候选 355/174/837，SkillRouter（23 条 manifest）只路由 2025+ 优先档 264 行，路由首位命中 25/5/18，每 skill 抽 5 题共 15 题（全部优先档，seed 20261220）；两臂同 `deepseek-v4-flash`，基线 19 manifest 自然路由（casual_chat 9、group_banter 4、receiving_share 1、cooling_profit_guess 1），候选 22 manifest 强制目标 skill；注入 15/15、`<active_skill>` 15/15、技术失败 0；两臂均出稿 14、仅基线空 1（chs_010）。15 题原始案例（确定真人回复 = 2026-04-01 前 fewshot_pool `reply` 原样）整批交用户本人判断。用户随后要求「你用2b jev先判断下哪个更像呢」：用 C135 独立版 judgejev 2B（`jev-2b-standalone/judge.py`，本机无外部特征；正式 judgejev 需外部 Luna 共享特征未运行）对同上下文打分 human/base/cand 三稿，14 题配对候选 10 胜、基线 4 胜、0 平，候选−基线均差 +7.73（分 skill market_move_banter 3–2、red_packet_treat 3–1 另 chs_010 仅候选出稿、personal_gossip 4–1；基线胜 chs_004/005/006/011）；确定真人参照 15/15 高于两臂；chs_010 基线空稿无法打分（候选单稿 −30.90，单稿绝对分未校准）。只记 2B judgejev 分数，不做 AI 风格判断，最终仍由用户本人看原始案例判断；按用户选择卡要求整理 15 题并排对照页（上下文/确定真人原话/基线稿/候选稿/2B 判定）并以签名链接发给本人，待本人拍板三场景是否推上线；用户看对照页后判断「实际不太行」（2026-12-20），三场景未推上线；未改生产 `skills/` 与 config。[原始案例（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_cases.md) · [15 题并排对照页（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_compare.md) · [2B judgejev 逐题分（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_jev.json) · [复盘（本机）](../../../data/skills/reply-scenario-skills/confirmed_human_small_review.md)
 
+<a id="initiative-decisions"></a>
+### 主动接话的方向与结论
+
+按问题查最近的决定。找到原话、原话有用、草稿用得合适和线上效果分开验证。[维护规则](../RPA_OFFLINE_EXPERIMENTS.md#iteration-records)
+
+| 方向与证据 | 当前结论 | 什么时候值得再试 |
+| --- | --- | --- |
+| [真人接话](#scenario-initiative-c158) · [Skill](#fewshot-skill-c162) | 真人会举例、补条件、回到前文。通用动作提示未稳定改善选例。 | 在有材料的题上固定示例，单试一种接法，同时看不应展开的题。 |
+| [个人 Wiki](#initiative-c160) · [近况提取](#recent-wiki-c159) | 人物背景可帮助理解，抽到近况不保证该说。旧资料无法证明当天状态。 | 有能按当时时间、归属、受众核验的新来源，再与原查询比较。 |
+| [同群本人原话](#same-group-c161) | 7 次机会送达 6 次，唯一补出经历的一次是对方本就在问本人。暂不强加近况。 | 找到对方没有直接问本人、又有可分享原话的实际机会。 |
+| [召回池、排序与连发](#fewshot-skill-c162) · [第三例](#fewshot-third-c163) | 重排优势依赖评审口径。强配连发或只换第三例都未证明改善接话。 | 拿到独立的整稿效果证据后再换排序标签。 |
+| [模型、思考深度、选稿与审核](#initiative-c160) | 旧对照条件不同，未见审核普遍删去有用近况的证据。未改模型或审核。 | 同一批输入能定位到具体阶段丢失信息时，只改该阶段。 |
+| [身份与机器人旧话](#group-recall-c164) | 同名不足以证明同人。未标机器人也不证明本人手发。 | 有真实消息 ID 或可验证账号后，再测误认与覆盖。 |
+| [近期、同人、同话题](#group-recall-c164) | 本轮找明确引用时，最近三条优于按末句字词排序。按实际来话检索改变了候选，未证明增益。 | 保留近文，围绕实际来话中具体缺失的信息检索，独立复核有用率。 |
+| [同圈子](#group-recall-c164) | 成员重合只作线索，未据此跨群取用内容。 | 有独立圈子归属依据和分享范围，再测跨群价值。 |
+| [网页搜索与浏览](#public-lookup-c164) | 现用网络入口在本机受地址检查阻断。固定搜索入口能拿到结果，名次无法保证时效。 | 保留地址保护，验证受限的公开查询入口和具体来源，另验通用浏览。 |
+| [行情、天气、交通](#public-lookup-c164) | 固定来源能按时间筛掉旧行情，天气能分实况和预报。地铁网页旧公告不代表当前运行情况。 | 交易时段、停市、换日和接口异常分别验证。有时间明确的交通状态源后再试。 |
+
+<a id="public-lookup-c164"></a>
+### 2026-12-21 · 联网查公开信息
+
+复核 [C158](#scenario-initiative-c158) 的 28 批历史调用，48 次搜索和 2 次浏览均为 ValueError。本机复测 3 次搜索、2 次官网读取，域名解析为非公网地址，原工具在发请求前拒绝。历史记录没有完整异常栈，不能断定每次同因。
+
+另用固定 HTTPS 搜索地址、固定公开关键词和现有解析器，三项均返回结果。首条行情是旧午评，地铁搜索含数月前的停运公告。试用[固定来源工具](../../../scripts/experiments/public_updates.py)，按消息时间和获取时间核对，拿到当天上海实况与香港预报，拦下上个交易日的恒科报价。香港接口一次超时后补测成功。保留原工具的地址检查，未恢复线上通用搜索或浏览。没有把今天网页用于旧题。[测试](../../../src/tests/test_public_updates.py) · [本机证据](../../../data/skills/reply-scenario-skills/history_v13/review.md#web)
+
+<a id="group-recall-c164"></a>
+### 2026-12-21 · 同群主动检索与发言人核验
+
+接续 [C163](#fewshot-third-c163)。用 d-0018 开发集 44 个熟悉群的 600 个时点核实 135 次真人引用，132 次指向原上下文，3 次指向更早的消息。在 64 道可核验窗口内非末条纯文本引用题上，取最近三条找回 55 题，同发言人优先 43 题，要求与末句有字词重合再按时间、同人加权找回 8 题。保留最近两条、仅补第三条为 54 题。只有 3 道更早引用题，无法判断长期检索效果。
+
+另查单群 351 批历史首稿。原工具在 124 批带回早于上文且去重后仍有内容的同群消息，主动检索又在其余批次中的 118 批找到候选。抽 20 组脱敏材料比较第一条新增候选与最近一条，两份独立模型记录均未确认有用的新背景。可核实目标的 285 批中，76 批目标在末条之前。改用目标查询后，182 批有新增候选，再收紧字面条件仅 3 批。未达到出稿条件，未接入线上。
+
+[离线工具](../../../scripts/experiments/group_recall.py) · [测试](../../../src/tests/test_group_recall.py) · [本机方案](../../../data/skills/reply-scenario-skills/history_v13/plan.md) · [逐项复核](../../../data/skills/reply-scenario-skills/history_v13/review.md) · [逐题变化](../../../data/skills/reply-scenario-skills/history_v13/cases.md) · [用户意见](../../../data/reply-quality-knowledge/USER_SOURCES.md#c164)
+
 <a id="fewshot-third-c163"></a>
 ### 2026-12-21 · 固定前两例，只替换最终第三例
 

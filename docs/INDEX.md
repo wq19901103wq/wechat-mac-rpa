@@ -88,4 +88,5 @@
 - 查 RPA 每轮的改动、评测口径与结论。[历史实验账单](03-guides/JUDGE_C0_CANONICAL_WORKFLOW.md#experiment-ledger) · [早期 RPA 实验记录](05-meta/EXPERIMENTS.md)
 - 查 RPA 正式对照、逐题产物和测速。[结果与日志](03-guides/RPA_OFFLINE_EXPERIMENTS.md#results)
 - 按回复问题找过去的案例和实验证据。[案例与实验索引](03-guides/reply-quality/EVIDENCE_INDEX.md)
+- 查主动接话、历史检索、联网查询、Wiki、示例和 Skill 哪些已经试过、哪些值得继续。[方向与结论](03-guides/reply-quality/EVIDENCE_INDEX.md#initiative-decisions)
 - 按漏答、复述、自谦、选例和转述查 Gen 改过什么、是否采用，再找原题和两版回复。[群聊 Gen 迭代与错例](03-guides/reply-quality/EVIDENCE_INDEX.md#e13)

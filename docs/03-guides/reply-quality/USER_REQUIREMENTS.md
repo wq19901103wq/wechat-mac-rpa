@@ -127,3 +127,8 @@ Judge 分数仅供参考；已有实际改善时按授权采用，不反复追�
 ## U24 多种策略分别生成回复，再统一选稿
 
 后续 Gen 的方向是让多种策略各自生成候选，再从中选出最适合当前对话的一份。具体策略、候选数量和选稿器仍在试验中。[用户原话](../../../data/reply-quality-knowledge/USER_SOURCES.md#c140) · [开发试点](EVIDENCE_INDEX.md#c140)
+
+<a id="u25"></a>
+## U25 调研过的方向都要留下结论
+
+回复工具和不同改进方向都可以调研和试验。每个方向应留下可查的结论，后续能沿用前面的工作。找相关消息时考虑近期、同人、同圈子与同话题，兼顾本地记录和网络公开信息。[用户原话](../../../data/reply-quality-knowledge/USER_SOURCES.md#c164) · [检索建议](../../../data/reply-quality-knowledge/USER_SOURCES.md#c163-lookup) · [记录规则](../RPA_OFFLINE_EXPERIMENTS.md#iteration-records)
