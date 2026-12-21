@@ -4,6 +4,12 @@ This directory contains manual experiments and one-off validation scripts. They 
 
 Older experiments are kept under `legacy/` for reference. Review their dependencies and environment variables before running them.
 
+## 根据当前话头选稿和检索
+
+[context_choice.py](context_choice.py) 供 [C182、C183](../../docs/03-guides/reply-quality/EVIDENCE_INDEX.md#initiative-c182) 离线对照。模块不访问聊天库、不发请求。输入为脱敏后的发言人和正文序列。先冻结顺序和编号映射，传入去重并打乱的整稿列表时，`request(turns, candidates)` 要求从 1 开始选编号。用 `parse(obj, len(candidates))` 读取选择，按原映射取稿，不改文案。
+
+`request(turns)` 只生成查询请求，不传历史候选。用 `parse(obj)` 读取关键词，空串表示放弃，返回 `None` 表示格式错误。调用方先按同群、本人手发、可见时间、撤回状态、隐私与题目隔离筛选。再将同一列表分别交给 `retrieve(query, eligible)`，按不同词项的交集数、时间从新到旧取一条。只把原话和时点交给起草，不传查询、选稿理由或评审资料。对照与试验请求相同则复用。
+
 ## 本人纠正与表达习惯
 
 [personal_hints.py](personal_hints.py) 是 [C177–C180](../../docs/03-guides/reply-quality/EVIDENCE_INDEX.md#initiative-c177) 的离线回放。用 `correction(turns)` 取用户要求编号与单条提示，调用 `inject(combined(messages), hint)` 复现三项开发组合。`combined` 来自下文的两项版本。输入 `turns` 为最近至多五句的脱敏（发言人，文本）序列，本人标为“我”。身份标记区分点我、点别人和全体。
