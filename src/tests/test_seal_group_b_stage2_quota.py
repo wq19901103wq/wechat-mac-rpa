@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from scripts import seal_youzi_stage2_quota as seal
+from scripts import seal_group_b_stage2_quota as seal
 from scripts.private_case_config import load_private_case_config
 
 
@@ -13,7 +13,7 @@ def _load(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def test_sealed_youzi_quota_is_complete_private_and_reproducible():
+def test_sealed_group_b_quota_is_complete_private_and_reproducible():
     config = load_private_case_config(
         "selected_anchors", "excluded_exposed_anchors", "self_sender",
     )
@@ -47,7 +47,7 @@ def test_sealed_youzi_quota_is_complete_private_and_reproducible():
     ]
 
 
-def test_public_youzi_summary_contains_no_hidden_material():
+def test_public_group_b_summary_contains_no_hidden_material():
     manifest = _load(seal.MANIFEST_PATH)
     public_text = seal.PUBLIC_SUMMARY_PATH.read_text(encoding="utf-8")
     public = json.loads(public_text)

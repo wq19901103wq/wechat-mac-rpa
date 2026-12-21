@@ -1,4 +1,4 @@
-from scripts.discover_youzi_judge_candidates import discover_candidates
+from scripts.discover_group_b_judge_candidates import discover_candidates
 
 
 def _message(

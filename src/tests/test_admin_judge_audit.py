@@ -24,20 +24,20 @@ def test_embed_benchmark_removes_only_duplicate_heading(tmp_path):
     assert "重复标题" not in page
 
 
-def test_youzi_identity_review_route_embeds_report(monkeypatch, tmp_path):
+def test_group_b_identity_review_route_embeds_report(monkeypatch, tmp_path):
     report = tmp_path / "report.html"
     report.write_text(
         "<html><head><style>.case{display:block}</style></head>"
         "<body><main><h1>重复标题</h1><section class='case'>"
-        "真实昵称鲁西西 · 身份无法确认 · 完整上下文</section></main></body></html>",
+        "真实昵称成员甲 · 身份无法确认 · 完整上下文</section></main></body></html>",
         encoding="utf-8",
     )
-    monkeypatch.setattr(admin, "YOUZI_IDENTITY_REVIEW", report)
+    monkeypatch.setattr(admin, "GROUP_B_IDENTITY_REVIEW", report)
 
-    page = admin.benchmark_youzi_identity_review().body.decode("utf-8")
+    page = admin.benchmark_group_b_identity_review().body.decode("utf-8")
 
     assert "wechat-twin" in page
-    assert "真实昵称鲁西西" in page
+    assert "真实昵称成员甲" in page
     assert "身份无法确认" in page
     assert "完整上下文" in page
     assert "重复标题" not in page
@@ -73,7 +73,7 @@ def test_strict_historical_judge_case_route_shows_complete_call(monkeypatch, tmp
     report = tmp_path / "index.html"
     report.write_text("<html></html>", encoding="utf-8")
     _write(tmp_path, "generation_results.json", {"cases": [{
-        "case_id": "case_1", "chat_name": "共同富裕群", "generation": {
+        "case_id": "case_1", "chat_name": "目标群甲", "generation": {
             "trace": {"user_prompt": "C0 完整提示词", "tool_calls": []}
         }, "validity": {"formally_scorable": True},
     }]})
@@ -87,7 +87,7 @@ def test_strict_historical_judge_case_route_shows_complete_call(monkeypatch, tmp
 
     page = admin.benchmark_strict_historical_judge_case("case_1").body.decode("utf-8")
 
-    for expected in ("共同富裕群", "Judge 完整提示词", "Judge 原始响应", "C0 完整提示词", "误判"):
+    for expected in ("目标群甲", "Judge 完整提示词", "Judge 原始响应", "C0 完整提示词", "误判"):
         assert expected in page
 
 
@@ -95,7 +95,7 @@ def test_strict_historical_judge_case_route_supports_fair_result_names(monkeypat
     report = tmp_path / "fair_index.html"
     report.write_text("<html></html>", encoding="utf-8")
     _write(tmp_path, "fair_generation_results.json", {"cases": [{
-        "case_id": "source_case", "internal_id": "fair_case", "chat_name": "柚子群2",
+        "case_id": "source_case", "internal_id": "fair_case", "chat_name": "目标群乙",
         "generation": {"trace": {"user_prompt": "公平 C0 提示词"}},
         "validity": {"formally_scorable": True},
     }]})
@@ -108,7 +108,7 @@ def test_strict_historical_judge_case_route_supports_fair_result_names(monkeypat
 
     page = admin.benchmark_strict_historical_judge_case("fair_case").body.decode("utf-8")
 
-    for expected in ("柚子群2", "公平 C0 提示词", "公平 Judge 提示词", "公平 Judge 响应"):
+    for expected in ("目标群乙", "公平 C0 提示词", "公平 Judge 提示词", "公平 Judge 响应"):
         assert expected in page
 
 

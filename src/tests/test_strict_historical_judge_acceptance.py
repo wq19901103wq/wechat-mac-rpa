@@ -3,6 +3,7 @@ from datetime import datetime
 
 import pytest
 
+from scripts.private_case_config import archive_key
 from scripts.run_strict_historical_judge_acceptance import (
     _candidate_event_id,
     _direct_reference_overlap,
@@ -47,7 +48,7 @@ def _candidate(case_id: str, group: str, event: str | None = None) -> dict:
         "reply": "真人-" + case_id,
         "context": ["前文-" + case_id],
         "context_messages": [{"content": "前文-" + case_id}],
-        "specified_group": group if group in {"correct_common_prosperity_with_luxixi", "youzi_group"} else None,
+        "specified_group": group if group in {archive_key("verified_group_a"), archive_key("group_b_verified")} else None,
         "complex_large_group": group == "other_complex_large_group",
         "chat_type": "private" if group == "private" else "group",
     }
@@ -297,8 +298,8 @@ def test_sealed_blind_options_remain_position_balanced(monkeypatch, tmp_path):
 
 def test_group_balanced_selection_excludes_tail_media():
     groups = (
-        "correct_common_prosperity_with_luxixi",
-        "youzi_group",
+        archive_key("verified_group_a"),
+        archive_key("group_b_verified"),
         "other_complex_large_group",
     )
     cases = []
@@ -327,8 +328,8 @@ def test_group_balanced_selection_excludes_tail_media():
     )
 
     assert sealed["selected_by_stratum"] == {
-        "correct_common_prosperity_with_luxixi": 2,
-        "youzi_group": 2,
+        archive_key("verified_group_a"): 2,
+        archive_key("group_b_verified"): 2,
         "other_complex_large_group": 2,
         "other_group": 0,
         "private": 0,
@@ -346,8 +347,8 @@ def test_hidden_100_uses_fixed_stage2_proportional_strata(monkeypatch, tmp_path)
     reference.write_text('{"examples": []}', encoding="utf-8")
     monkeypatch.setattr("scripts.run_strict_historical_judge_acceptance.REFERENCE", reference)
     expected = {
-        "correct_common_prosperity_with_luxixi": 9,
-        "youzi_group": 8,
+        archive_key("verified_group_a"): 9,
+        archive_key("group_b_verified"): 8,
         "other_complex_large_group": 26,
         "other_group": 24,
         "private": 33,
@@ -391,9 +392,9 @@ def test_length_balanced_hidden_set_excludes_old_cases_and_records_strata(monkey
             cases.append(_generated(f"equal-{group}-{index}", "差不多长", "机器长度", group))
             cases.append(_generated(f"long-{group}-{index}", "这是一条明显更长的真人回复", "短", group))
     excluded = {
-        "short-correct_common_prosperity_with_luxixi-0",
-        "equal-correct_common_prosperity_with_luxixi-0",
-        "long-correct_common_prosperity_with_luxixi-0",
+        archive_key("short-verified_group_a-0"),
+        archive_key("equal-verified_group_a-0"),
+        archive_key("long-verified_group_a-0"),
     }
     sealed = seal_hidden(
         {"cases": cases}, 100, excluded_case_ids=excluded, length_balanced=True
@@ -451,8 +452,8 @@ def test_exploratory_unseen_excludes_tail_media_and_records_non_freeze_scope(mon
         "human_longer": 1,
     }
     assert sealed["selected_by_stratum"] == {
-        "correct_common_prosperity_with_luxixi": 0,
-        "youzi_group": 0,
+        archive_key("verified_group_a"): 0,
+        archive_key("group_b_verified"): 0,
         "other_complex_large_group": 0,
         "other_group": 3,
         "private": 7,
@@ -624,8 +625,12 @@ def test_render_html_uses_explicit_judge_history_count_for_alignment():
     assert "本轮验收无效" not in rendered
 
 
-def test_render_html_exposes_manual_misjudgment_review_filter():
-    case = _generated("bc38ee57b06a9b4358b5", "中大是什么", "我还以为真只能吃中饭 吓一跳")
+def test_render_html_exposes_manual_misjudgment_review_filter(tmp_path, monkeypatch):
+    monkeypatch.setattr("scripts.run_strict_historical_judge_acceptance.ROOT", tmp_path)
+    path = tmp_path / "data/private_benchmarks/judge_notes.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"MISJUDGMENT_REVIEW": {"example": ["intrinsically_hard", "合成点评"]}}))
+    case = _generated("example", "下午去哪", "先逛书店吧")
     case["chat_name"] = "测试群"
     case["generation"] = {"metadata": {"generator_history_count": 2, "judge_history_count": 2}}
     judged = {"cases": [{
@@ -675,8 +680,8 @@ def test_fair_replacements_exclude_old_and_unfair_and_restore_balances(monkeypat
     old_answers = []
     old_blind = []
     fair_groups = (
-        ["correct_common_prosperity_with_luxixi"] * 2
-        + ["youzi_group"]
+        [archive_key("verified_group_a")] * 2
+        + [archive_key("group_b_verified")]
         + ["other_complex_large_group"] * 22
         + ["other_group"] * 21
         + ["private"] * 36
@@ -717,8 +722,8 @@ def test_fair_replacements_exclude_old_and_unfair_and_restore_balances(monkeypat
         "answers": old_answers,
         "blind_cases": old_blind,
         "selected_by_stratum": {
-            "correct_common_prosperity_with_luxixi": 2,
-            "youzi_group": 1,
+            archive_key("verified_group_a"): 2,
+            archive_key("group_b_verified"): 1,
             "other_complex_large_group": 22,
             "other_group": 30,
             "private": 45,
@@ -735,8 +740,8 @@ def test_fair_replacements_exclude_old_and_unfair_and_restore_balances(monkeypat
     assert not replacement_ids & {row["case_id"] for row in old_answers}
     assert "new-unfair" not in replacement_ids
     assert combined["selected_by_stratum"] == {
-        "correct_common_prosperity_with_luxixi": 2,
-        "youzi_group": 1,
+        archive_key("verified_group_a"): 2,
+        archive_key("group_b_verified"): 1,
         "other_complex_large_group": 22,
         "other_group": 30,
         "private": 45,

@@ -378,7 +378,7 @@ class WeFlowPipeline:
         if chat_name in self._chat_name_to_talker:
             return self._chat_name_to_talker[chat_name]
 
-        # 尝试去掉群人数后缀再匹配（如 "柚子群2（128）" → "柚子群2"）
+        # 尝试去掉群人数后缀再匹配（如 "目标群乙（128）" → "目标群乙"）
         from src.utils.chat_utils import _normalize_chat_name
         cleaned = _normalize_chat_name(chat_name)
         if cleaned != chat_name and cleaned in self._chat_name_to_talker:

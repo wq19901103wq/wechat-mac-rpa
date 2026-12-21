@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seal the reviewed Youzi-group Stage 2 quota without model calls."""
+"""Seal the reviewed Group B-group Stage 2 quota without model calls."""
 
 from __future__ import annotations
 
@@ -16,15 +16,15 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from scripts.private_case_config import load_private_case_config  # noqa: E402
+from scripts.private_case_config import archive_key, load_private_case_config  # noqa: E402
 
 
 SOURCE_DIR = (
     ROOT
-    / "data/private_benchmarks/judge_bot_adversarial_sources/20260818_account20b2"
+    / archive_key("data/private_benchmarks/judge_bot_adversarial_sources/20260818_source_account")
 )
-SOURCE_GLOB = "youzi_group_2_page5k_*.json"
-PRIVATE_DIR = ROOT / "data/reports/private/adversarial_stage2_youzi_quota_v1"
+SOURCE_GLOB = archive_key("group_b_verified_scope_page5k_*.json")
+PRIVATE_DIR = ROOT / archive_key("data/reports/private/adversarial_stage2_group_b_quota_v1")
 MANIFEST_PATH = PRIVATE_DIR / "manifest.json"
 PUBLIC_SUMMARY_PATH = PRIVATE_DIR / "public_summary.json"
 EVENT_GAP_SECONDS = 30 * 60
@@ -133,7 +133,7 @@ def load_source() -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     source_files: list[dict[str, str]] = []
     paths = sorted(SOURCE_DIR.glob(SOURCE_GLOB))
     if not paths:
-        raise RuntimeError("Youzi source pages are missing")
+        raise RuntimeError("Group B source pages are missing")
     for path in paths:
         raw = path.read_bytes()
         payload = json.loads(raw)
@@ -283,7 +283,7 @@ def build() -> tuple[dict[str, Any], dict[str, Any]]:
         "schema_version": 1,
         "status": "quota_sealed_stage_2_not_built",
         "selection_policy": {
-            "group": "Youzi group 2",
+            "group": "Group B group 2",
             "cutoff_inclusive": "2026-07-09T23:59:59+08:00",
             "source_snapshot_latest_date": datetime.fromtimestamp(
                 source_max_timestamp, ZoneInfo("Asia/Shanghai")
@@ -315,7 +315,7 @@ def build() -> tuple[dict[str, Any], dict[str, Any]]:
     manifest_sha256 = hashlib.sha256(MANIFEST_PATH.read_bytes()).hexdigest()
     public = {
         "schema_version": 1,
-        "status": "youzi_quota_sealed_stage_2_not_built",
+        "status": archive_key("group_b_quota_sealed_stage_2_not_built"),
         "coverage": {
             "selected_events": 20,
             "target_events": 20,

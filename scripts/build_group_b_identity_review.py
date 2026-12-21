@@ -18,14 +18,14 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from scripts.private_case_config import load_private_case_config  # noqa: E402
+from scripts.private_case_config import archive_key, load_private_case_config  # noqa: E402
 
 
-SOURCE_DIR = ROOT / "data/private_benchmarks/judge_bot_adversarial_sources/20260818_account20b2"
-SOURCE_GLOB = "youzi_group_2_page5k_*.json"
-MEMBERS_PATH = SOURCE_DIR / "youzi_group_2_members.json"
+SOURCE_DIR = ROOT / archive_key("data/private_benchmarks/judge_bot_adversarial_sources/20260818_source_account")
+SOURCE_GLOB = archive_key("group_b_verified_scope_page5k_*.json")
+MEMBERS_PATH = SOURCE_DIR / archive_key("group_b_verified_scope_members.json")
 LOG_PATHS = (ROOT / "data/logs/execution.jsonl.1", ROOT / "data/logs/execution.jsonl")
-OUTPUT_DIR = ROOT / "data/reports/private/youzi_identity_review_v1"
+OUTPUT_DIR = ROOT / archive_key("data/reports/private/group_b_identity_review_v1")
 EVENT_GAP_SECONDS = 30 * 60
 COLLISION_SECONDS = 10
 MIN_QUALIFIED_EVENTS = 7
@@ -60,7 +60,7 @@ def load_messages(source_dir: Path = SOURCE_DIR) -> list[dict[str, Any]]:
     unique: dict[str, dict[str, Any]] = {}
     paths = sorted(source_dir.glob(SOURCE_GLOB))
     if not paths:
-        raise RuntimeError("Youzi source pages are missing")
+        raise RuntimeError("Group B source pages are missing")
     for path in paths:
         payload = json.loads(path.read_text(encoding="utf-8"))
         if str(payload.get("talker")) != config['target_chat']:
@@ -211,7 +211,7 @@ def build_candidates(
             )
         candidates.append(
             {
-                "case_id": f"youzi-identity-{len(candidates) + 1:02d}",
+                "case_id": f"{archive_key('group_b-identity-')}{len(candidates) + 1:02d}",
                 "identity_status": config['user_confirmation']["status"] if confirmed else "身份无法确认",
                 "identity_confirmation": config['user_confirmation'] if confirmed else None,
                 "event_hash": _event_hash(event),

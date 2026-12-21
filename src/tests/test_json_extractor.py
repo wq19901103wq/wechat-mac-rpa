@@ -20,9 +20,9 @@ class TestExtractJson:
 
         Case 4 场景：LLM 输出使用中文引号替代 ASCII 引号作为键/值分隔符。
         """
-        text = '{"replies": ["警惕资本主义打牌"]}'
+        text = '{"replies": ["周日一起去打球"]}'
         result = extract_json(text)
-        assert result == {"replies": ["警惕资本主义打牌"]}
+        assert result == {"replies": ["周日一起去打球"]}
 
     def test_markdown_code_block(self):
         """markdown 代码块包裹的 JSON → 解析成功。"""

@@ -12,7 +12,7 @@
 | Judge、Gen 的迭代与晋级规则 | [现行 SOP 入口](03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop)。数据、版本和参数由相应入口的清单及配置维护。 |
 | 离线运行设置 | [配置来源与改动联动表](03-guides/RPA_OFFLINE_EXPERIMENTS.md#config-sources) 索引并发、缓存和续跑配置。文档链接实际读取的配置，确需分别维护时才列出联动位置。 |
 | 已确认可固化的提速与续跑行为 | 写进实际运行的代码或脚本。专题手册记录入口、适用条件，以及需要人工操作的步骤。 |
-| 运行结论、逐题状态、日志与案例 | 专题手册索引本机产物。离线评测从[结果与日志](03-guides/RPA_OFFLINE_EXPERIMENTS.md#results)进入，回复案例从[案例与实验索引](03-guides/reply-quality/EVIDENCE_INDEX.md)进入。受 Git 忽略的产物需在对应工作区读取。 |
+| 运行结论、逐题状态、日志与案例 | 专题手册索引本机产物。离线评测从[结果与日志](03-guides/RPA_OFFLINE_EXPERIMENTS.md#results)进入，回复案例从[案例与实验索引](03-guides/reply-quality/EVIDENCE_INDEX.md)进入。个人回复专题、逐题账本、历史流程及固定回放脚本仅在原工作区保留。公开仓库可查[通用流程和隐私检查](03-guides/DIGITAL_HUMAN_DRAFT.md#隐私检查)。 |
 | 旧流程与历次决定 | 通过[历史资料](#history)找历史账单和归档。 |
 
 新增主题时在对应专题索引加入口。移动入口或变更流程口径时，同步更新指向它的链接。
@@ -84,7 +84,7 @@
 - 查用户原话、选择卡决定和适用范围。[私有意见账本（本机）](../data/reply-quality-knowledge/USER_SOURCES.md) · [现行回复要求](03-guides/reply-quality/USER_REQUIREMENTS.md)
 - 查 Digital Human 的评测包、实验记录和采用决定。[实例迭代记录入口](03-guides/RPA_OFFLINE_EXPERIMENTS.md#digital-human-iteration-history)
 - 查 Judge 的训练指标、特征使用情况与历次内部对照。[本人话题延续迭代](03-guides/RPA_OFFLINE_EXPERIMENTS.md#judge-self-continuation)
-- 查 Data 的版本和题集用途、柚子群补充题及其适用范围。[现行 Data 入口](03-guides/RPA_OFFLINE_EXPERIMENTS.md#current-experiment-data) · [柚子群补充题记录](03-guides/RPA_OFFLINE_EXPERIMENTS.md#youzi-data-history)
+- 查 Data 的版本和题集用途、目标群乙补充题及其适用范围。[现行 Data 入口](03-guides/RPA_OFFLINE_EXPERIMENTS.md#current-experiment-data) · [目标群乙补充题记录](03-guides/RPA_OFFLINE_EXPERIMENTS.md#group_b-data-history)
 - 查 RPA 每轮的改动、评测口径与结论。[历史实验账单](03-guides/JUDGE_C0_CANONICAL_WORKFLOW.md#experiment-ledger) · [早期 RPA 实验记录](05-meta/EXPERIMENTS.md)
 - 查 RPA 正式对照、逐题产物和测速。[结果与日志](03-guides/RPA_OFFLINE_EXPERIMENTS.md#results)
 - 按回复问题找过去的案例和实验证据。[案例与实验索引](03-guides/reply-quality/EVIDENCE_INDEX.md)

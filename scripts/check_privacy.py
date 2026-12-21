@@ -12,7 +12,17 @@ from pathlib import Path
 
 PRIVATE_PATHS = re.compile(
     r"(^|/)(\.env$|config/digital_human\.json$|persona\.md$|data/|backups?/|chat_exports?/|wechat_exports?/|"
-    r"conversation_dumps?/|private_few_?shots?/)|\.(db|sqlite3?|log)$",
+    r"conversation_dumps?/|private_few_?shots?/|private/|skills/personal-chat-scenes/|"
+    r"docs/03-guides/(?:reply-quality/|JUDGE_C0_CANONICAL_WORKFLOW\.(?:md|json)$|REPLY_QUALITY_ISSUES\.md$)|"
+    r"docs/05-meta/(?:EXPERIMENTS|SESSION_20261210_REPLY_QUALITY|contextual_reply_flow_v2)\.md$|"
+    r"scripts/(?:assemble_group_chat_transfer_check|build_clean_human_c0_iteration_report|"
+    r"finalize_situation_c0_formal240|evaluate_c0_group_banter_candidate|replay_distilled_style_card_ab|"
+    r"build_group_c0_badcase_taxonomy|build_judge_scenario_few_shot_candidate|"
+    r"build_current_c0_codex_quality_review|build_judge_group_queue_few_shots|build_group_chat_judge_review|replay_c0_guardrail_ab\w*|"
+    r"find_participation_holdout_candidates|render_(?:human_participation|participation_holdout|"
+    r"participation_recent_thread)_review|experiments/legacy/test_group_banter_v2)\.py$|"
+    r"src/tests/test_(?:group_chat_judge_review|distilled_style_card_experiment)\.py$|tests_integration/(?:ERROR_CASE_GUIDE\.md|"
+    r"test_real_scene_extraction\.py)$)|\.(db|sqlite3?|log)$",
     re.IGNORECASE,
 )
 IDENTIFIERS = {
@@ -58,8 +68,11 @@ def main() -> int:
             if not path.is_file():
                 continue
             data = path.read_bytes()
-        if name == '.gitmodules':
-            data = data.replace(b'git@github.com:', b'github.com:')
+        if name in ('.gitmodules', '.github/workflows/ci.yml'):
+            data = re.sub(
+                rb'(?<![\w.+-])git@github\.com:(?=[\w.-]+/[\w.-]+\.git\b)',
+                b'github.com:', data,
+            )
         if b"\0" in data[:4096]:
             continue
         for label, pattern in IDENTIFIERS.items():

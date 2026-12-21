@@ -27,8 +27,8 @@ from scripts.evaluate_human_ai_judge import (  # noqa: E402
     build_api_judge_messages,
     load_volcengine_credentials,
 )
-from scripts.private_case_config import load_private_case_config  # noqa: E402
-from scripts.seal_youzi_stage2_quota import load_source as load_youzi_source  # noqa: E402
+from scripts.private_case_config import archive_key, load_private_case_config  # noqa: E402
+from scripts.seal_group_b_stage2_quota import load_source as load_group_b_source  # noqa: E402
 from src.memory.engine import MemoryEngine  # noqa: E402
 from src.models.base import ChatMessage, SenderType  # noqa: E402
 from src.reply.generator import ReplyGenerator  # noqa: E402
@@ -106,14 +106,14 @@ def _load_cases(
 
 def _source(case: dict[str, Any]) -> tuple[list[dict[str, Any]], str, str]:
     source_path = str(case["source_path"])
-    if "adversarial_stage2_youzi_quota_v1" in source_path:
+    if archive_key("adversarial_stage2_group_b_quota_v1") in source_path:
         config = load_private_case_config('target_chat', 'target_chat_name')
-        messages, _ = load_youzi_source()
+        messages, _ = load_group_b_source()
         return messages, config['target_chat_name'], config['target_chat']
     path = ROOT / source_path
     payload = json.loads(path.read_text(encoding="utf-8"))
     session = payload.get("session") or {}
-    if case.get("specified_group") == "correct_common_prosperity_with_luxixi":
+    if case.get("specified_group") == archive_key("verified_group_a"):
         chat_name = load_private_case_config('common_chat_name')['common_chat_name']
     else:
         chat_name = str(session.get("displayName") or session.get("nickname") or path.stem.removeprefix("群聊_"))
@@ -316,8 +316,8 @@ def _generate_case(
     return {
         "case_id": case["internal_id"],
         "group": (
-            "youzi_group"
-            if str(case.get("specified_group") or "").startswith("youzi_group")
+            archive_key("group_b_verified")
+            if str(case.get("specified_group") or "").startswith(archive_key("group_b_verified"))
             else case.get("specified_group") or "other_complex_large_group"
         ),
         "chat_name": metadata["chat_name"],
@@ -492,7 +492,7 @@ def _render(data: dict[str, Any]) -> str:
     summary = data["summary"]
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>当前 C0 历史离线 A/B</title><style>
     :root{{--bg:#0d1117;--card:#161b22;--line:#30363d;--text:#f0f6fc;--muted:#8b949e;--accent:#58a6ff;--self:#164e2e}}*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}}main{{max-width:920px;margin:auto;padding:14px;min-width:0}}h1{{font-size:22px;margin:4px 0}}h2{{font-size:17px;margin:2px 0}}h3{{font-size:13px;color:var(--muted);margin:16px 0 6px}}.lede{{color:var(--muted);margin:6px 0 16px}}.summary{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}}.summary div,.case{{background:var(--card);border:1px solid var(--line);border-radius:12px}}.summary div{{padding:12px;text-align:center}}.summary b{{display:block;font-size:20px;color:var(--accent)}}.summary span{{font-size:12px;color:var(--muted)}}.controls{{position:sticky;top:6px;z-index:10;display:flex;align-items:center;gap:8px;background:rgba(13,17,23,.96);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:12px;padding:10px;margin:14px 0}}.controls button{{appearance:none;border:1px solid var(--accent);background:var(--card);color:var(--text);border-radius:8px;padding:9px 13px;font-size:14px}}.controls button:disabled{{opacity:.35}}.progress{{flex:1;text-align:center;font-size:13px;color:var(--muted)}}.case{{display:none;padding:14px;margin:12px 0}}.case.active{{display:block}}header{{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}}small,header span,.judge span{{color:var(--muted)}}.pill{{border:1px solid #d29922;border-radius:999px;padding:4px 9px;font-size:12px}}.chat-view{{display:flex;flex-direction:column;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}}.chat-row{{display:flex;flex-direction:column;align-items:flex-start;max-width:90%}}.chat-row.self{{align-self:flex-end;align-items:flex-end}}.chat-speaker{{display:flex;gap:8px;font-size:11px;color:var(--muted);margin:0 6px 3px}}.chat-bubble{{background:#21262d;border-radius:4px 12px 12px 12px;padding:7px 10px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}}.chat-row.self .chat-bubble{{background:var(--self);border-radius:12px 4px 12px 12px}}.options{{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}}.options section{{border:1px solid var(--line);border-radius:10px;padding:11px;background:var(--bg)}}.options p{{margin:8px 0 0;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}}.judge{{margin-top:10px;padding:10px;border-left:3px solid #d29922;background:#211d16;border-radius:5px}}.judge span{{float:right;font-size:12px}}.judge p{{margin:5px 0 0}}details{{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}}summary{{cursor:pointer;font-weight:650;color:var(--accent)}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-height:38rem;overflow:auto;background:#080b10;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:11px}}@media(max-width:620px){{main{{padding:10px;padding-bottom:calc(18px + env(safe-area-inset-bottom))}}.summary{{grid-template-columns:1fr 1fr}}.options{{grid-template-columns:1fr}}.case{{padding:11px}}.controls button{{min-width:72px;padding:9px 10px}}.progress{{font-size:12px}}details pre{{max-height:60vh}}}}
-    </style></head><body><main><h1>当前 C0 × 真人历史离线 A/B</h1><p class="lede">历史完整聊天生成前对齐；生成后停止，不发送。页面显示历史导出的真实昵称；Judge 收到的是重新匿名后的成员名。</p><div class="summary"><div><b>{summary['total']}</b><span>固定样本</span></div><div><b>{summary['participation']['must_reply']}</b><span>明确应回复</span></div><div><b>{summary['participation']['optional_reply']}</b><span>可回可不回</span></div><div><b>{summary['outcomes']['generation_failed']}</b><span>生成失败</span></div><div><b>{summary['outcomes']['c0_silent']}</b><span>C0 沉默</span></div><div><b>{summary['outcomes']['c0_replied']}</b><span>C0 实际回复</span></div><div><b>{summary['judge_correct']}/{summary['judge_scored']}</b><span>非空回复 Judge</span></div><div><b>{summary['fact_check']['attempted']}</b><span>事实核查实际调用</span></div><div><b>{summary['fact_check']['issues_found']}</b><span>发现问题并拦截</span></div><div><b>{summary['fact_check']['rewrite_applied']}</b><span>完成改写</span></div><div><b>{summary['fact_check']['disabled']}</b><span>生产配置关闭</span></div><div><b>{summary['fact_check']['not_reached']}</b><span>主生成未完成</span></div><div><b>{summary['fact_check']['errors']}</b><span>核查调用异常</span></div></div><p class="lede">覆盖：群聊 {summary['coverage']['group_chat']}（复杂大群 {summary['coverage']['complex_large_group']}），私聊 {summary['coverage']['private_chat']}；正确共同富裕群 {summary['coverage']['correct_common_prosperity_with_luxixi']}，柚子群 {summary['coverage']['youzi_group']}。指定群不在这套已封存 Stage 1 中，未伪装成已覆盖。</p><nav class="controls" aria-label="题目导航"><button id="prev" type="button">上一题</button><span class="progress" id="progress">准备中</span><button id="next" type="button">下一题</button></nav><div id="deck">{''.join(cards)}</div></main><script>(()=>{{const cards=[...document.querySelectorAll('.case')];const progress=document.getElementById('progress');const prev=document.getElementById('prev');const next=document.getElementById('next');let index=0;function show(value){{if(!cards.length){{progress.textContent='0 / 0';prev.disabled=next.disabled=true;return}}index=Math.max(0,Math.min(value,cards.length-1));cards.forEach((card,i)=>card.classList.toggle('active',i===index));progress.textContent=`${{index+1}} / ${{cards.length}}`;prev.disabled=index===0;next.disabled=index===cards.length-1;window.scrollTo({{top:document.querySelector('.controls').offsetTop-6,behavior:'smooth'}})}}prev.addEventListener('click',()=>show(index-1));next.addEventListener('click',()=>show(index+1));show(0)}})();</script></body></html>"""
+    </style></head><body><main><h1>当前 C0 × 真人历史离线 A/B</h1><p class="lede">历史完整聊天生成前对齐；生成后停止，不发送。页面显示历史导出的真实昵称；Judge 收到的是重新匿名后的成员名。</p><div class="summary"><div><b>{summary['total']}</b><span>固定样本</span></div><div><b>{summary['participation']['must_reply']}</b><span>明确应回复</span></div><div><b>{summary['participation']['optional_reply']}</b><span>可回可不回</span></div><div><b>{summary['outcomes']['generation_failed']}</b><span>生成失败</span></div><div><b>{summary['outcomes']['c0_silent']}</b><span>C0 沉默</span></div><div><b>{summary['outcomes']['c0_replied']}</b><span>C0 实际回复</span></div><div><b>{summary['judge_correct']}/{summary['judge_scored']}</b><span>非空回复 Judge</span></div><div><b>{summary['fact_check']['attempted']}</b><span>事实核查实际调用</span></div><div><b>{summary['fact_check']['issues_found']}</b><span>发现问题并拦截</span></div><div><b>{summary['fact_check']['rewrite_applied']}</b><span>完成改写</span></div><div><b>{summary['fact_check']['disabled']}</b><span>生产配置关闭</span></div><div><b>{summary['fact_check']['not_reached']}</b><span>主生成未完成</span></div><div><b>{summary['fact_check']['errors']}</b><span>核查调用异常</span></div></div><p class="lede">覆盖：群聊 {summary['coverage']['group_chat']}（复杂大群 {summary['coverage']['complex_large_group']}），私聊 {summary['coverage']['private_chat']}；目标群甲 {summary['coverage'][archive_key('verified_group_a')]}，目标群乙 {summary['coverage'][archive_key('group_b_verified')]}。指定群不在这套已封存 Stage 1 中，未伪装成已覆盖。</p><nav class="controls" aria-label="题目导航"><button id="prev" type="button">上一题</button><span class="progress" id="progress">准备中</span><button id="next" type="button">下一题</button></nav><div id="deck">{''.join(cards)}</div></main><script>(()=>{{const cards=[...document.querySelectorAll('.case')];const progress=document.getElementById('progress');const prev=document.getElementById('prev');const next=document.getElementById('next');let index=0;function show(value){{if(!cards.length){{progress.textContent='0 / 0';prev.disabled=next.disabled=true;return}}index=Math.max(0,Math.min(value,cards.length-1));cards.forEach((card,i)=>card.classList.toggle('active',i===index));progress.textContent=`${{index+1}} / ${{cards.length}}`;prev.disabled=index===0;next.disabled=index===cards.length-1;window.scrollTo({{top:document.querySelector('.controls').offsetTop-6,behavior:'smooth'}})}}prev.addEventListener('click',()=>show(index-1));next.addEventListener('click',()=>show(index+1));show(0)}})();</script></body></html>"""
 
 
 def main() -> int:
@@ -622,8 +622,8 @@ def main() -> int:
             "group_chat": sum(row["chat_type"] == "group" for row in output_cases),
             "private_chat": sum(row["chat_type"] == "private" for row in output_cases),
             "complex_large_group": sum(row["complex_large_group"] for row in output_cases),
-            "correct_common_prosperity_with_luxixi": sum(row["group"] == "correct_common_prosperity_with_luxixi" for row in output_cases),
-            "youzi_group": sum(row["group"] == "youzi_group" for row in output_cases),
+            archive_key("verified_group_a"): sum(row["group"] == archive_key("verified_group_a") for row in output_cases),
+            archive_key("group_b_verified"): sum(row["group"] == archive_key("group_b_verified") for row in output_cases),
         },
         "interpretation": "Judge is auxiliary only; this page does not use Judge alone to declare C0 better or worse than the human replies.",
     }

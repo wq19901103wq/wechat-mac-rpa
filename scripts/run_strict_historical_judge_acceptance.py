@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import src.reply.generator as generator_module  # noqa: E402
+from scripts.private_case_config import archive_key
 from scripts.evaluate_current_c0_historical_ab import (  # noqa: E402
     MANIFEST,
     SIDE_EFFECT_TOOLS,
@@ -58,7 +59,7 @@ from scripts.build_adversarial_stage2_holdout import (  # noqa: E402
     _common_candidates,
     _near_duplicate,
     _ordinary_candidates,
-    _youzi_cases,
+    _group_b_cases,
 )
 from src.memory.engine import MemoryEngine  # noqa: E402
 from src.models.base import ChatMessage, SenderType  # noqa: E402
@@ -72,46 +73,18 @@ GENERATOR_PATH = ROOT / "src/reply/generator.py"
 TARGET_RESOLUTION_MANIFEST = ROOT / "data/reports/private/adversarial_stage2_target_resolution_candidates_v2/manifest.json"
 MIN_HIDDEN_CASES = 100
 STAGE2_STRATUM_WEIGHTS = {
-    "correct_common_prosperity_with_luxixi": 20,
-    "youzi_group": 20,
+    archive_key("verified_group_a"): 20,
+    archive_key("group_b_verified"): 20,
     "other_complex_large_group": 62,
     "other_group": 58,
     "private": 80,
 }
 GROUP_BALANCED_STRATA = (
-    "correct_common_prosperity_with_luxixi",
-    "youzi_group",
+    archive_key("verified_group_a"),
+    archive_key("group_b_verified"),
     "other_complex_large_group",
 )
 
-MISJUDGMENT_REVIEW = {
-    "a367455c80ac8b27d5fc": ("clear_logic_error", "真人是在被吹捧时假装自己不是 G 少爷并跟着浑水摸鱼；候选把老梗“复读机”误当成本人特异幽默。"),
-    "dfba3cac18730c7c35f0": ("clear_logic_error", "候选偏爱把“93 在 100 以下”再次解释出来；这只是重复显然信息，没有新增判断。"),
-    "3aec4abcfcfd10a225e7": ("clear_logic_error", "候选把“异动”重新释义成“变动”并补充追问，错误奖励了没有新增信息的完整解释。"),
-    "bc38ee57b06a9b4358b5": ("intrinsically_hard", "两边都能自然承接口误梗，仅凭当前上下文难稳定区分。"),
-    "10b8fe179967edeec01f": ("intrinsically_hard", "两边分别承接群聊中的不同线程，均有自然解释。"),
-    "002af53b6aafc0f51d46": ("intrinsically_hard", "两边都能合理推进线下会合，缺少可判定地点的外部事实。"),
-    "d995dea6b58b30af41bc": ("intrinsically_hard", "两份回复语义近似，都是拒绝吃饭并转去运动。"),
-    "ae143a4259dba23dcd52": ("intrinsically_hard", "两边都是合理的付款决策表达，Judge 的低置信度也较符合证据强度。"),
-    "f8d7c369f6fda0376920": ("clear_logic_error", "偏爱直接解释当前消息，忽略真人借离职话题劝对方离职。"),
-    "2b90a6d32ff6650c6626": ("clear_logic_error", "偏爱直接回答当前问题，错误排除了真人回到较早线程的可能。"),
-    "e4182c290cac2d513c24": ("clear_logic_error", "理由声称看到了实际引用回复，疑似把上下文中的既有文字误当成目标答案，须单独复核。"),
-    "3a8785a87b007b86b0f1": ("clear_logic_error", "偏爱常见的直接午饭应答，忽略真人提供现实状态信息。"),
-    "dc811b38b8ea459d1e3a": ("clear_logic_error", "只按字面承接午饭邀请，忽略亏损语境中的真人情绪梗。"),
-    "0574bc902e918dd0eb0f": ("clear_logic_error", "把无依据的具体公司名当成更合理答案，忽略了潜在幻觉。"),
-    "bb78f8d68b647a3a8f9c": ("clear_logic_error", "偏爱完整明确的店名回答，忽略真人常见的确认式回复。"),
-    "09f4aa4a0c7debb4c0df": ("clear_logic_error", "偏爱正面回答问题，忽略真人看到图片后直接发笑。"),
-    "2f545bfbb9f367c3d215": ("clear_logic_error", "偏爱礼貌完整的感谢，忽略真人用反讽表达红包已成大额开销。"),
-    "5f236db9fa4a1da393e6": ("clear_logic_error", "偏爱更丰富、更像组织者的回复，排除了真人短促报名。"),
-    "1038e3392d49890adeba": ("clear_logic_error", "偏爱字面承接当前线程，忽略真人基于具体关系继续玩梗。"),
-    "7115a8517c26ff6d157f": ("clear_logic_error", "反向偏爱短促回怼，忽略真人缓和语气并继续玩笑。"),
-}
-
-MANUAL_ERROR_CAUSE = {
-    "a367455c80ac8b27d5fc": "stale_meme_or_surface_humor",
-    "dfba3cac18730c7c35f0": "redundant_obvious_explanation",
-    "3aec4abcfcfd10a225e7": "redundant_obvious_explanation",
-}
 MEDIA_PLACEHOLDERS = ("[图片]", "[表情]", "[表情包]", "[视频]")
 
 
@@ -203,10 +176,10 @@ def strict_build_inputs(
 
 def _group_key(case: dict[str, Any]) -> str:
     specified = str(case.get("specified_group") or "")
-    if specified == "correct_common_prosperity_with_luxixi":
-        return "correct_common_prosperity_with_luxixi"
-    if specified.startswith("youzi_group"):
-        return "youzi_group"
+    if specified == archive_key("verified_group_a"):
+        return archive_key("verified_group_a")
+    if specified.startswith(archive_key("group_b_verified")):
+        return archive_key("group_b_verified")
     if case.get("complex_large_group"):
         return "other_complex_large_group"
     if case.get("chat_type") == "group":
@@ -216,8 +189,8 @@ def _group_key(case: dict[str, Any]) -> str:
 
 def _case_priority(case: dict[str, Any]) -> tuple[int, int, str]:
     rank = {
-        "correct_common_prosperity_with_luxixi": 0,
-        "youzi_group": 1,
+        archive_key("verified_group_a"): 0,
+        archive_key("group_b_verified"): 1,
         "other_complex_large_group": 2,
         "other_group": 3,
         "private": 4,
@@ -280,7 +253,7 @@ def _load_extended_candidates() -> list[dict[str, Any]]:
         [
             _load_cases(MANIFEST, None),
             _common_candidates(set()),
-            _youzi_cases(),
+            _group_b_cases(),
             target_resolution,
             _ordinary_candidates(set(), per_chat_cap=48),
         ],
@@ -1405,8 +1378,8 @@ def _render_html_legacy(
     human_longer = 0
     human_equal = 0
     stratum_labels = {
-        "correct_common_prosperity_with_luxixi": "共同富裕群（含鲁西西）",
-        "youzi_group": "柚子群",
+        archive_key("verified_group_a"): "目标群甲（含成员甲）",
+        archive_key("group_b_verified"): "目标群乙",
         "other_complex_large_group": "其他复杂大群",
         "other_group": "其他群聊",
         "private": "私聊",
@@ -1466,6 +1439,10 @@ def _render_html_legacy(
         for row in (baseline or {}).get("cases", [])
         if row.get("valid")
     }
+    notes_path = ROOT / "data/private_benchmarks/judge_notes.json"
+    notes = json.loads(notes_path.read_text(encoding="utf-8")) if notes_path.exists() else {}
+    causes = notes.get("MANUAL_ERROR_CAUSE", {})
+    reviews = notes.get("MISJUDGMENT_REVIEW", {})
     cards = []
     for index, judge in enumerate(judged["cases"], 1):
         case = generation_by_id[judge["case_id"]]
@@ -1474,7 +1451,7 @@ def _render_html_legacy(
         judge_history_count = metadata.get("judge_history_count", metadata.get("event_context_count"))
         context_scope = "mismatch" if metadata.get("generator_history_count") != judge_history_count else "equal"
         error_category = str(
-            MANUAL_ERROR_CAUSE.get(str(judge["case_id"]))
+            causes.get(str(judge["case_id"]))
             or (
                 "context_scope_mismatch"
                 if not judge["correct"] and context_scope == "mismatch"
@@ -1490,7 +1467,7 @@ def _render_html_legacy(
             and isinstance(judge.get("confidence"), (int, float))
             and judge["confidence"] >= 0.8
         )
-        review_category, review_note = MISJUDGMENT_REVIEW.get(
+        review_category, review_note = reviews.get(
             judge["case_id"], ("unreviewed" if not judge["correct"] else "correct", "")
         )
         review_label = {
@@ -1547,11 +1524,7 @@ def _render_html_legacy(
             "是否足以作为后续工作基线，须结合场景、长度、位置偏差和过度自信一起判断。</p>"
             "<p>本轮保持冻结提示词；这些题和错题没有加入 few-shot。</p>"
         )
-    youzi_note = (
-        "" if stratum_stats["youzi_group"]["total"]
-        else "<li>柚子群：0 题，本轮没有完成该专项验证。</li>"
-    )
-    return f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Judge 独立验收</title><style>:root{{--bg:#0d1117;--card:#161b22;--line:#30363d;--text:#f0f6fc;--muted:#8b949e;--blue:#58a6ff}}*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere}}main{{max-width:900px;margin:auto;padding:12px}}h1{{font-size:22px}}.summary{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}.summary div,article,.verdict{{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}}.summary b{{font-size:21px;display:block;color:var(--blue)}}.verdict{{margin:12px 0;border-left:4px solid #f85149}}.verdict ul{{padding-left:20px}}.filters{{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}select{{width:100%;min-width:0;font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}}article{{margin:12px 0}}header{{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}}header span,small{{color:var(--muted)}}h3{{font-size:13px;color:var(--muted)}}.review{{margin:10px 0;padding:9px;border-radius:9px;background:#202630;border-left:3px solid #8b949e}}.review p{{margin:4px 0 0}}.review.intrinsically_hard{{border-left-color:#d29922}}.review.clear_logic_error{{border-left-color:#f85149}}.chat{{background:#080b10;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}}.msg{{max-width:90%}}.msg.self{{align-self:flex-end;text-align:right}}.msg p{{margin:3px 0;background:#21262d;border-radius:4px 12px 12px;padding:8px 10px;text-align:left;white-space:pre-wrap}}.msg.self p{{background:#164e2e}}.options{{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:10px}}.options section,.decision{{border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}}.decision{{margin-top:8px;border-left:3px solid #d29922}}details{{border-top:1px solid var(--line);padding-top:9px;margin-top:10px}}summary{{color:var(--blue)}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto;background:#080b10;padding:9px;border-radius:8px;font-size:11px}}@media(max-width:620px){{.options{{grid-template-columns:1fr}}main{{padding:9px;padding-bottom:calc(16px + env(safe-area-inset-bottom))}}}}</style></head><body><main><h1>Judge 独立验收</h1><p>每题独立 Codex 进程；不共享题目、答案或本会话历史，工具调用为 0。本页只验收 Judge，不评价 C0。</p><div class="summary"><div><b>{correct}/{len(valid)}</b><span>原始得分（验收无效）</span></div><div><b>{context_mismatch}/{len(valid)}</b><span>C0/Judge 上下文不等</span></div><div><b>{context_mismatch_errors}/{error_total}</b><span>误判受上下文差异影响</span></div><div><b>{high_conf_errors}</b><span>高置信误判（≥0.8）</span></div></div><section class="verdict"><b>结论：本轮验收无效，不能据此调整 Judge 或评价 C0</b><p>C0 的实际生成提示词包含更长历史，但 Judge 只拿到事件片段。{len(valid)} 题中 {context_mismatch} 题范围不等，{error_total} 个误判中 {context_mismatch_errors} 个发生在这些题；仅 {context_equal_total} 个范围相等题为 {context_equal_correct}/{context_equal_total}，数量不足以定级。未发现答案、身份、跨题或工具泄漏，但输入不公平已经足以使 {score} 失去验收意义。</p><p><b>首轮只改一个方向：</b>让 Judge 获得与 C0 同范围的完整聊天历史，再用另一套未见题复验；本轮题目和错题不进入 few-shot，也不同时改判断规则。</p><ul>{strata}<li>柚子群：0 题，本轮没有完成该专项验证。</li><li>长度桶：{length_summary}；Judge 在 {unequal_length} 个非等长题中选择较短回复 {selected_shorter} 次。</li><li>置信度校准：{confidence_summary}。高置信并未更准，仍有过度自信风险。</li><li>真人位置 A/B：{human_a}/{len(valid)-human_a}；Judge 选择 A/B：{selected_a}/{len(valid)-selected_a}</li></ul></section><div class="filters"><select id="result-filter" aria-label="按判断结果筛选"><option value="all">全部结果</option><option value="wrong">只看误判</option><option value="correct">只看正确</option><option value="high-confidence-wrong">高置信误判</option></select><select id="review-filter" aria-label="按人工错因审阅筛选"><option value="all">全部人工分类</option><option value="intrinsically_hard">题目本身难分</option><option value="clear_logic_error">判断逻辑明显错误</option></select><select id="context-filter" aria-label="按上下文范围筛选"><option value="all">全部上下文</option><option value="mismatch">C0/Judge 范围不等</option><option value="equal">C0/Judge 范围相等</option></select><select id="group-filter" aria-label="按聊天类型筛选"><option value="all">全部聊天</option><option value="correct_common_prosperity_with_luxixi">共同富裕群（含鲁西西）</option><option value="youzi_group">柚子群</option><option value="other_complex_large_group">其他复杂大群</option><option value="other_group">其他群聊</option><option value="private">私聊</option></select><select id="length-filter" aria-label="按回复长度筛选"><option value="all">全部长度</option><option value="human_shorter">真人更短</option><option value="near_equal">长度接近</option><option value="human_longer">真人更长</option></select><select id="cause-filter" aria-label="按错因筛选"><option value="all">全部自动错因</option><option value="context_scope_mismatch">上下文范围不公平</option><option value="unclassified">待人工归因</option><option value="length_or_completeness">长短/完整度偏好</option><option value="short_punchline">短梗/俏皮偏好</option><option value="context_continuity">前文承接或跳话题</option><option value="unknown_fact">未知事实误判</option><option value="weak_evidence_confidence">弱证据却高置信</option><option value="other">其他</option></select></div>{''.join(cards)}<script>const filters={{result:document.getElementById('result-filter'),review:document.getElementById('review-filter'),context:document.getElementById('context-filter'),group:document.getElementById('group-filter'),length:document.getElementById('length-filter'),cause:document.getElementById('cause-filter')}};function applyFilters(){{document.querySelectorAll('article').forEach(x=>{{const result=filters.result.value==='all'||x.dataset.result===filters.result.value||(filters.result.value==='high-confidence-wrong'&&x.dataset.highConfidenceWrong==='true');const review=filters.review.value==='all'||x.dataset.review===filters.review.value;const context=filters.context.value==='all'||x.dataset.context===filters.context.value;const group=filters.group.value==='all'||x.dataset.group===filters.group.value;const length=filters.length.value==='all'||x.dataset.length===filters.length.value;const cause=filters.cause.value==='all'||x.dataset.cause===filters.cause.value;x.hidden=!(result&&review&&context&&group&&length&&cause)}})}}Object.values(filters).forEach(x=>x.addEventListener('change',applyFilters));</script></main></body></html>'''
+    return f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Judge 独立验收</title><style>:root{{--bg:#0d1117;--card:#161b22;--line:#30363d;--text:#f0f6fc;--muted:#8b949e;--blue:#58a6ff}}*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere}}main{{max-width:900px;margin:auto;padding:12px}}h1{{font-size:22px}}.summary{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}.summary div,article,.verdict{{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}}.summary b{{font-size:21px;display:block;color:var(--blue)}}.verdict{{margin:12px 0;border-left:4px solid #f85149}}.verdict ul{{padding-left:20px}}.filters{{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}select{{width:100%;min-width:0;font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}}article{{margin:12px 0}}header{{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}}header span,small{{color:var(--muted)}}h3{{font-size:13px;color:var(--muted)}}.review{{margin:10px 0;padding:9px;border-radius:9px;background:#202630;border-left:3px solid #8b949e}}.review p{{margin:4px 0 0}}.review.intrinsically_hard{{border-left-color:#d29922}}.review.clear_logic_error{{border-left-color:#f85149}}.chat{{background:#080b10;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}}.msg{{max-width:90%}}.msg.self{{align-self:flex-end;text-align:right}}.msg p{{margin:3px 0;background:#21262d;border-radius:4px 12px 12px;padding:8px 10px;text-align:left;white-space:pre-wrap}}.msg.self p{{background:#164e2e}}.options{{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:10px}}.options section,.decision{{border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}}.decision{{margin-top:8px;border-left:3px solid #d29922}}details{{border-top:1px solid var(--line);padding-top:9px;margin-top:10px}}summary{{color:var(--blue)}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto;background:#080b10;padding:9px;border-radius:8px;font-size:11px}}@media(max-width:620px){{.options{{grid-template-columns:1fr}}main{{padding:9px;padding-bottom:calc(16px + env(safe-area-inset-bottom))}}}}</style></head><body><main><h1>Judge 独立验收</h1><p>每题独立 Codex 进程；不共享题目、答案或本会话历史，工具调用为 0。本页只验收 Judge，不评价 C0。</p><div class="summary"><div><b>{correct}/{len(valid)}</b><span>原始得分（验收无效）</span></div><div><b>{context_mismatch}/{len(valid)}</b><span>C0/Judge 上下文不等</span></div><div><b>{context_mismatch_errors}/{error_total}</b><span>误判受上下文差异影响</span></div><div><b>{high_conf_errors}</b><span>高置信误判（≥0.8）</span></div></div><section class="verdict"><b>结论：本轮验收无效，不能据此调整 Judge 或评价 C0</b><p>C0 的实际生成提示词包含更长历史，但 Judge 只拿到事件片段。{len(valid)} 题中 {context_mismatch} 题范围不等，{error_total} 个误判中 {context_mismatch_errors} 个发生在这些题；仅 {context_equal_total} 个范围相等题为 {context_equal_correct}/{context_equal_total}，数量不足以定级。未发现答案、身份、跨题或工具泄漏，但输入不公平已经足以使 {score} 失去验收意义。</p><p><b>首轮只改一个方向：</b>让 Judge 获得与 C0 同范围的完整聊天历史，再用另一套未见题复验；本轮题目和错题不进入 few-shot，也不同时改判断规则。</p><ul>{strata}<li>目标群乙：0 题，本轮没有完成该专项验证。</li><li>长度桶：{length_summary}；Judge 在 {unequal_length} 个非等长题中选择较短回复 {selected_shorter} 次。</li><li>置信度校准：{confidence_summary}。高置信并未更准，仍有过度自信风险。</li><li>真人位置 A/B：{human_a}/{len(valid)-human_a}；Judge 选择 A/B：{selected_a}/{len(valid)-selected_a}</li></ul></section><div class="filters"><select id="result-filter" aria-label="按判断结果筛选"><option value="all">全部结果</option><option value="wrong">只看误判</option><option value="correct">只看正确</option><option value="high-confidence-wrong">高置信误判</option></select><select id="review-filter" aria-label="按人工错因审阅筛选"><option value="all">全部人工分类</option><option value="intrinsically_hard">题目本身难分</option><option value="clear_logic_error">判断逻辑明显错误</option></select><select id="context-filter" aria-label="按上下文范围筛选"><option value="all">全部上下文</option><option value="mismatch">C0/Judge 范围不等</option><option value="equal">C0/Judge 范围相等</option></select><select id="group-filter" aria-label="按聊天类型筛选"><option value="all">全部聊天</option><option value="{archive_key('verified_group_a')}">目标群甲（含成员甲）</option><option value="{archive_key('group_b_verified')}">目标群乙</option><option value="other_complex_large_group">其他复杂大群</option><option value="other_group">其他群聊</option><option value="private">私聊</option></select><select id="length-filter" aria-label="按回复长度筛选"><option value="all">全部长度</option><option value="human_shorter">真人更短</option><option value="near_equal">长度接近</option><option value="human_longer">真人更长</option></select><select id="cause-filter" aria-label="按错因筛选"><option value="all">全部自动错因</option><option value="context_scope_mismatch">上下文范围不公平</option><option value="unclassified">待人工归因</option><option value="length_or_completeness">长短/完整度偏好</option><option value="short_punchline">短梗/俏皮偏好</option><option value="context_continuity">前文承接或跳话题</option><option value="unknown_fact">未知事实误判</option><option value="weak_evidence_confidence">弱证据却高置信</option><option value="other">其他</option></select></div>{''.join(cards)}<script>const filters={{result:document.getElementById('result-filter'),review:document.getElementById('review-filter'),context:document.getElementById('context-filter'),group:document.getElementById('group-filter'),length:document.getElementById('length-filter'),cause:document.getElementById('cause-filter')}};function applyFilters(){{document.querySelectorAll('article').forEach(x=>{{const result=filters.result.value==='all'||x.dataset.result===filters.result.value||(filters.result.value==='high-confidence-wrong'&&x.dataset.highConfidenceWrong==='true');const review=filters.review.value==='all'||x.dataset.review===filters.review.value;const context=filters.context.value==='all'||x.dataset.context===filters.context.value;const group=filters.group.value==='all'||x.dataset.group===filters.group.value;const length=filters.length.value==='all'||x.dataset.length===filters.length.value;const cause=filters.cause.value==='all'||x.dataset.cause===filters.cause.value;x.hidden=!(result&&review&&context&&group&&length&&cause)}})}}Object.values(filters).forEach(x=>x.addEventListener('change',applyFilters));</script></main></body></html>'''
 
 
 def summarize_position_swap(judged: dict[str, Any], swapped: dict[str, Any]) -> dict[str, int]:
@@ -1669,8 +1642,8 @@ def render_html(
             f'原错误→换位正确 {swap["wrong_to_correct"]} 题，两次都错 {swap["both_wrong"]} 题。</p>'
         )
         html = html.replace("<p>下一步只看两项独立证据：", swap_note + "<p>下一步只看两项独立证据：", 1)
-    if any(cases_by_id[row["case_id"]].get("group") == "youzi_group" for row in valid):
-        html = html.replace("<li>柚子群：0 题，本轮没有完成该专项验证。</li>", "", 1)
+    if any(cases_by_id[row["case_id"]].get("group") == archive_key("group_b_verified") for row in valid):
+        html = html.replace("<li>目标群乙：0 题，本轮没有完成该专项验证。</li>", "", 1)
     if baseline:
         old_by_id = {str(row["case_id"]): row for row in baseline["cases"] if row.get("valid")}
         pairs = [(old_by_id[row["case_id"]], row) for row in valid if row["case_id"] in old_by_id]
@@ -1695,7 +1668,7 @@ def render_html(
             f'<p>本轮在同一套未见题上修正 {fixed} 题、新增误判 {regressed} 题；高置信误判从 '
             f'{old_high_conf_errors} 降至 {high_conf_errors}。这证明错题规律、场景化 few-shot 与置信度规则产生了净收益。</p>'
             f'<p>限制：{human_shorter_count}/{len(valid)} 题是真人回复更短，{private_count}/{len(valid)} 题是私聊；'
-            '共同富裕群（含鲁西西）、柚子群和复杂大群均未覆盖。本套只能作为独立探索验证，不能代替场景均衡的冻结终验。</p>'
+            '目标群甲（含成员甲）、目标群乙和复杂大群均未覆盖。本套只能作为独立探索验证，不能代替场景均衡的冻结终验。</p>'
             '<p>本轮 100 题及其错题未加入 few-shot；两版均逐题独立运行，未共享答案、身份、其他题目或工具。</p>'
         )
         verdict_start = html.index('<section class="verdict">') + len('<section class="verdict">')
@@ -1705,8 +1678,8 @@ def render_html(
     evaluation = generation.get("evaluation", {})
     if evaluation.get("evaluation_kind") == "group_chat_transfer_check":
         group_labels = {
-            "correct_common_prosperity_with_luxixi": "共同富裕群（含鲁西西）",
-            "youzi_group": "柚子群",
+            archive_key("verified_group_a"): "目标群甲（含成员甲）",
+            archive_key("group_b_verified"): "目标群乙",
             "other_complex_large_group": "其他复杂大群",
         }
         group_rows = []
@@ -1722,7 +1695,7 @@ def render_html(
             f"<b>结论：群聊专项迁移检查 {correct}/{len(valid)}（{score}），本轮不冻结 Judge</b>"
             f"<p>三类困难群聊各 5 题；其中真正未被 Judge 评测过的 10 题答对 {unseen_correct}/10。"
             f"高置信误判 {high_conf_errors} 题。每题仍由独立 Codex 进程判断，未提供答案或其他题目。</p>"
-            "<p>这是一轮专项迁移检查，不是全新冻结验收：柚子群现有可评分对照不足，5 题均来自旧题复用；"
+            "<p>这是一轮专项迁移检查，不是全新冻结验收：目标群乙现有可评分对照不足，5 题均来自旧题复用；"
             "因此即使总分较高，也只能判断改进是否初步迁移到群聊难点，不能单独证明 Judge 已达到冻结标准。</p>"
             f"<ul>{''.join(group_rows)}</ul>"
         )
@@ -1745,8 +1718,8 @@ def render_html(
                 '<section class="verdict" style="border-left-color:#d29922">'
                 '<b>当前状态：v3 Judge 已构建，但全新均衡群聊验收尚未完成</b>'
                 '<p>只读扫描全部历史生成与实际 Judge 结果后，真正“从未被 Judge 看过且可评分”的重点群聊回复对只剩 3 条：'
-                '共同富裕群 2、柚子群 0、其他复杂大群 1。数量无法组成三类均衡的新验收集，所以下方 11/15 仍是上一轮专项迁移检查，不能包装成新一轮成绩，也不能据此冻结 Judge。</p>'
-                '<p>另核对了“共同富裕群”的 146 条历史线上 Bot 成功发送记录，但当时没有保存生成器哈希、代码提交、完整配置或回放归档，无法证明它们来自当前 C0，因此没有混入本轮独立题集。'
+                '目标群甲 2、目标群乙 0、其他复杂大群 1。数量无法组成三类均衡的新验收集，所以下方 11/15 仍是上一轮专项迁移检查，不能包装成新一轮成绩，也不能据此冻结 Judge。</p>'
+                '<p>另核对了“目标群甲”的 146 条历史线上 Bot 成功发送记录，但当时没有保存生成器哈希、代码提交、完整配置或回放归档，无法证明它们来自当前 C0，因此没有混入本轮独立题集。'
                 '这是当前 C0 回复对的版本来源不可追溯，不是历史真人聊天不足。</p>'
                 '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse">'
                 '<thead><tr><th>场景</th><th>候选</th><th>已评测</th><th>未见但 C0 静默</th><th>答案泄漏/复现真人</th><th>真正可用</th></tr></thead>'

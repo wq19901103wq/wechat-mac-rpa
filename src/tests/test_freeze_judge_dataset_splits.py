@@ -1,3 +1,4 @@
+from scripts.private_case_config import archive_key
 from scripts.freeze_judge_dataset_splits import QUOTAS, freeze_splits
 
 
@@ -10,9 +11,9 @@ def _case(index: int, category: str) -> dict:
         "specified_group": None,
     }
     if category == "specified_common":
-        case["specified_group"] = "correct_common_prosperity_with_luxixi"
-    elif category == "specified_youzi":
-        case["specified_group"] = "youzi_group_2"
+        case["specified_group"] = archive_key("verified_group_a")
+    elif category == archive_key("specified_group_b"):
+        case["specified_group"] = archive_key("group_b_verified_scope")
     elif category == "private":
         case["chat_type"] = "private"
     elif category == "other_group_complex":

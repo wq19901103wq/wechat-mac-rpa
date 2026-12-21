@@ -49,7 +49,22 @@ def test_scan_uses_index_and_allows_synthetic_identifiers(repository):
     assert scan(repository).returncode == 0
 
 
-@pytest.mark.parametrize('name', ['.env', 'config/digital_human.json', 'data/chat.txt'])
+@pytest.mark.parametrize('name', ['.gitmodules', '.github/workflows/ci.yml'])
+def test_git_remote_does_not_hide_email_or_secret(repository, name):
+    remote = 'git' + '@github.com:owner/repo.git'
+    stage(repository, name, remote)
+    assert scan(repository).returncode == 0
+    stage(repository, name, remote + '\ncontact' + '@github.com\nsk-' + 'x' * 30)
+    findings = scan(repository)
+    assert findings.returncode == 1
+    assert 'email address' in findings.stderr and 'API secret' in findings.stderr
+
+
+@pytest.mark.parametrize('name', [
+    '.env', 'config/digital_human.json', 'data/chat.txt', 'private/hints.json',
+    'skills/personal-chat-scenes/SKILL.md', 'docs/03-guides/reply-quality/skill-proposals/a.md',
+    'docs/03-guides/JUDGE_C0_CANONICAL_WORKFLOW.json', 'scripts/replay_c0_guardrail_ab_v4.py',
+])
 def test_private_paths_are_rejected_without_recognizable_secrets(repository, name):
     stage(repository, name, '{}')
     result = scan(repository)

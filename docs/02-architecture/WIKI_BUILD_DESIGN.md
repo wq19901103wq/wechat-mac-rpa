@@ -334,14 +334,14 @@ data/memory/wiki/
 │   ├── 严小严🎈 中山医院.md
 │   └── ...
 ├── groups/                         # 群聊 wiki
-│   ├── 📮美港股价值投资群.md
+│   ├── 示例讨论组.md
 │   └── ...
 ├── topics/                         # 话题 wiki（关键词聚类）
 │   ├── 股票投资.md
 │   └── ...
 ├── prompts/                        # 每次生成的 prompt 记录
 │   ├── users/示例用户甲.md
-│   └── groups/📮美港股价值投资群.md
+│   └── groups/示例讨论组.md
 └── alias_suggestions/              # 别名建议（可人工审核后导入 aliases.json）
     ├── users/示例用户甲.json
     └── groups/...

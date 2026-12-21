@@ -170,7 +170,7 @@ def worker(payload):
             raise ValueError("selected examples exceed rendering budget")
         if not rows:
             return {"rendered": "<style_examples/>"}
-        rendered = NamedIdentity("王芊").examples(rendered, rows, ids)
+        rendered = NamedIdentity(payload["self_name"]).examples(rendered, rows, ids)
         root = ET.fromstring(rendered)
         for example in root.findall("example"):
             example.set("derivation", "complete_example_with_sender_aliases")
@@ -565,7 +565,8 @@ def run_batch(payload):
         if key.startswith("DH_"):
             del os.environ[key]
     load_dotenv(repository / ".env", override=True)
-    os.environ.update(DH_INSTANCE="qianwang", DH_INSTANCES_ROOT=str(repository / "instances"),
+    baseline = json.loads((batch / "manifest.json").read_text())
+    os.environ.update(DH_INSTANCE=baseline["binding"]["instance"], DH_INSTANCES_ROOT=str(repository / "instances"),
                       DH_ENV_FILE=str(repository / ".env"))
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/reply"))
     sys.path.insert(0, str(repository))
@@ -581,7 +582,6 @@ def run_batch(payload):
     from src.iteration.pack_transport import evidence_watch_transport
     from src.llm import ChatClient
 
-    baseline = json.loads((batch / "manifest.json").read_text())
     if payload.get("comparison") == "generation_model":
         output.mkdir(parents=True, exist_ok=False)
         for name in ("current_c0.json", "current_judge.json"):
@@ -739,7 +739,8 @@ def run_selected(args):
         rows, excerpts = select_excerpts(pool, case["examples"])
         base_payload = {"repository": str(args.repository), "instance": binding["instance"]}
         command = [str(args.repository / ".venv/bin/python"), str(Path(__file__).resolve()), "--worker"]
-        prepared = subprocess.run(command, input=json.dumps({**base_payload, "render_only": True, "rows": rows}),
+        prepared = subprocess.run(command, input=json.dumps({**base_payload, "render_only": True, "rows": rows,
+                                                            "self_name": config["self_name"]}),
                                   text=True, capture_output=True, timeout=min(10, max(.01, deadline - time.monotonic())), cwd=args.repository)
         candidate = replace_examples(request, json.loads(prepared.stdout)["rendered"])
         event = next(e for e in trace["events"] if e["kind"] == "llm")

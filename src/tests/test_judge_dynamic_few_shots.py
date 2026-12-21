@@ -505,17 +505,17 @@ def test_matcher_allows_reordered_ids_but_rejects_missing_or_duplicate_ids():
 
 
 def test_matcher_repairs_only_unique_short_terminal_id_changes():
-    truncated = json.dumps({"candidates": [_match_row("human_a9742aae3c")]})
-    parsed = parse_matcher_response(truncated, ["human_a9742aae3c80"])
-    assert parsed["candidates"][0]["candidate_id"] == "human_a9742aae3c80"
+    truncated = json.dumps({"candidates": [_match_row("human_0123456789")]})
+    parsed = parse_matcher_response(truncated, ["human_012345678980"])
+    assert parsed["candidates"][0]["candidate_id"] == "human_012345678980"
 
-    appended = json.dumps({"candidates": [_match_row("human_2d23138acc05e")]})
-    parsed = parse_matcher_response(appended, ["human_2d23138acc05"])
-    assert parsed["candidates"][0]["candidate_id"] == "human_2d23138acc05"
+    appended = json.dumps({"candidates": [_match_row("human_abcdef012345e")]})
+    parsed = parse_matcher_response(appended, ["human_abcdef012345"])
+    assert parsed["candidates"][0]["candidate_id"] == "human_abcdef012345"
 
-    changed = json.dumps({"candidates": [_match_row("human_2d23138acc06")]})
+    changed = json.dumps({"candidates": [_match_row("human_abcdef012346")]})
     with pytest.raises(ValueError, match="candidate ids changed"):
-        parse_matcher_response(changed, ["human_2d23138acc05"])
+        parse_matcher_response(changed, ["human_abcdef012345"])
 
 
 def obsolete_v6_matcher_rejects_only_candidate_with_unsupported_category():

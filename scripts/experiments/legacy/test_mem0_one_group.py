@@ -12,6 +12,7 @@ import logging
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from scripts.private_case_config import load_private_case_config
 from src.session.global_store import GlobalStore
 from mem0 import Memory
 
@@ -47,8 +48,9 @@ config = {
 store = GlobalStore()
 
 target_name = None
+target_fragment = load_private_case_config("legacy_group_filter")["legacy_group_filter"]
 for name in store.chats:
-    if "共同富裕" in name:
+    if target_fragment in name:
         target_name = name
         break
 

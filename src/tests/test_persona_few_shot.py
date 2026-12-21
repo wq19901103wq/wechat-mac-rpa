@@ -150,7 +150,7 @@ def test_group_participant_structure_does_not_change_private_ranking(tmp_path, m
 
 def test_group_retrieval_uses_same_chat_as_soft_boost(tmp_path):
     path = tmp_path / "examples.jsonl"
-    chat_name = "柚子群2"
+    chat_name = "目标群乙"
     same_chat_id = "chat_" + hashlib.sha256(chat_name.encode()).hexdigest()[:10]
     _write_rows(path, [
         {"id": "other", "relationship": "group", "chat_id": "chat_other", "context": ["股票跌了"], "reply": ["躺平"]},
@@ -165,7 +165,7 @@ def test_group_retrieval_uses_same_chat_as_soft_boost(tmp_path):
 
 def test_retrieval_prefers_relevance_over_unrelated_same_chat(tmp_path):
     path = tmp_path / "examples.jsonl"
-    chat_name = "柚子群2"
+    chat_name = "目标群乙"
     same_chat_id = "chat_" + hashlib.sha256(chat_name.encode()).hexdigest()[:10]
     _write_rows(path, [
         {"id": "same", "relationship": "group", "chat_id": same_chat_id, "context": ["晚上吃啥"], "reply": ["火锅"]},
@@ -531,7 +531,7 @@ def test_retrieval_falls_back_to_relationship_when_situation_bucket_is_missing(t
 @pytest.mark.parametrize(
     ("text", "not_situation"),
     [
-        ("我最近好像又瘦回来了", "arrival_status"),
+        ("我的体重好像又涨回来了", "arrival_status"),
         ("钉子理论上可以拔出来", "calling_presence"),
         ("聊聊你的分享欲", "share"),
         ("哈哈，今天吃什么", "teasing"),
@@ -583,7 +583,7 @@ def test_retrieval_prefers_listener_group_praise_with_self_lowering(tmp_path):
     ])
 
     rows = PersonaFewShotRetriever(path).retrieve(
-        "羡慕你们这些资本家，我只能搬砖了",
+        "羡慕你们这些高手，我还在学呢",
         "群",
         is_group=True,
         limit=2,
@@ -641,7 +641,7 @@ def test_retrieval_distinguishes_direct_praise_from_third_party_praise(tmp_path)
             ],
         ),
         (
-            "芊哥，出来冒个泡",
+            "蓝哥，出来冒个泡",
             "presence",
             [
                 {"id": "invitation", "context": ["出来一起吃饭"], "reply": ["不去了"]},
@@ -764,7 +764,7 @@ def test_retrieval_clarifies_vague_problem_before_giving_generic_advice(tmp_path
             "id": "clarify_first",
             "relationship": "group",
             "chat_id": "b",
-            "context": ["有些词我也不知道怎么翻"],
+            "context": ["有些地方不清楚怎么写"],
             "reply": ["比如"],
             "situation_tags": ["complaint", "question"],
             "situation_profile": {"expected_response_move": "acknowledge_or_share_feeling"},
@@ -772,7 +772,7 @@ def test_retrieval_clarifies_vague_problem_before_giving_generic_advice(tmp_path
     ])
 
     rows = PersonaFewShotRetriever(path).retrieve(
-        "我好烦有些词我也不知道怎么翻好",
+        "我好烦有些地方不清楚怎么写才好",
         "群",
         is_group=True,
         limit=2,
@@ -785,7 +785,7 @@ def test_human_clarification_reply_labels_the_example_by_response_move():
     from src.reply.few_shot import _row_situation_profile, _row_situation_tags
 
     row = {
-        "context": ["我感觉我们做的事情很没有必要"],
+        "context": ["我感觉这一步没必要"],
         "reply": ["比如"],
         "situation_tags": ["complaint"],
         "situation_profile": {"expected_response_move": "acknowledge_or_share_feeling"},
@@ -802,7 +802,7 @@ def test_clarification_candidate_can_be_disabled_for_paired_baseline(tmp_path):
             "id": "clarify_first",
             "relationship": "group",
             "chat_id": "a",
-            "context": ["我感觉我们做的事情很没有必要"],
+            "context": ["我感觉这一步没必要"],
             "reply": ["比如"],
             "situation_tags": ["complaint"],
             "situation_profile": {"expected_response_move": "acknowledge_or_share_feeling"},
@@ -834,14 +834,14 @@ def test_unrelated_complaint_does_not_become_a_clarification_case():
 @pytest.mark.parametrize(
     "text",
     [
-        "我感觉我们做的事情很没有必要",
-        "我觉得有很多解决办法",
-        "我现在跟以前挺不一样的",
+        "我感觉这一步没必要",
+        "我觉得还有很多种方法",
+        "我跟以前有点不同",
         "太坑了",
         "今天刚面的",
     ],
 )
-def test_verified_human_clarification_setups_ask_for_the_missing_detail(text):
+def test_synthetic_clarification_setups_ask_for_the_missing_detail(text):
     from src.reply.few_shot import _situation_profile
 
     assert _situation_profile(text)["expected_response_move"] == "clarify_detail"
@@ -920,7 +920,7 @@ def test_dense_retrieval_falls_back_when_every_candidate_is_below_threshold(tmp_
     path = tmp_path / "persona_examples.jsonl"
     _write_rows(path, [
         {"id": "closer", "relationship": "group", "chat_id": "a", "context": ["羡慕你们这些车主"], "reply": ["你也买"]},
-        {"id": "farther", "relationship": "group", "chat_id": "b", "context": ["羡慕你们这些老板"], "reply": ["少来"]},
+        {"id": "farther", "relationship": "group", "chat_id": "b", "context": ["羡慕你们这些学霸"], "reply": ["少来"]},
     ])
     np.savez(
         tmp_path / "persona_embeddings.npz",
@@ -1137,8 +1137,8 @@ def test_sparse_turn_avoids_specific_topic_examples_but_keeps_short_human_exampl
 def test_sparse_turn_avoids_replies_that_depend_on_hidden_context(tmp_path):
     path = tmp_path / "examples.jsonl"
     _write_rows(path, [
-        {"id": "pk", "relationship": "group", "chat_id": "a", "context": ["感觉情绪已经崩了"], "reply": ["我感觉pk挺好的"]},
-        {"id": "banned", "relationship": "group", "chat_id": "b", "context": ["我真的要累死了"], "reply": ["发现居然被禁售了", "hhh"]},
+        {"id": "pk", "relationship": "group", "chat_id": "a", "context": ["心态快崩了"], "reply": ["我感觉pk挺好的"]},
+        {"id": "banned", "relationship": "group", "chat_id": "b", "context": ["我真的要累死了"], "reply": ["发现票卖光了", "hhh"]},
         {"id": "portable", "relationship": "group", "chat_id": "c", "context": ["太惨了"], "reply": ["真的假的", "这么可怕"]},
     ])
 
@@ -1214,7 +1214,7 @@ def test_sparse_turn_keeps_normal_brief_actions():
 def test_brief_exclamation_matches_reaction_not_word_fragments(tmp_path):
     path = tmp_path / "examples.jsonl"
     _write_rows(path, [
-        {"id": "fitness", "relationship": "group", "chat_id": "same", "context": ["这个健身操我也跳过"], "reply": ["确实"]},
+        {"id": "fitness", "relationship": "group", "chat_id": "same", "context": ["这套舞步我也学过"], "reply": ["确实"]},
         {"id": "operation", "relationship": "group", "chat_id": "same", "context": ["我没操作"], "reply": ["看看"]},
         {"id": "reaction", "relationship": "group", "chat_id": "other", "context": ["卧槽"], "reply": ["怎么了"]},
     ])
@@ -1263,12 +1263,12 @@ def test_latest_turn_situation_falls_back_after_excluding_only_bucket_match(tmp_
 def test_retrieval_can_exclude_the_current_development_case(tmp_path):
     path = tmp_path / "examples.jsonl"
     _write_rows(path, [
-        {"id": "current", "relationship": "group", "chat_id": "a", "context": ["羡慕你们这些老板"], "reply": ["笑死"]},
+        {"id": "current", "relationship": "group", "chat_id": "a", "context": ["羡慕你们这些学霸"], "reply": ["笑死"]},
         {"id": "other", "relationship": "group", "chat_id": "b", "context": ["羡慕各位老板"], "reply": ["少来"]},
     ])
 
     rows = PersonaFewShotRetriever(path).retrieve(
-        "羡慕你们这些老板",
+        "羡慕你们这些学霸",
         "群",
         is_group=True,
         exclude_ids={"current"},
@@ -1604,7 +1604,7 @@ def test_relative_few_shot_path_resolves_from_project_root(monkeypatch):
 
 
 def test_information_gap_response_move_is_opt_in():
-    text = "听我叔叔说\n李一男回流的时候带回来好多老员工"
+    text = "听同学说\n下次校庆会有校友回来演出"
 
     assert "expected_response_move" not in few_shot_module._situation_profile(text)
     assert few_shot_module._situation_profile(
@@ -1615,7 +1615,7 @@ def test_information_gap_response_move_is_opt_in():
 
 def test_information_gap_reply_overrides_explicit_direct_answer():
     row = {
-        "context": ["说最近有裁员的可能？"],
+        "context": ["说下个月可能要搬家？"],
         "reply": ["你听谁说的"],
         "situation_profile": {"expected_response_move": "direct_answer"},
     }

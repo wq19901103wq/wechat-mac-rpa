@@ -163,7 +163,7 @@ def _make_keyword_index():
     """构造 keyword 优势场景：dense 难区分、keyword 精确命中。
 
     查询向量 = [1,0,0,0]，三条消息 cosine 都很高（dense 难分高低），
-    但只有 m1 的文本含查询词"eenmf"（术语），keyword 路应把它顶上来。
+    但只有 m1 的文本含查询词"sampleterm"（术语），keyword 路应把它顶上来。
     """
     idx = HistorySearchIndex.__new__(HistorySearchIndex)
     messages = [
@@ -173,12 +173,12 @@ def _make_keyword_index():
             "context_ids": ["m0"],
         },
         {
-            "id": "m1", "text": "你们的粗排先是用的eenmf 后来换的", "sender": "示例用户亥",
+            "id": "m1", "text": "本例的早期模型叫sampleterm 后来换过", "sender": "示例用户亥",
             "is_self": False, "chat_name": "推荐群", "chat_type": "group",
             "context_ids": ["m1"],
         },
         {
-            "id": "m2", "text": "后来用了双塔", "sender": "示例用户亥",
+            "id": "m2", "text": "后来改用另一种架构", "sender": "示例用户亥",
             "is_self": False, "chat_name": "推荐群", "chat_type": "group",
             "context_ids": ["m2"],
         },
@@ -208,7 +208,7 @@ class TestKeywordAndFusion:
     def test_keyword_recall_hits_exact_term(self):
         """keyword 路应召回含精确术语的消息。"""
         idx = _make_keyword_index()
-        kw = idx._keyword_search("eenmf", top_n=10)
+        kw = idx._keyword_search("sampleterm", top_n=10)
         hit_ids = {r["hit_message"]["id"] for r in kw}
         assert "m1" in hit_ids
         assert all(r["source"] == "keyword" for r in kw)
@@ -221,7 +221,7 @@ class TestKeywordAndFusion:
     def test_both_source_when_dense_and_keyword_hit(self):
         """同一 context 被 dense 和 keyword 都命中时 source 标记为 both。"""
         idx = _make_keyword_index()
-        results = idx.search("eenmf", top_k=5)
+        results = idx.search("sampleterm", top_k=5)
         m1_result = next(r for r in results if r["hit_message"]["id"] == "m1")
         assert m1_result["source"] == "both"
         assert m1_result["dense_score"] > 0
@@ -230,7 +230,7 @@ class TestKeywordAndFusion:
     def test_keyword_boosts_exact_term_above_dense_tie(self):
         """dense 三条近似平手时，keyword 命中应让 m1 排第一。"""
         idx = _make_keyword_index()
-        results = idx.search("eenmf", top_k=5)
+        results = idx.search("sampleterm", top_k=5)
         assert results[0]["hit_message"]["id"] == "m1"
         # m1 是 both，应比纯 dense 的 m0/m2 分数高
         m1_score = results[0]["score"]
@@ -240,7 +240,7 @@ class TestKeywordAndFusion:
     def test_keyword_only_result_kept(self):
         """keyword 命中但 dense 低分的消息仍应进入融合结果。"""
         idx = _make_keyword_index()
-        # m2 文本"后来用了双塔"，dense cosine 0.99（很高），这里换个查询让 dense 低
+        # m2 文本"后来改用另一种架构"，dense cosine 0.99（很高），这里换个查询让 dense 低
         # 用一个 dense 都低、只有 keyword 命中 m2 的场景
         results = idx._fuse_results(
             dense_results=[],  # dense 无召回
@@ -265,7 +265,7 @@ class TestKeywordAndFusion:
     def test_fusion_score_fields_present(self):
         """融合结果应含 score/dense_score/keyword_score/source 四字段。"""
         idx = _make_keyword_index()
-        results = idx.search("eenmf", top_k=5)
+        results = idx.search("sampleterm", top_k=5)
         for r in results:
             assert "score" in r
             assert "dense_score" in r

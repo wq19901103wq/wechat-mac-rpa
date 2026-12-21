@@ -16,6 +16,8 @@ import numpy as np
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.private_case_config import load_private_case_config  # noqa: E402
+
 from scripts.build_persona_few_shots import Candidate, extract_candidates  # noqa: E402
 from scripts.preview_full_history_style_retrieval import (  # noqa: E402
     CUTOFF,
@@ -43,16 +45,6 @@ ACTION_DESCRIPTIONS = {
 
 # These IDs were directly reviewed against raw pre-cutoff context and human replies.
 # The manifest stores no chat text; the private preview materializes it from local exports.
-CURATED_RAW_PROFILES: dict[str, dict[str, Any]] = {
-    "human_37e39a728895": {"action": "playful_counter", "response_move": "absurd_analogy_denial"},
-    "human_59931cfd7788": {"action": "brief_presence", "response_move": "brief_status"},
-    "human_7df9b6c48e6f": {"action": "light_refusal", "response_move": "polite_short_refusal"},
-    "human_c4e53665cc0c": {"action": "shared_feeling", "response_move": "empathy_then_next_step"},
-    "human_7be27a193311": {"action": "practical_discussion", "response_move": "clarify_then_self_disclose", "fact_risk": True},
-    "human_3e346d275db9": {"action": "practical_discussion", "response_move": "counter_question_then_explain", "fact_risk": True},
-    "human_3ec3b101bc90": {"action": "arrival_emotion", "response_move": "surprise_then_affection"},
-    "human_d11c8134a379": {"action": "arrival_emotion", "response_move": "surprise_then_follow_up"},
-}
 
 
 def _normalized(text: str) -> str:
@@ -82,7 +74,8 @@ def build_curated_rows(
     raw_by_id = {_candidate_id(candidate): candidate for candidate in raw_candidates}
     rows: list[dict[str, Any]] = []
     missing: list[str] = []
-    for candidate_id, profile in CURATED_RAW_PROFILES.items():
+    profiles = load_private_case_config("curated_raw_profiles")["curated_raw_profiles"]
+    for candidate_id, profile in profiles.items():
         candidate = raw_by_id.get(candidate_id)
         if candidate is None:
             missing.append(candidate_id)

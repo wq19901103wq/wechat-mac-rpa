@@ -28,6 +28,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: "pip"
 
+      - name: Check tracked files for private data
+        run: python3 scripts/check_privacy.py --staged
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -66,10 +69,10 @@ jobs:
             --ignore=src/tests/test_perception_recovery.py \
             --ignore=src/tests/test_persona_few_shot.py \
             --ignore=src/tests/test_reply.py \
-            --ignore=src/tests/test_seal_youzi_stage2_quota.py \
+            --ignore=src/tests/test_seal_group_b_stage2_quota.py \
             --ignore=src/tests/test_strict_historical_judge_acceptance.py \
             --ignore=src/tests/test_unread_badge.py \
-            --ignore=src/tests/test_youzi_identity_review.py
+            --ignore=src/tests/test_group_b_identity_review.py
 
       - name: Check Python syntax
         run: |

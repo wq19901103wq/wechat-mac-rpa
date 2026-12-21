@@ -14,25 +14,26 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from scripts.private_case_config import archive_key
 from scripts.build_adversarial_stage2_holdout import (  # noqa: E402
     _anonymous_context,
     _fingerprint,
     _near_duplicate,
 )
 
-NON_YOUZI = ROOT / "data/reports/private/judge_fixed_candidates_v2/private_manifest.json"
+NON_GROUP_B = ROOT / "data/reports/private/judge_fixed_candidates_v2/private_manifest.json"
 TARGET_RESOLUTION = ROOT / "data/reports/private/adversarial_stage2_target_resolution_candidates_v2/manifest.json"
 HISTORICAL = ROOT / "data/reports/private/adversarial_stage2_holdout_v1/manifest.json"
-NEW_YOUZI = ROOT / "data/reports/private/adversarial_stage2_youzi_quota_v1/discovered_candidates_v2/manifest.json"
+NEW_GROUP_B = ROOT / archive_key("data/reports/private/adversarial_stage2_group_b_quota_v1/discovered_candidates_v2/manifest.json")
 AUDIT = ROOT / "data/reports/private/fixed_c0_holdout_final/candidate_audit.json"
 OUTPUT = ROOT / "data/reports/private/fixed_c0_holdout_final/manifest.json"
 SEED = "fixed-c0-final-240-20260822"
 MEDIA_MARKERS = ("<img", "cdnmidimgurl", "[图片]", "[表情]", "[视频]", "<type>3</type>")
 SOURCE_PRIORITY = {
     str(HIDDEN := ROOT / "data/reports/private/adversarial_hidden_holdout_v1/manifest.json"): 0,
-    str(NON_YOUZI): 1,
+    str(NON_GROUP_B): 1,
     str(TARGET_RESOLUTION): 2,
-    str(NEW_YOUZI): 0,
+    str(NEW_GROUP_B): 0,
     str(HISTORICAL): 3,
 }
 
@@ -56,20 +57,20 @@ def _reply(case: dict[str, Any]) -> str:
     return str(value or "").strip()
 
 
-def _normalize_new_youzi(case: dict[str, Any]) -> dict[str, Any]:
+def _normalize_new_group_b(case: dict[str, Any]) -> dict[str, Any]:
     context_rows = list(case.get("context") or [])
     context = [str(row.get("content") or "").strip() for row in context_rows]
     reply = _reply(case)
     return {
         "internal_id": str(case["internal_id"]),
-        "source_path": str(NEW_YOUZI.relative_to(ROOT)),
-        "source_sha256": hashlib.sha256(NEW_YOUZI.read_bytes()).hexdigest(),
+        "source_path": str(NEW_GROUP_B.relative_to(ROOT)),
+        "source_sha256": hashlib.sha256(NEW_GROUP_B.read_bytes()).hexdigest(),
         "message_index": None,
         "timestamp": int(case["timestamp"]),
-        "chat_id": "specified_youzi_group_2",
+        "chat_id": archive_key("specified_group_b_verified_scope"),
         "chat_type": "group",
         "event_cluster": str(case["event_cluster"]),
-        "identity_evidence": "verified self sender in machine-filtered Youzi quota manifest",
+        "identity_evidence": "verified self sender in machine-filtered Group B quota manifest",
         "context_complete_within_event": True,
         "context": context,
         "context_messages": _anonymous_context(context_rows),
@@ -78,7 +79,7 @@ def _normalize_new_youzi(case: dict[str, Any]) -> dict[str, Any]:
         "complex_large_group": True,
         "source_message_count": 20011,
         "source_participant_count": 8,
-        "specified_group": "youzi_group_2",
+        "specified_group": archive_key("group_b_verified_scope"),
     }
 
 
@@ -158,16 +159,16 @@ def _validate(cases: list[dict[str, Any]]) -> dict[str, Any]:
     ids = [str(row.get("internal_id")) for row in cases]
     events = [str(row.get("event_cluster")) for row in cases]
     chat_types = Counter(str(row.get("chat_type")) for row in cases)
-    common = sum(row.get("specified_group") == "correct_common_prosperity_with_luxixi" for row in cases)
-    youzi = sum(str(row.get("specified_group") or "").startswith("youzi_group") for row in cases)
+    common = sum(row.get("specified_group") == archive_key("verified_group_a") for row in cases)
+    group_b = sum(str(row.get("specified_group") or "").startswith(archive_key("group_b_verified")) for row in cases)
     complex_count = sum(bool(row.get("complex_large_group")) for row in cases)
     checks = {
         "total_240": len(cases) == 240,
         "group_200": chat_types["group"] == 200,
         "private_40": chat_types["private"] == 40,
         "complex_large_group_at_least_100": complex_count >= 100,
-        "common_prosperity_20": common == 20,
-        "youzi_20": youzi == 20,
+        archive_key("group_a_20"): common == 20,
+        archive_key("group_b_20"): group_b == 20,
         "unique_case_ids": len(set(ids)) == len(ids),
         "unique_events": len(set(events)) == len(events),
         "all_contexts_nonempty": all(_context(row) for row in cases),
@@ -181,8 +182,8 @@ def _validate(cases: list[dict[str, Any]]) -> dict[str, Any]:
         "group": chat_types["group"],
         "private": chat_types["private"],
         "complex_large_group": complex_count,
-        "common_prosperity": common,
-        "youzi": youzi,
+        archive_key("group_a"): common,
+        archive_key("group_b"): group_b,
         "checks": checks,
     }
 
@@ -197,17 +198,17 @@ def main() -> None:
     selected: list[dict[str, Any]] = []
     selected.extend(
         _select_distinct(
-            [row for row in audited if row.get("specified_group") == "correct_common_prosperity_with_luxixi"],
+            [row for row in audited if row.get("specified_group") == archive_key("verified_group_a")],
             20,
-            "common_prosperity",
+            archive_key("group_a"),
             selected,
         )
     )
     selected.extend(
         _select_distinct(
-            [row for row in audited if str(row.get("specified_group") or "").startswith("youzi_group")],
+            [row for row in audited if str(row.get("specified_group") or "").startswith(archive_key("group_b_verified"))],
             20,
-            "youzi",
+            archive_key("group_b"),
             selected,
         )
     )
@@ -259,10 +260,10 @@ def main() -> None:
             "media_dependent_cases_excluded": True,
         },
         "source_manifests": [
-            str(NON_YOUZI.relative_to(ROOT)),
+            str(NON_GROUP_B.relative_to(ROOT)),
             str(TARGET_RESOLUTION.relative_to(ROOT)),
             str(HISTORICAL.relative_to(ROOT)),
-            str(NEW_YOUZI.relative_to(ROOT)),
+            str(NEW_GROUP_B.relative_to(ROOT)),
         ],
         "coverage": coverage,
         "cases": selected,

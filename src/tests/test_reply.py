@@ -388,7 +388,7 @@ class TestReplyGenerator:
     def test_response_action_candidate_targets_latest_presence_call(self):
         unread = [
             ChatMessage(
-                text="打了疫苗全身不舒服",
+                text="跑完步浑身酸痛",
                 sender="Bob",
                 sender_type=SenderType.OTHER,
                 chat_name="测试群",
@@ -457,13 +457,13 @@ class TestReplyGenerator:
         )
         unread = [
             ChatMessage(
-                text="做饭或者陪我去医院",
+                text="煮面或者陪我逛公园",
                 sender="Alice",
                 sender_type=SenderType.OTHER,
                 chat_name="测试群",
             ),
             ChatMessage(
-                text="芊儿要下班了吗？",
+                text="小蓝要下班了吗？",
                 sender="Bob",
                 sender_type=SenderType.OTHER,
                 chat_name="测试群",
@@ -537,8 +537,8 @@ class TestReplyGenerator:
         [
             "你们出发了么",
             "你到家了么",
-            "明天去杭州踏个青，有人一起不",
-            "PDD不给员工发物资吗",
+            "周末去郊外骑车，有人一起吗",
+            "PDD不给队员发装备吗",
             "贷款利率有什么优惠",
             "我发给你麻麻了",
         ],
@@ -572,7 +572,7 @@ class TestReplyGenerator:
             enable_latest_request_first=True,
         )
         unread = ChatMessage(
-            text="所以大佬为什么要出来吃火鸡@AmourDeMai",
+            text="那你为什么要出来吃烧烤@SampleGuest",
             sender="Bob",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
@@ -703,7 +703,7 @@ class TestReplyGenerator:
             enable_latest_request_first=True,
         )
         unread = ChatMessage(
-            text="户型图，精装修现场照片发一下，他帮你去问问",
+            text="座位表，舞台布置图发一下，方便登记",
             sender="Alice",
             sender_type=SenderType.OTHER,
             chat_name="Alice",
@@ -712,7 +712,7 @@ class TestReplyGenerator:
         prompt = gen._build_user_prompt([unread], [unread], is_group=False)
 
         assert "<response_target_candidate " in prompt
-        assert "户型图，精装修现场照片发一下" in prompt
+        assert "座位表，舞台布置图发一下" in prompt
 
     def test_reply_guard_covers_whole_batch_and_group_restraint(self):
         gen = ReplyGenerator(llm_client=None, tool_registry=_TEST_TOOL_REGISTRY)
@@ -870,7 +870,7 @@ class TestReplyGenerator:
             enable_latest_request_first=True,
         )
         unread = ChatMessage(
-            text="你们现在有模型用 online learning 的吗？",
+            text="你们最近有项目用 online learning 的吗？",
             sender="Bob",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
@@ -1205,7 +1205,7 @@ class TestReplyGenerator:
             ),
             ChatMessage(
                 sender="小王",
-                text="你晚上晚点下班就好了",
+                text="你今天早点出门就好",
                 sender_type=SenderType.OTHER,
                 chat_name="测试会话",
             ),
@@ -1285,7 +1285,7 @@ class TestReplyGenerator:
                 chat_name="测试会话",
             ),
             ChatMessage(
-                sender="林涛",
+                sender="小橙",
                 text="我靠",
                 sender_type=SenderType.OTHER,
                 chat_name="测试会话",
@@ -1389,12 +1389,12 @@ class TestReplyGenerator:
     @pytest.mark.parametrize(
         ("text", "expected"),
         [
-            ("@[联系人] parker是我们公司平台的负责大佬", True),
-            ("@王苊 parker是我们公司平台的负责大佬", True),
+            ("@[联系人] guest_b是活动负责人", True),
+            ("@小蓝 guest_b是活动负责人", True),
             ("@小王 这是我们老板", True),
             ("@小王 负责平台这块", True),
-            ("@韭菜三号", False),
-            ("饿晕了 / @韭菜三号", False),
+            ("@测试同学", False),
+            ("饿晕了 / @测试同学", False),
             ("@小王 你先给我当三年司机练练手", False),
         ],
     )
@@ -1413,7 +1413,7 @@ class TestReplyGenerator:
     def test_explicit_third_party_guard_is_candidate_group_only(self):
         message = ChatMessage(
             sender="介绍人",
-            text="@[联系人] parker是我们公司平台的负责大佬",
+            text="@[联系人] guest_b是活动负责人",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
         )
@@ -1441,7 +1441,7 @@ class TestReplyGenerator:
     def test_explicit_third_party_guard_keeps_nontrigger_prompt_identical_to_baseline(self):
         message = ChatMessage(
             sender="小王",
-            text="饿晕了 / @韭菜三号",
+            text="饿晕了 / @测试同学",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
         )
@@ -1523,7 +1523,7 @@ class TestReplyGenerator:
             ("@小王 这是什么虫子？", False),
             ("这是什么虫子？", True),
             ("你到哪了？", False),
-            ("面包群收款发了么？", False),
+            ("团购的收款码发了么？", False),
             ("地址发我一下？", False),
             ("大家接龙报名？", False),
             ("咋了？", False),
@@ -1547,13 +1547,13 @@ class TestReplyGenerator:
     def test_group_instant_self_correction_contract_uses_adjacent_self_text(self):
         previous = ChatMessage(
             sender="我",
-            text="房价看板块 不看接到",
+            text="房租看地段 不看朝向",
             sender_type=SenderType.SELF,
             chat_name="测试群",
         )
         incoming = ChatMessage(
             sender="小王",
-            text="不是这个同济融创玫瑰公馆吗？",
+            text="不是这个示例花园吗？",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
         )
@@ -1563,8 +1563,8 @@ class TestReplyGenerator:
         )
 
         assert contract == {
-            "previous_self_text": "房价看板块 不看接到",
-            "intervening_text": "不是这个同济融创玫瑰公馆吗？",
+            "previous_self_text": "房租看地段 不看朝向",
+            "intervening_text": "不是这个示例花园吗？",
         }
 
     @pytest.mark.parametrize(
@@ -1585,13 +1585,13 @@ class TestReplyGenerator:
     ):
         previous = ChatMessage(
             sender="我",
-            text="安家跟弱智你不觉着么",
+            text="这部剧太拖沓你不觉得么",
             sender_type=SenderType.SELF,
             chat_name="测试群",
         )
         incoming = ChatMessage(
             sender="小王",
-            text="我以前没看过",
+            text="我还没看过",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
         )
@@ -1635,13 +1635,13 @@ class TestReplyGenerator:
         )
         previous = ChatMessage(
             sender="我",
-            text="安家跟弱智你不觉着么",
+            text="这部剧太拖沓你不觉得么",
             sender_type=SenderType.SELF,
             chat_name="测试群",
         )
         incoming = ChatMessage(
             sender="小王",
-            text="我以前没看过",
+            text="我还没看过",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
         )
@@ -1661,8 +1661,8 @@ class TestReplyGenerator:
         contract = root.find("./group_instant_self_correction")
         assert contract is not None
         assert contract.get("enforcement") == "hard"
-        assert contract.findtext("./previous_self_text") == "安家跟弱智你不觉着么"
-        assert contract.findtext("./intervening_text") == "我以前没看过"
+        assert contract.findtext("./previous_self_text") == "这部剧太拖沓你不觉得么"
+        assert contract.findtext("./intervening_text") == "我还没看过"
         assert "比较关系" in "".join(contract.itertext())
 
     @pytest.mark.parametrize("unread_count", [1, 2])
@@ -1960,8 +1960,8 @@ class TestReplyGenerator:
             ("这么厉害", ["太厉害了"]),
             ("18年的时候 来了", ["所以来了"]),
             ("昨天我去了一趟", ["昨天真冷"]),
-            ("你在家不是有个T9可以帮你面么", ["不一样啊", "t9直接给我过", "你准备元旦前面？", "我还打算先帮你去美团探探呢"]),
-            ("我也想买点", ["最近波动挺大", "@韭菜三号 能买点吗"]),
+            ("你那边不是有个老师可以帮你试讲么", ["不一样啊", "老师会让我过", "你准备周末前试讲？", "我还想帮你去社团问问呢"]),
+            ("我也想买点", ["最近波动挺大", "@测试同学 能买点吗"]),
         ],
     )
     def test_group_current_event_self_role_continuity_rejects_weak_overlap(
@@ -1990,7 +1990,7 @@ class TestReplyGenerator:
     def test_group_current_event_self_role_continuity_accepts_quoted_self_text(self):
         older = ChatMessage(
             sender="我",
-            text="销售会要你身份证",
+            text="前台会要你的预约码",
             sender_type=SenderType.SELF,
             chat_name="测试群",
         )
@@ -2081,13 +2081,13 @@ class TestReplyGenerator:
     def test_group_explicit_self_stance_action_keeps_local_timeline_order(self):
         first_self = ChatMessage(
             sender="我",
-            text="反正我感觉不搞个3年5年的没啥用",
+            text="我看至少要学三年才有用",
             sender_type=SenderType.SELF,
             chat_name="测试群",
         )
         first_other = ChatMessage(
-            sender="阿绿",
-            text="医用面膜试过没有",
+            sender="小紫",
+            text="补水喷雾试过没",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
         )
@@ -2099,13 +2099,13 @@ class TestReplyGenerator:
         )
         third_self = ChatMessage(
             sender="我",
-            text="我怎么感觉你在做广告",
+            text="我看你像在打广告",
             sender_type=SenderType.SELF,
             chat_name="测试群",
         )
         incoming = ChatMessage(
-            sender="阿绿",
-            text="肯定你买又不会打钱给我",
+            sender="小紫",
+            text="你买了我又没提成",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
         )
@@ -2152,14 +2152,14 @@ class TestReplyGenerator:
         )
         second_self = ChatMessage(
             sender="我",
-            text="主要感觉没有用车需求",
+            text="主要是暂时用不着车",
             sender_type=SenderType.SELF,
             chat_name="测试群",
             reply_time=4002,
         )
         incoming = ChatMessage(
             sender="小李",
-            text="看来有购车计划啊",
+            text="看样子你准备买车啊",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
             create_time=4003,
@@ -2181,8 +2181,8 @@ class TestReplyGenerator:
         ] == [
             ("self", "我：感觉现在不想买"),
             ("other", "小王：电车后面补贴要取消了"),
-            ("self", "我：主要感觉没有用车需求"),
-            ("other", "小李：看来有购车计划啊"),
+            ("self", "我：主要是暂时用不着车"),
+            ("other", "小李：看样子你准备买车啊"),
         ]
         assert consumed is not None
         assert [message.text for message in consumed.findall("./message")] == [
@@ -2213,13 +2213,13 @@ class TestReplyGenerator:
             chat_name="测试群",
         )
         incoming = ChatMessage(
-            sender="阿绿",
+            sender="小紫",
             text="用起来还挺方便的",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
         )
         directed_elsewhere = ChatMessage(
-            sender="阿绿",
+            sender="小紫",
             text="@小李 你怎么看",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
@@ -2259,18 +2259,18 @@ class TestReplyGenerator:
         monkeypatch.setattr(candidate, "_submit_to_judge", lambda *args, **kwargs: None)
         previous = ChatMessage(
             sender="我",
-            text="太紧张了还是得买的",
+            text="时间紧的话还是得买",
             sender_type=SenderType.SELF,
             chat_name="测试群",
         )
         evidence = ChatMessage(
-            sender="林涛",
+            sender="小橙",
             text="1比0.7",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
         )
         incoming = ChatMessage(
-            sender="林涛",
+            sender="小橙",
             text="我靠",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
@@ -2461,8 +2461,8 @@ class TestReplyGenerator:
         [
             (
                 [
-                    ("小王", "事到如今最对不起的就是西西"),
-                    ("小李", "事到如今最对不起的就是西西"),
+                    ("小王", "今天最该表扬的是小紫"),
+                    ("小李", "今天最该表扬的是小紫"),
                 ],
                 1,
                 "exact_repeat",
@@ -2503,7 +2503,7 @@ class TestReplyGenerator:
     @pytest.mark.parametrize(
         "timeline",
         [
-            [("小王", "事到如今最对不起的就是西西"), ("小王", "事到如今最对不起的就是西西")],
+            [("小王", "今天最该表扬的是小紫"), ("小王", "今天最该表扬的是小紫")],
             [("小王", "好的"), ("小李", "好的")],
             [("小王", "[旺柴]"), ("小李", "[旺柴]")],
             [("小王", "[强][强]"), ("小李", "[强][强]")],
@@ -2666,7 +2666,7 @@ class TestReplyGenerator:
                 chat_name="测试群",
             ),
             ChatMessage(
-                sender="肖健",
+                sender="小丁",
                 text="你下去了吗",
                 sender_type=SenderType.OTHER,
                 chat_name="测试群",
@@ -2698,8 +2698,8 @@ class TestReplyGenerator:
         "text",
         [
             "你明天不上班吗",
-            "所以今天跌的话是继续买嘛",
-            "你们都是一口价 不再另算加班工资嘛",
+            "明天降价的话还买吗",
+            "你们定价包含加急费用吗",
         ],
     )
     def test_group_target_action_contract_does_not_treat_question_as_answer_evidence(
@@ -2958,7 +2958,7 @@ class TestReplyGenerator:
         messages = [{
             "role": "assistant",
             "content": json.dumps({
-                "decision": {"current_stance": "我6点钟晚修 || 我晚上还要上班"},
+                "decision": {"current_stance": "我6点钟晚修 || 晚上还要排练"},
                 "replies": ["我尽量赶"],
             }, ensure_ascii=False),
         }]
@@ -2969,7 +2969,7 @@ class TestReplyGenerator:
 
         assert replies == ["你们到了先点，我6点得去晚修"]
         assert gen.last_current_stance_grounding["status"] == "rewritten"
-        assert gen.last_current_stance_grounding["generated_current_stance"] == "我6点钟晚修 || 我晚上还要上班"
+        assert gen.last_current_stance_grounding["generated_current_stance"] == "我6点钟晚修 || 晚上还要排练"
         assert gen.last_current_stance_grounding["current_stance"] == "none"
 
     def test_current_stance_postcheck_uses_other_participant_to_update_group_order(self):
@@ -2980,8 +2980,8 @@ class TestReplyGenerator:
                 captured["prompt"] = kwargs["messages"][-1]["content"]
                 return json.dumps({
                     "decision": "rewrite",
-                    "current_assignment": "我们要一个半小时到那边 || 看来是你先到了 || 没事 你到了先点",
-                    "current_attitude": "卧槽 快点啊 我晚上还要上班",
+                    "current_assignment": "我们得四十分钟才能到 || 估计你先到 || 没事 你先点菜",
+                    "current_attitude": "快点呀 晚上还要排练",
                     "reason": "其他参与者后续已经明确本人先到并由本人先点",
                     "replies": ["那我到了先点，你们快点"],
                 }, ensure_ascii=False)
@@ -2995,7 +2995,7 @@ class TestReplyGenerator:
             "role": "assistant",
             "content": json.dumps({
                 "decision": {
-                    "current_stance": "你们可以到了先点 || 卧槽 快点啊 我晚上还要上班"
+                    "current_stance": "你们先点菜吧 || 快点呀 晚上还要排练"
                 },
                 "replies": ["我尽量快点"],
             }, ensure_ascii=False),
@@ -3020,8 +3020,8 @@ class TestReplyGenerator:
                 captured["prompt"] = kwargs["messages"][-1]["content"]
                 return json.dumps({
                     "decision": "rewrite",
-                    "current_assignment": "看来是你先到了 || 没事 你到了先点",
-                    "current_attitude": "卧槽 快点啊 我晚上还要上班",
+                    "current_assignment": "估计你先到 || 没事 你先点菜",
+                    "current_attitude": "快点呀 晚上还要排练",
                     "reason": "本人刚在催对方快点，当前回复却让对方慢慢来",
                     "replies": ["那我先点，你们快点"],
                 }, ensure_ascii=False)
@@ -3034,7 +3034,7 @@ class TestReplyGenerator:
         messages = [{
             "role": "assistant",
             "content": json.dumps({
-                "decision": {"current_stance": "卧槽 快点啊 我晚上还要上班"},
+                "decision": {"current_stance": "快点呀 晚上还要排练"},
                 "replies": ["行，我先点，你们慢慢来"],
             }, ensure_ascii=False),
         }]
@@ -3045,8 +3045,8 @@ class TestReplyGenerator:
 
         assert replies == ["那我先点，你们快点"]
         assert "本人刚在催对方快点时，不得回复让对方慢慢来" in captured["prompt"]
-        assert gen.last_current_stance_grounding["current_assignment"] == "看来是你先到了 || 没事 你到了先点"
-        assert gen.last_current_stance_grounding["current_attitude"] == "卧槽 快点啊 我晚上还要上班"
+        assert gen.last_current_stance_grounding["current_assignment"] == "估计你先到 || 没事 你先点菜"
+        assert gen.last_current_stance_grounding["current_attitude"] == "快点呀 晚上还要排练"
 
     def test_current_stance_postcheck_keeps_passed_reply_byte_for_byte(self):
         original = ["快点啊 你们到了先点"]
@@ -3123,9 +3123,9 @@ class TestReplyGenerator:
                 captured["prompt"] = kwargs["messages"][-1]["content"]
                 return json.dumps({
                     "decision": "rewrite",
-                    "current_stance": "卧槽 快点啊 我晚上还要上班",
+                    "current_stance": "快点呀 晚上还要排练",
                     "reason": "较新的本人消息已经改成催对方快点，当前回复却重拾旧安排",
-                    "replies": ["你们快点，我晚上还要上班"],
+                    "replies": ["你们快点，晚上还要排练"],
                 }, ensure_ascii=False)
 
         gen = ReplyGenerator(
@@ -3148,7 +3148,7 @@ class TestReplyGenerator:
             is_group=True,
         )
 
-        assert replies == ["你们快点，我晚上还要上班"]
+        assert replies == ["你们快点，晚上还要排练"]
         assert gen.last_current_stance_grounding["status"] == "rewritten"
         assert gen.last_current_stance_grounding["generated_current_stance"] == "none"
         assert gen.last_current_stance_grounding["current_assignment"] == "none"
@@ -3196,7 +3196,7 @@ class TestReplyGenerator:
                 captured["prompt"] = kwargs["messages"][-1]["content"]
                 return json.dumps({
                     "decision": "rewrite",
-                    "answered_self_quote": "我怎么感觉你在做广告",
+                    "answered_self_quote": "我看你像在打广告",
                     "reason": "当前回复把对方被怀疑做广告的身份认领成了本人",
                     "replies": ["没打钱还这么卖力"],
                 }, ensure_ascii=False)
@@ -3223,7 +3223,7 @@ class TestReplyGenerator:
 
         assert replies == ["没打钱还这么卖力"]
         assert gen.last_current_stance_grounding["status"] == "rewritten"
-        assert gen.last_current_stance_grounding["answered_self_quote"] == "我怎么感觉你在做广告"
+        assert gen.last_current_stance_grounding["answered_self_quote"] == "我看你像在打广告"
         assert "不得相信第一次生成填写的 decision.directly_answered_self_quote" in captured["prompt"]
         assert "阶段1只判断接话关系" in captured["prompt"]
         assert "必须完全忽略 current_replies" in captured["prompt"]
@@ -3295,10 +3295,10 @@ class TestReplyGenerator:
             f"<history>\n{history}\n</history>\n"
             '<unread><message index="1" role="other" type="text">卧槽</message></unread>\n'
             '<consumed_self_replies reuse="forbidden">'
-            '<message index="1" role="self" type="text">这个点还在仓库里</message>'
+            '<message index="1" role="self" type="text">这么晚还在教室</message>'
             '</consumed_self_replies>\n'
             '<current_stance_evidence source="recent_self_text" limit="8">'
-            '<message index="1" role="self" type="text">我怎么感觉你在做广告</message>'
+            '<message index="1" role="self" type="text">我看你像在打广告</message>'
             '</current_stance_evidence>\n'
             "<style_examples>不应发送给复核模型</style_examples>\n"
             "</request>"
@@ -3319,8 +3319,8 @@ class TestReplyGenerator:
         assert len(captured["messages"]) == 2
         review_input = captured["messages"][-1]["content"]
         assert "卧槽" in review_input
-        assert "这个点还在仓库里" in review_input
-        assert "我怎么感觉你在做广告" in review_input
+        assert "这么晚还在教室" in review_input
+        assert "我看你像在打广告" in review_input
         assert '<reply_chain order="old_to_new">' in review_input
         assert "消息1<" not in review_input
         assert "消息14<" not in review_input
@@ -3385,7 +3385,7 @@ class TestReplyGenerator:
                 captured["prompt"] = kwargs["messages"][-1]["content"]
                 return json.dumps({
                     "decision": "pass",
-                    "answered_self_quote": "我怎么感觉你在做广告",
+                    "answered_self_quote": "我看你像在打广告",
                     "reason": "",
                     "replies": ["原回复"],
                 }, ensure_ascii=False)
@@ -3397,14 +3397,14 @@ class TestReplyGenerator:
         )
         prompt = (
             "<request>\n"
-            '<history><message index="2" role="other" type="other">阿绿：[旺柴]</message>'
-            '<message index="3" role="other" type="text">阿绿：我有用过啊啊</message></history>\n'
-            '<unread><message index="1" role="other" type="text">阿绿：肯定你买又不会打钱给我</message></unread>\n'
+            '<history><message index="2" role="other" type="other">小紫：[旺柴]</message>'
+            '<message index="3" role="other" type="text">小紫：我自己试过呀</message></history>\n'
+            '<unread><message index="1" role="other" type="text">小紫：你买了我又没提成</message></unread>\n'
             '<consumed_self_replies reuse="forbidden">'
-            '<message index="1" role="self" type="text">我：我怎么感觉你在做广告</message>'
+            '<message index="1" role="self" type="text">我：我看你像在打广告</message>'
             '</consumed_self_replies>\n'
             '<current_stance_evidence source="recent_self_text" limit="8">'
-            '<message index="1" role="self" type="text">我：我怎么感觉你在做广告</message>'
+            '<message index="1" role="self" type="text">我：我看你像在打广告</message>'
             '</current_stance_evidence>\n'
             "</request>"
         )
@@ -3417,10 +3417,10 @@ class TestReplyGenerator:
         )
 
         review_input = captured["prompt"]
-        assert review_input.index("我：我怎么感觉你在做广告") < review_input.index("阿绿：[旺柴]")
-        assert review_input.index("阿绿：[旺柴]") < review_input.index("阿绿：我有用过啊啊")
-        assert review_input.index("阿绿：我有用过啊啊") < review_input.index("阿绿：肯定你买又不会打钱给我")
-        assert gen.last_current_stance_grounding["answered_self_quote"] == "我怎么感觉你在做广告"
+        assert review_input.index("我：我看你像在打广告") < review_input.index("小紫：[旺柴]")
+        assert review_input.index("小紫：[旺柴]") < review_input.index("小紫：我自己试过呀")
+        assert review_input.index("小紫：我自己试过呀") < review_input.index("小紫：你买了我又没提成")
+        assert gen.last_current_stance_grounding["answered_self_quote"] == "我看你像在打广告"
 
     def test_current_stance_postcheck_skips_without_time_budget(self):
         class Client:
@@ -3553,7 +3553,7 @@ class TestReplyGenerator:
             ),
         )
         unread = ChatMessage(
-            text="雅克那边有多少人啊？",
+            text="二组那边有几个人啊？",
             sender="Bob",
             sender_type=SenderType.OTHER,
             chat_name="测试群",
@@ -3741,7 +3741,7 @@ class TestReplyGenerator:
         target = ReplyGenerator._latest_request_target_text(
             '<request><unread><message index="1" role="other" type="text">'
             '小周：前一句</message><message index="2" role="other" type="text">'
-            '小周：你叔叔是不是在华为很牛逼</message></unread></request>'
+            '小周：你同学是不是在校队很厉害</message></unread></request>'
         )
 
         assert target == ""
@@ -3750,10 +3750,10 @@ class TestReplyGenerator:
         ("target", "reply"),
         [
         ("我猜到了", "确实"),
-        ("还有什么时候滚床单", "不告诉你"),
+        ("还有什么时候交稿", "不告诉你"),
         ("还请你吃饭？", "请不起，你标准太高"),
-        ("或者组合在一起效果不好", "得拆开看每个策略的贡献"),
-        ("肯定你买又不会打钱给我", "广告费都省了"),
+        ("也许混合测试的效果一般", "需要逐个验证"),
+        ("你买了我又没提成", "广告费都省了"),
     ],
     )
     def test_latest_request_evidence_guard_keeps_normal_chat(self, target, reply):
@@ -3789,7 +3789,7 @@ class TestReplyGenerator:
         gen.last_latest_request_grounding = {}
         prompt = (
             '<request><unread><message index="1" role="other" type="text">'
-            '小周：你叔叔是不是在华为很牛逼</message></unread></request>'
+            '小周：你同学是不是在校队很厉害</message></unread></request>'
         )
         messages = [{
             "role": "assistant",
@@ -3810,7 +3810,7 @@ class TestReplyGenerator:
         gen.last_latest_request_grounding = {}
         prompt = (
             '<request><unread><message index="1" role="other" type="text">'
-            '小周：你要跟我一起吃饭么</message></unread></request>'
+            '小周：你想和我一起打球么</message></unread></request>'
         )
         messages = [{
             "role": "assistant",
@@ -3896,7 +3896,7 @@ class TestReplyGenerator:
         }]
 
         guarded = gen._apply_latest_request_evidence_guard(
-            "<response_target_candidate>目标原文：雅克那边有多少人啊。</response_target_candidate>",
+            "<response_target_candidate>目标原文：二组那边有几个人啊。</response_target_candidate>",
             ["这个我真不清楚，会上没细说"],
             messages,
         )

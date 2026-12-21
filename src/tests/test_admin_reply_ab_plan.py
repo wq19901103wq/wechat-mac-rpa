@@ -61,7 +61,7 @@ def test_adversarial_plan_is_mobile_readable_and_non_executing():
         "D-Btrain",
         "D-dev",
         "D-validation",
-        "包含鲁西西",
+        "包含成员甲",
         "复杂大群必须单独抽样",
         "多个子话题并行",
         "第一阶段首筛集已封存",
@@ -70,17 +70,17 @@ def test_adversarial_plan_is_mobile_readable_and_non_executing():
         "不同聊天来源",
         "第一阶段 · 120 条首筛",
         "第二阶段 · 240 条验证与流程诊断",
-        "正确共同富裕群至少 20 个",
-        "柚子群至少 20 个",
+        "目标群甲至少 20 个",
+        "目标群乙至少 20 个",
         "指定群例外",
         "验证与流程诊断集：覆盖已构建",
         "诊断集总数",
         "群聊<br>目标 160 · 已满足",
         "复杂大群<br>目标 100 · 已超过 2",
-        "正确共同富裕群<br>目标 20 · 已满足",
-        "柚子群<br>目标 20 · 已满足",
+        "目标群甲<br>目标 20 · 已满足",
+        "目标群乙<br>目标 20 · 已满足",
         "240</strong><span>独立事件",
-        "仅柚子群最多放宽至 2026-07-31 23:59:59",
+        "仅目标群乙最多放宽至 2026-07-31 23:59:59",
         "实际封存数据只用到 2026-07-08",
         "封存 20 个不同事件",
         "公开聚合核对：20/20 · 缺口 0",
@@ -114,7 +114,7 @@ def test_adversarial_plan_is_mobile_readable_and_non_executing():
     assert "当前硬阻塞" not in body
     assert body.count('class="adv-case"') == 0
     assert "正式 hidden：0/100" not in body
-    assert "chat_de96f4621f" not in body
+    assert "chat_example_hidden" not in body
     assert "membership_status" not in body
     assert "source_path" not in body
     assert "source_chat_id" not in body
@@ -128,11 +128,11 @@ def test_adversarial_sample_plan_hides_case_content_and_ids():
         "internal_id",
         "source_path",
         "event_cluster",
-        "5e236406db771064",
-        "你还加老王的",
-        "b172d01381ee686b",
-        "堡黄出来干掉他",
-        "chat_de96f4621f",
+        "synthetic-event-alpha",
+        "示例隐私消息甲",
+        "synthetic-event-beta",
+        "示例隐私消息乙",
+        "chat_example_hidden",
     ):
         assert private_value not in body
     assert "120" in body
@@ -185,9 +185,9 @@ def test_reply_production_alignment_reports_blockers_without_private_cases():
     ):
         assert expected in body
     for private_value in (
-        "chat_de96f4621f",
-        "5e236406db771064",
-        "你还加老王的",
+        "chat_example_hidden",
+        "synthetic-event-alpha",
+        "示例隐私消息甲",
     ):
         assert private_value not in body
     assert "[{" not in body

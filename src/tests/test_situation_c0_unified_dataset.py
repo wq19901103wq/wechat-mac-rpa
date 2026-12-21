@@ -262,7 +262,8 @@ def test_exposed_case_recheck_requires_explicit_development_case_ids(tmp_path):
         runner._select_dataset(args)
 
 
-def test_exposed_case_recheck_selects_only_named_old_cases(tmp_path):
+def test_exposed_case_recheck_selects_only_named_old_cases(tmp_path, synthetic_private_case_config):
+    assert runner._excluded_case_ids({}, [], {}) == set(synthetic_private_case_config["source_case_ids"])
     development = tmp_path / "development.json"
     exposed = tmp_path / "exposed.json"
     fixed = tmp_path / "fixed.json"

@@ -149,7 +149,7 @@ def tick(self):
     "messages": [
       {
         "text": "不太对吧",
-        "sender": "wanglc",
+        "sender": "sample_member",
         "sender_type": "other",
         "replied": true,
         "reply_text": "哪里不对？",
@@ -157,7 +157,7 @@ def tick(self):
       },
       {
         "text": "测试下",
-        "sender": "wanglc",
+        "sender": "sample_member",
         "sender_type": "other",
         "replied": false
       }

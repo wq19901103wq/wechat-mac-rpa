@@ -3,6 +3,7 @@ import json
 import stat
 from collections import Counter
 
+from scripts.private_case_config import archive_key
 from scripts import build_adversarial_stage2_holdout as stage2
 
 
@@ -24,8 +25,8 @@ def test_stage2_holdout_meets_frozen_coverage_and_is_private():
         "complex_large_group": 102,
         "distinct_chats": 178,
         "distinct_event_clusters": 240,
-        "correct_common_prosperity_with_luxixi": 20,
-        "youzi_group": 20,
+        archive_key("verified_group_a"): 20,
+        archive_key("group_b_verified"): 20,
     }
     assert len(cases) == 240
     assert len({case["internal_id"] for case in cases}) == 240

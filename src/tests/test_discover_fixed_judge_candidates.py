@@ -1,6 +1,7 @@
 import hashlib
 import json
 
+from scripts.private_case_config import archive_key
 from scripts import build_adversarial_stage2_holdout as stage2
 from scripts.discover_fixed_judge_candidates import (
     CATEGORY_TARGETS,
@@ -8,7 +9,7 @@ from scripts.discover_fixed_judge_candidates import (
     _common_candidates,
     _tail_is_clean,
     filter_unexposed,
-    select_fixed_non_youzi,
+    select_fixed_non_group_b,
 )
 
 
@@ -133,7 +134,7 @@ def _case(index: int, category: str, *, chat: str | None = None) -> dict:
         "reply": chr(0x4E00 + index) * 8,
     }
     if category == "specified_common":
-        row["specified_group"] = "correct_common_prosperity_with_luxixi"
+        row["specified_group"] = archive_key("verified_group_a")
         row["chat_id"] = "common"
     elif category == "other_group_complex":
         row["complex_large_group"] = True
@@ -174,15 +175,15 @@ def test_filter_excludes_case_event_reply_and_near_duplicate_exposure(monkeypatc
     }
 
 
-def test_fixed_non_youzi_selection_meets_quotas_and_is_deterministic():
+def test_fixed_non_group_b_selection_meets_quotas_and_is_deterministic():
     cases = []
     index = 0
     for category, target in CATEGORY_TARGETS.items():
         for _ in range(target):
             cases.append(_case(index, category))
             index += 1
-    first = select_fixed_non_youzi(cases, seed="fixed")
-    second = select_fixed_non_youzi(list(reversed(cases)), seed="fixed")
+    first = select_fixed_non_group_b(cases, seed="fixed")
+    second = select_fixed_non_group_b(list(reversed(cases)), seed="fixed")
     assert [row["internal_id"] for row in first] == [row["internal_id"] for row in second]
     assert len(first) == sum(CATEGORY_TARGETS.values())
     assert len({row["event_cluster"] for row in first}) == len(first)
@@ -194,7 +195,7 @@ def test_complex_selection_uses_separate_six_case_chat_cap():
         for index in range(CATEGORY_TARGETS["other_group_complex"])
     ]
 
-    selected = select_fixed_non_youzi(cases, seed="fixed")
+    selected = select_fixed_non_group_b(cases, seed="fixed")
     complex_rows = [row for row in selected if row["complex_large_group"]]
     chat_counts = {
         chat_id: sum(row["chat_id"] == chat_id for row in complex_rows)
