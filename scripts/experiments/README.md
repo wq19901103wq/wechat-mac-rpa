@@ -4,6 +4,14 @@ This directory contains manual experiments and one-off validation scripts. They 
 
 Older experiments are kept under `legacy/` for reference. Review their dependencies and environment variables before running them.
 
+## 同一批群聊的两项开发对照
+
+[initiative_pilot.py](initiative_pilot.py) 保留 [C170 和 C171](../../docs/03-guides/reply-quality/EVIDENCE_INDEX.md#initiative-c170) 的两个提示和请求改动。仅供离线回放。调用方先核定同群、本人账号、可见时间、撤回和使用范围，剔除与题目或资料重合的示例。模块不取数、不发请求。
+
+1. 固定群聊上文、较早原话和示例。将当时上文和原话交给 `PURPOSE_PROMPT`，从返回中取动作和逐字引文。用 `add_usage` 从原稿请求构造用途稿请求。
+2. 有用途且已有三例时，将同一材料、动作、原三例和合格备选交给 `THIRD_PROMPT`。只允许选择已有编号。用 `replace_third` 和同序的第三例文本块构造换例稿请求。未换例时直接复用用途稿。
+3. 用两次改动重建实际请求，要求除该处外逐字相同。对照用相同的题目分母，另列新增题、主动补充机会、实际换例和退步。两项结果不支持启用线上策略。
+
 <a id="scenario-replay"></a>
 ## 微信历史接话校订
 
