@@ -21,7 +21,7 @@ def test_both_holdouts_skip_the_excluded_export_before_reading(tmp_path, monkeyp
     excluded = synthetic_private_case_config["excluded_export_stem"]
     (tmp_path / f"{excluded}.json").write_text("[]")
     monkeypatch.setattr(stage2.stage1, "EXPORT_DIR", tmp_path)
-    monkeypatch.setattr(stage2, "_stage1_events", lambda: set())
+    monkeypatch.setattr(stage2, "_stage1_events", set)
     assert stage2.stage1.extract_candidates(set()) == []
     assert stage2._ordinary_candidates(set()) == []
 
