@@ -4,6 +4,12 @@ This directory contains manual experiments and one-off validation scripts. They 
 
 Older experiments are kept under `legacy/` for reference. Review their dependencies and environment variables before running them.
 
+## 本人纠正与表达习惯
+
+[personal_hints.py](personal_hints.py) 是 [C177–C180](../../docs/03-guides/reply-quality/EVIDENCE_INDEX.md#initiative-c177) 的离线回放。用 `correction(turns)` 取用户要求编号与单条提示，调用 `inject(combined(messages), hint)` 复现三项开发组合。`combined` 来自下文的两项版本。输入 `turns` 为最近至多五句的脱敏（发言人，文本）序列，本人标为“我”。身份标记区分点我、点别人和全体。
+
+另两项没有纳入。`rhythm` 只接收调用方已经按时间、手发身份及题目隔离筛过的回复统计，每个回合为各条长度列表和末条结尾标点，没标点传空串。`recipient` 检查最后发言人的连续消息。提示为空时复用对照稿。模块不读聊天库，不发请求。
+
 ## 单项筛选与组合回放
 
 [feature_stack.py](feature_stack.py) 供[群聊开发筛选](../../docs/03-guides/reply-quality/EVIDENCE_INDEX.md#initiative-c172)使用。输入为两条消息的冻结简化请求。用 `extend` 在当前保留请求上只加一个提示，改示例则用下文的 `replace_third`。用 `combined` 从原始请求回放本轮保留的提示，顺序见 `RETAINED`。
