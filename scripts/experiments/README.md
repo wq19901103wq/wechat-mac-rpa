@@ -4,6 +4,12 @@ This directory contains manual experiments and one-off validation scripts. They 
 
 Older experiments are kept under `legacy/` for reference. Review their dependencies and environment variables before running them.
 
+## 单项筛选与组合回放
+
+[feature_stack.py](feature_stack.py) 供[群聊开发筛选](../../docs/03-guides/reply-quality/EVIDENCE_INDEX.md#initiative-c172)使用。输入为两条消息的冻结简化请求。用 `extend` 在当前保留请求上只加一个提示，改示例则用下文的 `replace_third`。用 `combined` 从原始请求回放本轮保留的提示，顺序见 `RETAINED`。
+
+盲排整稿后，把 Luna 的左右票、独立 judgejev 的左右原始分传给 `resolve`，分歧题还需传入逐题复核票。另存上下文、分数、依据和左右映射。揭盲后将以题号为键的胜负平难交给 `retain`。只决定开发组合，正式评测及生产配置另行管理。
+
 ## 同一批群聊的两项开发对照
 
 [initiative_pilot.py](initiative_pilot.py) 保留 [C170 和 C171](../../docs/03-guides/reply-quality/EVIDENCE_INDEX.md#initiative-c170) 的两个提示和请求改动。仅供离线回放。调用方先核定同群、本人账号、可见时间、撤回和使用范围，剔除与题目或资料重合的示例。模块不取数、不发请求。
