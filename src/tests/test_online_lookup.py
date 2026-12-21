@@ -215,7 +215,10 @@ def test_known_context_returns_without_lookup(lookup):
 
 
 @pytest.fixture
-def scene_lookup(tmp_path, history, lookup):
+def scene_lookup(tmp_path, history, lookup, monkeypatch):
+    skill = tmp_path / 'sample-skill.md'
+    skill.write_text('按测试场景选择合成示例。', encoding='utf-8')
+    monkeypatch.setattr('src.reply.scene_fewshots._SKILL', skill)
     path, _ = history
     _, base, web = lookup
 

@@ -15,22 +15,22 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from scripts import build_adversarial_hidden_holdout as stage1
-from scripts.private_case_config import load_private_case_config
+from scripts.private_case_config import archive_key, load_private_case_config
 
 
 ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_COMMON_SOURCE = (
     ROOT
-    / "data/private_benchmarks/judge_bot_adversarial_sources/20260818_account20b2"
-    / "correct_common_prosperity_pre_cutoff_merged.json"
+    / archive_key("data/private_benchmarks/judge_bot_adversarial_sources/20260818_source_account")
+    / archive_key("group_a_source_pre_cutoff_merged.json")
 )
 COMMON_SOURCE = _DEFAULT_COMMON_SOURCE
 COMMON_ADDITIONAL_SOURCES = (
     ROOT
-    / "data/private_benchmarks/judge_bot_adversarial_sources/20260822_account20b2"
-    / "correct_common_prosperity_20260217_20260303.json",
+    / archive_key("data/private_benchmarks/judge_bot_adversarial_sources/20260822_source_account")
+    / archive_key("group_a_source_20260217_20260303.json"),
 )
-YOUZI_MANIFEST = ROOT / "data/reports/private/adversarial_stage2_youzi_quota_v1/manifest.json"
+GROUP_B_MANIFEST = ROOT / archive_key("data/reports/private/adversarial_stage2_group_b_quota_v1/manifest.json")
 STAGE1_MANIFEST = ROOT / "data/reports/private/adversarial_hidden_holdout_v1/manifest.json"
 PRIVATE_DIR = ROOT / "data/reports/private/adversarial_stage2_holdout_v1"
 MANIFEST_PATH = PRIVATE_DIR / "manifest.json"
@@ -44,15 +44,15 @@ TARGET_PRIVATE = 80
 TARGET_COMPLEX = 100
 TARGET_DISTINCT_CHATS = 80
 TARGET_COMMON = 20
-TARGET_YOUZI = 20
+TARGET_GROUP_B = 20
 ORDINARY_CHAT_CAP = 3
 
 EXPOSURE_ROOTS = stage1.EXPOSURE_ROOTS
 IGNORED_EXPOSURE_PATHS = {
     STAGE1_MANIFEST.resolve(),
     (STAGE1_MANIFEST.parent / "public_summary.json").resolve(),
-    YOUZI_MANIFEST.resolve(),
-    (YOUZI_MANIFEST.parent / "public_summary.json").resolve(),
+    GROUP_B_MANIFEST.resolve(),
+    (GROUP_B_MANIFEST.parent / "public_summary.json").resolve(),
     MANIFEST_PATH.resolve(),
     PUBLIC_SUMMARY_PATH.resolve(),
     TARGET_RESOLUTION_MANIFEST_PATH.resolve(),
@@ -204,7 +204,7 @@ def _common_candidates(
         raw = source_path.read_bytes()
         payload = json.loads(raw)
         if str(payload.get("talker")) != config['common_talker']:
-            raise RuntimeError("correct common-prosperity source has unexpected talker")
+            raise RuntimeError("correct group A source has unexpected talker")
         source_hash = hashlib.sha256(raw).hexdigest()
         source_namespace = "" if source_number == 0 else f":{source_hash[:16]}"
         for event_number, event in _event_rows(payload.get("messages") or []):
@@ -243,7 +243,7 @@ def _common_candidates(
                     "source_sha256": source_hash,
                     "message_index": index,
                     "timestamp": timestamp,
-                    "chat_id": "specified_common_prosperity",
+                    "chat_id": archive_key("specified_group_a"),
                     "chat_type": "group",
                     "event_cluster": hashlib.sha256(event_identity.encode()).hexdigest()[:20],
                     "event_cluster_source_number": event_number,
@@ -259,28 +259,28 @@ def _common_candidates(
                         str(row.get("senderUsername") or "")
                         for row in payload.get("messages") or [] if not row.get("isSend")
                     }),
-                    "specified_group": "correct_common_prosperity_with_luxixi",
+                    "specified_group": archive_key("verified_group_a"),
                 })
                 break
     return cases
 
 
-def _youzi_cases() -> list[dict[str, Any]]:
-    payload = json.loads(YOUZI_MANIFEST.read_text(encoding="utf-8"))
+def _group_b_cases() -> list[dict[str, Any]]:
+    payload = json.loads(GROUP_B_MANIFEST.read_text(encoding="utf-8"))
     rows: list[dict[str, Any]] = []
     for case in payload["cases"]:
         reply = str(case["human_reply"]["content"])
         context = [str(row["content"]) for row in case["context"]]
         rows.append({
-            "internal_id": hashlib.sha256(f"youzi:{case['event_hash']}".encode()).hexdigest()[:20],
-            "source_path": str(YOUZI_MANIFEST.relative_to(ROOT)),
-            "source_sha256": hashlib.sha256(YOUZI_MANIFEST.read_bytes()).hexdigest(),
+            "internal_id": hashlib.sha256(f"{archive_key('group_b')}:{case['event_hash']}".encode()).hexdigest()[:20],
+            "source_path": str(GROUP_B_MANIFEST.relative_to(ROOT)),
+            "source_sha256": hashlib.sha256(GROUP_B_MANIFEST.read_bytes()).hexdigest(),
             "message_index": None,
             "timestamp": int(case["timestamp"]),
-            "chat_id": "specified_youzi_group_2",
+            "chat_id": archive_key("specified_group_b_verified_scope"),
             "chat_type": "group",
-            "event_cluster": "youzi_" + str(case["event_hash"])[:20],
-            "identity_evidence": "verified self sender in sealed Youzi quota manifest",
+            "event_cluster": archive_key("group_b_") + str(case["event_hash"])[:20],
+            "identity_evidence": "verified self sender in sealed Group B quota manifest",
             "context_complete_within_event": True,
             "context": context,
             "context_messages": _anonymous_context(case["context"]),
@@ -289,7 +289,7 @@ def _youzi_cases() -> list[dict[str, Any]]:
             "complex_large_group": True,
             "source_message_count": 20011,
             "source_participant_count": 8,
-            "specified_group": "youzi_group_2",
+            "specified_group": archive_key("group_b_verified_scope"),
         })
     return rows
 
@@ -313,8 +313,9 @@ def _ordinary_candidates(
 ) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
     stage1_events = _stage1_events()
+    excluded = stage1.excluded_export_stem()
     for path in sorted(stage1.EXPORT_DIR.glob("*.json")):
-        if path.stem == stage1.WRONG_COMMON_PROSPERITY_STEM:
+        if path.stem == excluded:
             continue
         try:
             source_bytes = path.read_bytes()
@@ -425,13 +426,13 @@ def _select_round_robin(
 
 
 def select_cases(
-    ordinary: list[dict[str, Any]], common: list[dict[str, Any]], youzi: list[dict[str, Any]],
+    ordinary: list[dict[str, Any]], common: list[dict[str, Any]], group_b: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     stage1_replies = _stage1_replies()
     common = _filter_semantic(common, stage1_replies)
-    if len(common) < TARGET_COMMON or len(youzi) != TARGET_YOUZI:
-        return common + youzi
-    selected = common[:TARGET_COMMON] + youzi
+    if len(common) < TARGET_COMMON or len(group_b) != TARGET_GROUP_B:
+        return common + group_b
+    selected = common[:TARGET_COMMON] + group_b
     remaining_common = common[TARGET_COMMON:]
     selected_replies = stage1_replies + [row["reply"] for row in selected]
     used_events = {row["event_cluster"] for row in selected}
@@ -475,10 +476,10 @@ def _coverage(rows: list[dict[str, Any]]) -> dict[str, int]:
         "complex_large_group": sum(row["complex_large_group"] for row in groups),
         "distinct_chats": len({row["chat_id"] for row in rows}),
         "distinct_event_clusters": len({row["event_cluster"] for row in rows}),
-        "correct_common_prosperity_with_luxixi": sum(
-            row.get("specified_group") == "correct_common_prosperity_with_luxixi" for row in rows
+        archive_key("verified_group_a"): sum(
+            row.get("specified_group") == archive_key("verified_group_a") for row in rows
         ),
-        "youzi_group": sum(row.get("specified_group") == "youzi_group_2" for row in rows),
+        archive_key("group_b_verified"): sum(row.get("specified_group") == archive_key("group_b_verified_scope") for row in rows),
     }
 
 
@@ -486,7 +487,7 @@ def _gaps(coverage: dict[str, int]) -> dict[str, int]:
     targets = {
         "total": TARGET_TOTAL, "group_chat": TARGET_GROUP, "private_chat": TARGET_PRIVATE,
         "complex_large_group": TARGET_COMPLEX, "distinct_chats": TARGET_DISTINCT_CHATS,
-        "correct_common_prosperity_with_luxixi": TARGET_COMMON, "youzi_group": TARGET_YOUZI,
+        archive_key("verified_group_a"): TARGET_COMMON, archive_key("group_b_verified"): TARGET_GROUP_B,
     }
     return {key: max(0, target - coverage[key]) for key, target in targets.items()}
 
@@ -507,8 +508,8 @@ def build() -> tuple[dict[str, Any] | None, dict[str, Any]]:
         _ordinary_candidates(exposed), stage1_replies, deduplicate_within=False
     )
     common = _common_candidates(exposed)
-    youzi = _youzi_cases()
-    selected = select_cases(ordinary, common, youzi)
+    group_b = _group_b_cases()
+    selected = select_cases(ordinary, common, group_b)
     coverage = _coverage(selected)
     gaps = _gaps(coverage)
     ready = not any(gaps.values()) and coverage["total"] == coverage["distinct_event_clusters"]
@@ -525,7 +526,7 @@ def build() -> tuple[dict[str, Any] | None, dict[str, Any]]:
             "ordinary_complex_group": sum(row["complex_large_group"] for row in ordinary),
             "ordinary_private": sum(row["chat_type"] == "private" for row in ordinary),
             "common_after_exact_screen_before_final_semantic_selection": len(common),
-            "youzi_sealed_events": len(youzi),
+            archive_key("group_b_sealed_events"): len(group_b),
         },
         "checks": {
             "verified_human_identity": True,
@@ -534,7 +535,7 @@ def build() -> tuple[dict[str, Any] | None, dict[str, Any]]:
             "known_exact_answer_exposure_excluded": True,
             "input_context_not_misclassified_as_answer_leakage": True,
             "semantic_near_duplicate_screen": "deterministic conservative lexical screen; no human-review claim",
-            "wrong_same_name_common_prosperity_excluded": True,
+            archive_key("wrong_same_name_group_a_excluded"): True,
             "model_calls": 0,
             "bot_started": False,
         },
@@ -547,7 +548,7 @@ def build() -> tuple[dict[str, Any] | None, dict[str, Any]]:
         **audit,
         "selection_policy": {
             "default_cutoff": "before 2026-04-01T00:00:00+08:00",
-            "youzi_cutoff": "through 2026-07-09T23:59:59+08:00",
+            archive_key("group_b_cutoff"): "through 2026-07-09T23:59:59+08:00",
             "event_gap_seconds": stage1.EVENT_GAP_SECONDS,
             "ordinary_chat_cap": ORDINARY_CHAT_CAP,
             "specified_group_cap": "one per independent event; minimum 20 each",

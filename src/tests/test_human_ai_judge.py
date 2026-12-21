@@ -639,7 +639,7 @@ def test_generation_inputs_accept_known_export_formatting_and_redaction_differen
     candidate = Candidate(
         relation="group",
         chat_id="group",
-        context=["@韭菜三号 小建", "问下 @[联系人]"],
+        context=["@测试同学 小丁", "问下 @[联系人]"],
         replies=["真人答案"],
         score=1,
         timestamp=1_700_000_003,
@@ -647,15 +647,15 @@ def test_generation_inputs_accept_known_export_formatting_and_redaction_differen
     payload = {
         "session": {"displayName": "测试群", "wxid": "room@chatroom"},
         "messages": [
-            {"localId": 1, "localType": 1, "createTime": 1_700_000_001, "isSend": False, "senderDisplayName": "甲", "content": "@韭菜三号\\u2005小建"},
-            {"localId": 2, "localType": 1, "createTime": 1_700_000_002, "isSend": False, "senderDisplayName": "乙", "content": "问下 @王芊"},
+            {"localId": 1, "localType": 1, "createTime": 1_700_000_001, "isSend": False, "senderDisplayName": "甲", "content": "@测试同学\\u2005小丁"},
+            {"localId": 2, "localType": 1, "createTime": 1_700_000_002, "isSend": False, "senderDisplayName": "乙", "content": "问下 @小蓝"},
             {"localId": 3, "localType": 1, "createTime": 1_700_000_003, "isSend": True, "content": "真人答案"},
         ],
     }
 
     to_reply, _, _ = rebuild_generation_inputs(candidate, payload, compact_verified_turn=True)
 
-    assert [message.text for message in to_reply] == ["@韭菜三号\\u2005小建", "问下 @王芊"]
+    assert [message.text for message in to_reply] == ["@测试同学\\u2005小丁", "问下 @小蓝"]
 
 
 def test_generation_inputs_validate_mixed_speakers_in_reverse_order_and_skip_media():
@@ -842,7 +842,7 @@ def test_reference_isolation_scans_scenario_context_options_reason_and_boundary(
         "case_id": "target",
         "chat_type": "group",
         "context": [{"content": "现在进度怎么样"}],
-        "option_A": ["大概什么时间点可以重新上门调整"],
+        "option_A": ["预计何时能把借走的帐篷还回去"],
         "option_B": ["收到，我问一下"],
     }
     for field in ("option_A", "reason", "boundary"):
@@ -863,15 +863,15 @@ def test_reference_isolation_rejects_context_and_answer_inside_long_history():
     case = {
         "case_id": "target",
         "chat_type": "group",
-        "context": [{"content": "王主管走一下自由流程"}, {"content": "收到"}],
-        "option_A": ["大概什么时间点可以重新上门调整"],
+        "context": [{"content": "请管理员登记借用时间"}, {"content": "收到"}],
+        "option_A": ["预计何时能把借走的帐篷还回去"],
         "option_B": ["好的"],
     }
     history = (
         '<conversation_history><message role="other">甲（2026-01-01 10:00）：前文</message>'
-        '<message role="other">乙（2026-01-01 10:01）：王主管走一下自由流程</message>'
+        '<message role="other">乙（2026-01-01 10:01）：请管理员登记借用时间</message>'
         '<message role="other">甲（2026-01-01 10:02）：收到</message>'
-        '<message role="self">我（2026-01-01 10:03）：大概什么时间点可以重新上门调整</message>'
+        '<message role="self">我（2026-01-01 10:03）：预计何时能把借走的帐篷还回去</message>'
         '</conversation_history>'
     )
     leaks = reference_leakage_details({"scenario_few_shots": [{

@@ -8,6 +8,7 @@ import logging
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from scripts.private_case_config import load_private_case_config
 from src.session.global_store import GlobalStore
 from mem0 import Memory
 from mem0.configs.prompts import ADDITIVE_EXTRACTION_PROMPT, generate_additive_extraction_prompt
@@ -44,7 +45,8 @@ config = {
 }
 
 store = GlobalStore()
-target_name = next((n for n in store.chats if "共同富裕" in n), None)
+target_fragment = load_private_case_config("legacy_group_filter")["legacy_group_filter"]
+target_name = next((n for n in store.chats if target_fragment in n), None)
 if not target_name:
     print("找不到群")
     sys.exit(1)

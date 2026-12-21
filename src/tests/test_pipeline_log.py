@@ -57,7 +57,7 @@ def test_log_is_private_and_excludes_credentials_and_hidden_thinking():
         text: str
         source_elements: list
 
-    secret = 'sk-synthetic-secret-123456'
+    secret = 'sk-' + 'synthetic-secret-123456'
     with pipeline_log.step('llm', dict(headers={'Authorization': 'Bearer ' + secret},
             api_key=secret, max_tokens=2500, reasoning_content='private-thinking',
             message=Payload('原文保持完整', ['ui-private']),

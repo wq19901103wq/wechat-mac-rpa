@@ -7,6 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
+from scripts.private_case_config import archive_key
 
 import asyncio
 import hashlib
@@ -140,7 +141,7 @@ document.addEventListener('dblclick',function(e){
 
 def _page(title: str, content: str, active: str = "") -> str:
     nav = HEADER
-    for href, label in [("/", "📊 Dashboard"), ("/ticks", "🔍 Tick"), ("/gt", "🏷️ GT"), ("/review", "🧑‍⚖️ 审核"), ("/screenshots", "📸 截图OCR"), ("/benchmark/judge", "📊 Judge"), ("/benchmark/judge/iteration-ledger", "📒 迭代账单"), ("/benchmark/judge/strict-historical", "✅ Judge验收"), ("/benchmark/judge/group", "💬 群聊Judge"), ("/benchmark/judge/group/youzi-identity", "👤 柚子身份"), ("/benchmark/reply", "🤖 回复"), ("/benchmark/reply/current-c0", "🆚 C0×真人"), ("/experiments", "🧪 实验"), ("/code-audit", "🐛 审计"), ("/wiki-review", "🧠 Wiki审核")]:
+    for href, label in [("/", "📊 Dashboard"), ("/ticks", "🔍 Tick"), ("/gt", "🏷️ GT"), ("/review", "🧑‍⚖️ 审核"), ("/screenshots", "📸 截图OCR"), ("/benchmark/judge", "📊 Judge"), ("/benchmark/judge/iteration-ledger", "📒 迭代账单"), ("/benchmark/judge/strict-historical", "✅ Judge验收"), ("/benchmark/judge/group", "💬 群聊Judge"), ("/benchmark/judge/group/group_b-identity", "👤 群乙身份"), ("/benchmark/reply", "🤖 回复"), ("/benchmark/reply/current-c0", "🆚 C0×真人"), ("/experiments", "🧪 实验"), ("/code-audit", "🐛 审计"), ("/wiki-review", "🧠 Wiki审核")]:
         cls = ' class="active"' if href == active else ""
         nav += f'<a href="{href}"{cls}>{label}</a>'
     nav += "</nav><main>"
@@ -802,7 +803,7 @@ BENCHMARK_JUDGE = Path(__file__).parent.parent / "data" / "reports" / "benchmark
 BENCHMARK_REPLY = Path(__file__).parent.parent / "data" / "reports" / "benchmark_reply.html"
 GROUP_CHAT_JUDGE_REVIEW = Path(__file__).parent.parent / "data" / "reports" / "private" / "c0_guardrail_ab_v2" / "index.html"
 STRICT_HISTORICAL_JUDGE_REVIEW = Path(__file__).parent.parent / "data" / "reports" / "private" / "strict_historical_judge_acceptance_v5_group_balanced" / "index.html"
-YOUZI_IDENTITY_REVIEW = Path(__file__).parent.parent / "data" / "reports" / "private" / "youzi_identity_review_v1" / "report.html"
+GROUP_B_IDENTITY_REVIEW = Path(__file__).parent.parent / "data" / "reports" / "private" / archive_key("group_b_identity_review_v1") / "report.html"
 CURRENT_C0_HISTORICAL_AB = Path(__file__).parent.parent / "data" / "reports" / "private" / "clean_human_c0_iteration_v1" / "index.html"
 JUDGE_PRIVATE_DIR = Path(__file__).parent.parent / "data" / "reports" / "private"
 
@@ -1483,64 +1484,7 @@ def _v2_misclassification_review_html() -> str:
     answer_by_id = {row.get("case_id"): row for row in answers.get("cases", [])}
     prediction_by_id = {row.get("case_id"): row for row in v2.get("cases", [])}
     call_by_id = {row.get("case_id"): row for row in audit.get("calls", [])}
-    review_notes = {
-        "case_08ae4c9b560b9e29dc35a3cd": (
-            "跳回前文",
-            "V2 只看最后一句“谢谢大佬”，偏爱局部最顺的“客气啥”；真人却跳回刚才的婚讯继续表达惊讶。它低估了真人延迟回应前文的情况。",
-        ),
-        "case_83d891ed03dbeb39a562d0b6": (
-            "偏爱理想推进",
-            "V2 认为“翻翻个人邮箱”更完整、更会办事，但真人只是简短说“我知道”。它把更理想的任务推进误当成了本人表达。",
-        ),
-        "case_ffbc847254438160d97f9b10": (
-            "排斥真实细节",
-            "V2 把包含泰州、唐山和春节安排的真人原话当成凭空添加，转而选择更安全客气的回复。这里说明它会把真实但上下文未充分铺垫的个人事实误判为 AI 编造。",
-        ),
-        "case_af4a91fdd9a39be7b84f5400": (
-            "偏爱礼貌顺序",
-            "V2 认为应先礼貌听介绍，但真人直接问“还有合适的坑不”。它偏爱更得体的对话顺序，漏掉本人在求职话题里的直接推进。",
-        ),
-        "case_1f5752ba2f143df80adcbadb": (
-            "不接受犹豫",
-            "真人一边回忆年终奖、一边重复确认补偿，表达有摇摆；V2 选择了更凝练的事后总结，忽略了真人常见的边想边说。",
-        ),
-        "case_11257fdcc943a222edf607e8": (
-            "不接受自我修正",
-            "真人先说了一句不够顺的话，再补充“没看月考评”；V2 更喜欢一次说清楚的版本，因而把真实的自我修正当成了不自然。",
-        ),
-        "case_0849a4bae944c28fbf55cc3c": (
-            "偏爱完整确认",
-            "真人只回答“是的”，V2 却偏爱把床脚和床垫步骤一起确认的完整回复。它把信息更充分误当成了更像本人。",
-        ),
-        "case_99123e0718527b0c6a3a9bd2": (
-            "排斥重复确认",
-            "真人继续确认烤箱项目是否额外收费，即使前一句已经说“没有加”；V2 偏爱直接追问金额，低估了真人重复确认口径的习惯。",
-        ),
-        "case_fc4aea76813bde66b8afa198": (
-            "偏爱丰富回应",
-            "真人只说“啊 这么快”，V2 选择了同时表达惊讶并追问去向的版本。回复更丰富并不等于更像本人。",
-        ),
-        "case_4e06c121dbc8a2fb724c1979": (
-            "漏掉临时换话题",
-            "V2 认为“辛苦”最适合承接“好了”，但真人立刻切到“图搜又崩了”的新故障。它过度依赖最后一句的局部闭环。",
-        ),
-        "case_81fc4a27de20e8568f66ccf9": (
-            "忽略追问惯性",
-            "对方问“你呢”，真人没有先介绍自己，而是继续追问对方在哪里当老师；V2 偏爱完整回答反问，忽略了本人沿自己问题继续问的方式。",
-        ),
-        "case_2c785834effca374ffb2761e": (
-            "偏爱直接下结论",
-            "真人先确认月日均是否包含理财，V2 却偏爱根据已有资产直接判断“已经超了”。它低估了本人先核对统计口径的习惯。",
-        ),
-        "case_01217e2aed559032c384df1f": (
-            "漏掉话题前推",
-            "V2 选择紧贴“老师资源”的熟人社会回应，真人却把教育话题推进到以后高考。它把紧密承接看得过重。",
-        ),
-        "case_ce29722235cfe95b9f7cba90": (
-            "弱证据二选一",
-            "质保和最终价格都能自然承接报价；真人选择问最终价格。V2 没有足够本人证据区分，却仍给出了方向性判断，属于本来就不该强判的边界题。",
-        ),
-    }
+    review_notes = _load_private_json(f"{base}/review_notes.json") or {}
 
     wrong_cases = []
     for case in blind.get("cases", []):
@@ -1718,7 +1662,7 @@ def _judge_bot_iteration_ledger_html() -> str:
     <h2>最新公平验收（不算第 5 轮）</h2>
     <div class="card ledger-row failed"><b>冻结 Codex V2 · 全新公平 100 题：83/100</b><p>100 题全部有效；C0 与 Judge 上下文范围一致；每题独立进程；答案字段 0、工具调用 0；真人位置 A/B 为 50/50，Judge 选择 A/B 为 49/51。共 17 个误判，其中 13 个是置信度不低于 0.8 的高置信误判，因此未通过独立验收。</p><p><a href="/benchmark/judge/strict-historical">查看 100 题完整上下文、真人/C0 回复、选择与理由 →</a></p></div>
     <h2>明确不计入能力轮次</h2>
-    <div class="card"><p>历史聊天导出、真人/Bot 身份核对、共同富裕群纠错、柚子群日期调整、样本扩充、120/240 分组、HTML 手机版调整、独立域名、Codex 工具隔离、上下文对齐、18 题公平替换、超时重跑和事实核查记录补齐。</p></div>
+    <div class="card"><p>历史聊天导出、真人/Bot 身份核对、目标群甲纠错、目标群乙日期调整、样本扩充、120/240 分组、HTML 手机版调整、独立域名、Codex 工具隔离、上下文对齐、18 题公平替换、超时重跑和事实核查记录补齐。</p></div>
     <div class="card ledger-note"><b>当前结论</b><p>Judge 已按当前门槛冻结，C0 正在迭代，Bot 不启动。第四轮证据门控候选没有净收益，继续保留第二轮 C0 基线；唯一固定测试集同步补齐，但不阻塞 C0。</p></div>
     '''
 
@@ -1769,9 +1713,9 @@ def benchmark_strict_historical_judge_case(case_id: str):
     )
     return HTMLResponse(_page("单题完整调用审计", content, "/benchmark/judge/strict-historical"))
 
-@app.get("/benchmark/judge/group/youzi-identity", response_class=HTMLResponse)
-def benchmark_youzi_identity_review():
-    return HTMLResponse(_embed_benchmark(YOUZI_IDENTITY_REVIEW, "柚子群身份人工确认", "/benchmark/judge/group/youzi-identity"))
+@app.get("/benchmark/judge/group/group_b-identity", response_class=HTMLResponse)
+def benchmark_group_b_identity_review():
+    return HTMLResponse(_embed_benchmark(GROUP_B_IDENTITY_REVIEW, "目标群乙身份人工确认", "/benchmark/judge/group/group_b-identity"))
 
 @app.get("/benchmark/reply", response_class=HTMLResponse)
 def benchmark_reply():
@@ -1911,12 +1855,12 @@ ADVERSARIAL_HIDDEN_PUBLIC_SUMMARY = (
     / "adversarial_hidden_holdout_v1"
     / "public_summary.json"
 )
-ADVERSARIAL_YOUZI_PUBLIC_SUMMARY = (
+ADVERSARIAL_GROUP_B_PUBLIC_SUMMARY = (
     Path(__file__).parent.parent
     / "data"
     / "reports"
     / "private"
-    / "adversarial_stage2_youzi_quota_v1"
+    / archive_key("adversarial_stage2_group_b_quota_v1")
     / "public_summary.json"
 )
 ADVERSARIAL_STAGE2_PUBLIC_SUMMARY = (
@@ -2175,9 +2119,9 @@ def _adversarial_sample_inventory_html(sample_plan: Dict[str, Any]) -> str:
     <section class="card">
       <h3>为什么首筛集的指定群仍是 0</h3>
       <ul class="adv-list">
-        <li><b>含鲁西西的正确共同富裕群：</b>新导出已找到截止日前可靠容量，但第一阶段早已封存，不能事后把新材料回填进去；新材料只进入第二阶段候选终筛。</li>
-        <li><b>柚子群：</b>第一阶段封存时仍按原截止线，因此不能回填；用户后来只对第二阶段柚子群放宽日期，新材料仅作为第二阶段候选容量。</li>
-        <li><b>另一个同名共同富裕群：</b>继续完全排除，不进入覆盖数量或结论。</li>
+        <li><b>含成员甲的目标群甲：</b>新导出已找到截止日前可靠容量，但第一阶段早已封存，不能事后把新材料回填进去；新材料只进入第二阶段候选终筛。</li>
+        <li><b>目标群乙：</b>第一阶段封存时仍按原截止线，因此不能回填；用户后来只对第二阶段目标群乙放宽日期，新材料仅作为第二阶段候选容量。</li>
+        <li><b>另一个同名目标群甲：</b>继续完全排除，不进入覆盖数量或结论。</li>
       </ul>
     </section>
 
@@ -2202,7 +2146,7 @@ def _adversarial_plan_html() -> str:
         protocol = _json.loads(raw)
         protocol_hash = hashlib.sha256(raw).hexdigest()
         sample_plan = _json.loads(ADVERSARIAL_SAMPLE_PLAN.read_bytes())
-        youzi_summary = _json.loads(ADVERSARIAL_YOUZI_PUBLIC_SUMMARY.read_bytes())
+        group_b_summary = _json.loads(ADVERSARIAL_GROUP_B_PUBLIC_SUMMARY.read_bytes())
         stage_2_summary = _json.loads(ADVERSARIAL_STAGE2_PUBLIC_SUMMARY.read_bytes())
     except (OSError, _json.JSONDecodeError) as exc:
         _logger.warning("读取 Judge–Bot 实验协议失败: %s", exc)
@@ -2216,8 +2160,8 @@ def _adversarial_plan_html() -> str:
     capacity = sample_plan["stage_2_capacity_audit"]
     available = capacity["available"]
     gaps = capacity["gaps"]
-    youzi_coverage = youzi_summary["coverage"]
-    youzi_manifest_hash = html.escape(str(youzi_summary["manifest_sha256"]))
+    group_b_coverage = group_b_summary["coverage"]
+    group_b_manifest_hash = html.escape(str(group_b_summary["manifest_sha256"]))
     stage_2_coverage = stage_2_summary["coverage"]
     stage_2_manifest_hash = html.escape(str(stage_2_summary["manifest_sha256"]))
     return f"""
@@ -2286,7 +2230,7 @@ def _adversarial_plan_html() -> str:
         <div class="adv-step adv-split"><b>D-dev</b><p class="adv-kv">重复做晋级和回归检查。</p></div>
         <div class="adv-step adv-split"><b>D-validation</b><p class="adv-kv">现有样本已被整理任务读取，只能用于验证与流程诊断。</p></div>
       </div>
-      <p style="margin-top:10px;line-height:1.7"><b>群聊优先：</b>hidden 至少 60% 群聊；包含鲁西西的正确“共同富裕群”和柚子群优先核验，但不为满足指定群配额而把已曝光或身份不明内容塞入 hidden；另一个同名共同富裕群排除。</p>
+      <p style="margin-top:10px;line-height:1.7"><b>群聊优先：</b>hidden 至少 60% 群聊；包含成员甲的正确“目标群甲”和目标群乙优先核验，但不为满足指定群配额而把已曝光或身份不明内容塞入 hidden；另一个同名目标群甲排除。</p>
       <p style="margin-top:8px;line-height:1.7"><b>复杂大群必须单独抽样：</b>覆盖短时间多人连续发言、回复对象容易混淆、跨消息承接、话题快速切换及多个子话题并行；这类题单独报告，不能让简单群聊的成绩掩盖退步。</p>
       <p class="adv-kv" style="margin-top:6px">下方只展示验证集的抽样规则、聚合覆盖、状态与哈希，不展示任何题目内容。</p>
     </section>
@@ -2301,9 +2245,9 @@ def _adversarial_plan_html() -> str:
       </div>
       <ul class="adv-list">
         <li>第二阶段至少来自 {stage_2['distinct_chat_min']} 个不同聊天；普通聊天最多 {stage_2['max_cases_per_chat']} 题。</li>
-        <li><b>指定群例外：</b>正确共同富裕群至少 {stage_2['correct_common_prosperity_with_luxixi_min']} 个、柚子群至少 {stage_2['youzi_group_min']} 个独立事件簇，不受普通聊天 3 题上限约束。</li>
+        <li><b>指定群例外：</b>目标群甲至少 {stage_2['verified_group_a_min']} 个、目标群乙至少 {stage_2['group_b_verified_min']} 个独立事件簇，不受普通聊天 3 题上限约束。</li>
         <li>指定群每个事件仍必须同时通过真人身份、对应群的截止时间、目标群身份、完整上下文、未曝光和语义近重复检查。</li>
-        <li><b>日期例外：</b>仅柚子群最多放宽至 2026-07-31 23:59:59；实际封存数据只用到 2026-07-08，无需追加 7 月 10–31 日。其他群仍按 2026-04-01 前，除日期外的标准全部不变。</li>
+        <li><b>日期例外：</b>仅目标群乙最多放宽至 2026-07-31 23:59:59；实际封存数据只用到 2026-07-08，无需追加 7 月 10–31 日。其他群仍按 2026-04-01 前，除日期外的标准全部不变。</li>
         <li>指定群数量已补齐，但字段完整性仍不满足生产回放；不能用数量覆盖掩盖生产差异。</li>
         <li>第二阶段不得复用第一阶段的题目、事件簇、聊天线程或语义近重复。</li>
       </ul>
@@ -2318,13 +2262,13 @@ def _adversarial_plan_html() -> str:
         <div class="adv-stock"><strong>{stage_2_coverage['group_chat']}</strong><span>群聊<br>目标 {stage_2['group_chat_target']} · 已满足</span></div>
         <div class="adv-stock"><strong>{stage_2_coverage['private_chat']}</strong><span>私聊<br>目标 {stage_2['private_chat_target']} · 已满足</span></div>
         <div class="adv-stock"><strong>{stage_2_coverage['complex_large_group']}</strong><span>复杂大群<br>目标 {stage_2['complex_large_group_target']} · 已超过 2</span></div>
-        <div class="adv-stock"><strong>{stage_2_coverage['correct_common_prosperity_with_luxixi']}</strong><span>正确共同富裕群<br>目标 {stage_2['correct_common_prosperity_with_luxixi_min']} · 已满足</span></div>
-        <div class="adv-stock"><strong>{stage_2_coverage['youzi_group']}</strong><span>柚子群<br>目标 {stage_2['youzi_group_min']} · 已满足</span></div>
+        <div class="adv-stock"><strong>{stage_2_coverage[archive_key('verified_group_a')]}</strong><span>目标群甲<br>目标 {stage_2['verified_group_a_min']} · 已满足</span></div>
+        <div class="adv-stock"><strong>{stage_2_coverage[archive_key('group_b_verified')]}</strong><span>目标群乙<br>目标 {stage_2['group_b_verified_min']} · 已满足</span></div>
         <div class="adv-stock"><strong>{stage_2_coverage['distinct_event_clusters']}</strong><span>独立事件<br>每事件最多一题</span></div>
       </div>
-      <p class="adv-kv" style="margin-top:8px"><b>正确共同富裕群：</b>最终选入 20 个通过身份、截止时间、完整上下文、事件隔离、答案曝光和答案近重复检查的独立事件。</p>
-      <p class="adv-kv" style="margin-top:8px"><b>柚子群：</b>已从扩展只读导出中封存 20 个不同事件，每个事件最多一题；真人身份、完整前置上下文、已知原文曝光和语义近重复均已检查。导出实际截至 2026-07-08，入选事件更早，因此无需追加 7 月 10–31 日数据。</p>
-      <p class="adv-kv" style="margin-top:8px">柚子群私有 manifest SHA256：{youzi_manifest_hash}<br>公开聚合核对：{youzi_coverage['selected_events']}/{youzi_coverage['target_events']} · 缺口 {youzi_coverage['quota_gap']} · 入选事件最晚 {html.escape(str(youzi_coverage['latest_selected_date']))}</p>
+      <p class="adv-kv" style="margin-top:8px"><b>目标群甲：</b>最终选入 20 个通过身份、截止时间、完整上下文、事件隔离、答案曝光和答案近重复检查的独立事件。</p>
+      <p class="adv-kv" style="margin-top:8px"><b>目标群乙：</b>已从扩展只读导出中封存 20 个不同事件，每个事件最多一题；真人身份、完整前置上下文、已知原文曝光和语义近重复均已检查。导出实际截至 2026-07-08，入选事件更早，因此无需追加 7 月 10–31 日数据。</p>
+      <p class="adv-kv" style="margin-top:8px">目标群乙私有 manifest SHA256：{group_b_manifest_hash}<br>公开聚合核对：{group_b_coverage['selected_events']}/{group_b_coverage['target_events']} · 缺口 {group_b_coverage['quota_gap']} · 入选事件最晚 {html.escape(str(group_b_coverage['latest_selected_date']))}</p>
       <p class="adv-kv" style="margin-top:8px">Stage 2 私有 manifest SHA256：{stage_2_manifest_hash}<br>扫描已知曝光文件：{stage_2_summary['exposure_files_scanned']} 个 · 模型调用：{stage_2_summary['checks']['model_calls']}</p>
       <p class="adv-warning"><b>仍未进入实验：</b>样本数量、身份和事件独立性检查已通过，但上下文仅有 speaker/content，严格生产可比为 0/240；且分层整理任务已读取真人答案。它只能做验证和流程诊断，不能支撑正式 A/B。语义近重复筛选是确定性的保守词法规则，不冒充人工审阅。</p>
     </section>

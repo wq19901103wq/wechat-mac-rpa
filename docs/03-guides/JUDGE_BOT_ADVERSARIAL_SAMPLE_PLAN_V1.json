@@ -37,12 +37,12 @@
       "distinct_chat_min": 80,
       "max_cases_per_chat": 3,
       "max_cases_per_chat_scope": "ordinary chats only; the two user-specified groups are exceptions and are counted by independent event cluster",
-      "correct_common_prosperity_with_luxixi_min": 20,
-      "youzi_group_min": 20,
+      "verified_group_a_min": 20,
+      "group_b_verified_min": 20,
       "specified_group_quota_rule": "each specified group must contribute at least 20 independent event clusters; a case counts only after human identity, target-group identity, the source-specific cutoff, complete context, non-exposure and semantic-near-duplicate checks are all verified; otherwise final validation remains blocked",
       "date_cutoff_policy": {
         "default": "before 2026-04-01T00:00:00+08:00",
-        "youzi_group_2_user_approved_exception": "through 2026-07-31T23:59:59+08:00",
+        "group_b_verified_scope_user_approved_exception": "through 2026-07-31T23:59:59+08:00",
         "exception_scope": "date only; identity, target-group, full-context, non-exposure, event-isolation and semantic-near-duplicate rules are unchanged"
       },
       "reuse_rule": "no Stage 1 case, event cluster, thread or semantic near-duplicate may enter Stage 2",
@@ -56,8 +56,8 @@
         "complex_large_group": 102,
         "distinct_chats": 178,
         "distinct_event_clusters": 240,
-        "correct_common_prosperity_with_luxixi": 20,
-        "youzi_group": 20
+        "verified_group_a": 20,
+        "group_b_verified": 20
       }
     }
   },
@@ -80,8 +80,8 @@
       "group_chat": 160,
       "private_chat": 80,
       "complex_large_group": 102,
-      "correct_common_prosperity_with_luxixi": 20,
-      "youzi_group": 20
+      "verified_group_a": 20,
+      "group_b_verified": 20
     },
     "gaps": {
       "total": 0,
@@ -89,8 +89,8 @@
       "group_chat": 0,
       "private_chat": 0,
       "complex_large_group": 0,
-      "correct_common_prosperity_with_luxixi": 0,
-      "youzi_group": 0
+      "verified_group_a": 0,
+      "group_b_verified": 0
     },
     "blocking_reason": "all 240 cases were read by the strata-curation step, and their contexts contain only speaker/content; 0/240 are strictly production-comparable",
     "required_next_input": "report and obtain user approval for every production difference before any replay; do not start formal A/B with this set",
@@ -113,8 +113,8 @@
     ]
   },
   "sources": {
-    "correct_common_prosperity": {
-      "label": "共同富裕群（含鲁西西/招财鲁的正确目标群）",
+    "group_a_source": {
+      "label": "目标群甲（已核验）",
       "source_manifest": "data/reports/private/group_chat_judge_review/manifest.json",
       "source_chat_id": "chat_26",
       "identity_status": "verified_human_current",
@@ -136,8 +136,8 @@
         "a728621a3016c0c3"
       ]
     },
-    "correct_common_prosperity_pre_cutoff_capacity": {
-      "label": "共同富裕群（含鲁西西/招财鲁的正确目标群）截止日前新导出",
+    "group_a_source_pre_cutoff_capacity": {
+      "label": "目标群甲（已核验）截止日前新导出",
       "identity_status": "verified_self_authored_pre_cutoff",
       "exposure_status": "known exact-answer exposure excluded; deterministic conservative answer-near-duplicate screen applied",
       "split": "sealed_stage_2_final_holdout",
@@ -152,10 +152,10 @@
       },
       "split_reason": "20 verified independent events are selected in the private Stage 2 manifest; hidden IDs, contexts and answers are not published"
     },
-    "youzi_group_2": {
-      "label": "柚子群2",
-      "source_manifest": "data/reports/private/adversarial_stage2_youzi_quota_v1/manifest.json",
-      "identity_status": "verified_self_authored_through_user_approved_youzi_cutoff",
+    "group_b_verified_scope": {
+      "label": "目标群乙",
+      "source_manifest": "data/reports/private/adversarial_stage2_group_b_quota_v1/manifest.json",
+      "identity_status": "verified_self_authored_through_user_approved_group_b_cutoff",
       "date_cutoff": "2026-07-31T23:59:59+08:00",
       "exposure_status": "known exact-answer exposure excluded; deterministic conservative answer-near-duplicate screen applied; no human-review claim",
       "split": "sealed_stage_2_specified_group_quota",
@@ -226,8 +226,8 @@
       "other_group_chat": 30,
       "distinct_chats": 61,
       "distinct_event_clusters": 120,
-      "correct_common_prosperity_with_luxixi": 0,
-      "youzi_group": 0
+      "verified_group_a": 0,
+      "group_b_verified": 0
     },
     "requirements": [
       "at least 60 group-chat cases",
@@ -240,18 +240,18 @@
   },
   "excluded": [
     {
-      "source": "另一个同名共同富裕群",
+      "source": "另一个同名目标群甲",
       "reason": "wrong target group; withdrawn samples and conclusions remain excluded"
     },
     {
-      "source": "柚子群2 messages failing event-isolation or originality checks",
+      "source": "目标群乙 messages failing event-isolation or originality checks",
       "reason": "direct repeats, copied Bot/group-member lines and multiple messages from one continuous thread cannot be counted as separate human-answer cases"
     }
   ],
   "weflow_readonly_export_audit": {
     "status": "completed_and_original_account_restored",
-    "correct_common_prosperity_result": "pre-cutoff capacity found in the correct group containing Luxixi/Zhaocailu",
-    "youzi_result": "the expanded verified export ends on 2026-07-08 and supplies 20 sealed independent events, so no 2026-07-10 through 2026-07-31 data was needed",
+    "group_a_source_result": "pre-cutoff capacity found in the correct group with verified membership",
+    "group_b_result": "the expanded verified export ends on 2026-07-08 and supplies 20 sealed independent events, so no 2026-07-10 through 2026-07-31 data was needed",
     "account_restore_check": "current config SHA256 matches the pre-export recovery copy and WeFlow health is ok",
     "bot_started": false
   }

@@ -149,11 +149,13 @@ FROM reply_steps WHERE trace_id = :trace_id ORDER BY started_at;
 
 历史选题、身份复核与离线对比脚本通过 `scripts/private_case_config.py` 读取本机的 `data/private_benchmarks/case_config.json`。账号、群标识、身份确认记录和固定选集保存在这个被 Git 忽略的文件中，权限为 `0600`；它与 DH 的生产实例配置分开。
 
-新环境可参考 `config/private_case_config.json.example` 的合成结构准备配置，复现原有案例需恢复原始私有配置和材料。模块导入及支持 `--help` 的帮助入口不依赖私有配置；实际读取私有案例时缺少配置或必要字段会明确报错，不会猜测身份或重新选题。此次迁移保持既有身份规则、案例编号和封存数据不变。
+新环境可参考 `config/private_case_config.json.example` 的合成结构准备配置，复现原有案例需恢复原始私有配置和材料。本机 `data/private_benchmarks/archive_labels.json` 保存通用键名到旧字段或路径的映射，加载入口是 `archive_key`。复现历史数据时一并恢复映射及本机点评，避免修改封存材料。新数据默认使用通用键名。模块导入及支持 `--help` 的帮助入口不依赖私有配置；实际读取私有案例时缺少配置或必要字段会明确报错，不会猜测身份或重新选题。此次迁移保持既有身份规则、案例编号和封存数据不变。
 
-## 历史隐私检查工具
+## 隐私检查
 
-提交前可用此工具检查暂存区，参见[项目规则](../../AGENTS.md)。
+凡与个人数据有关的内容均为隐私，包括聊天、身份、别名、个人 Skill、触发条件、写作偏好、案例和回放记录。即使去掉姓名也只保留在本机私有目录。公开代码仅包含通用机制和合成测试。数字人实现与配套测试归 DH，RPA 负责采集与调用。历史选题排除的导出文件名由本机配置 `excluded_export_stem` 指定。
+
+提交前先人工核对新增内容的来源，在 RPA 执行以下检查。DH 在其工作区执行 `scripts/check.py code --history` 并按改动补充回归。自动检查无法判断一段话是否源于个人历史。
 
 ```bash
 .venv/bin/python scripts/check_privacy.py --staged

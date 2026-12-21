@@ -13,6 +13,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+if __package__:
+    from .private_case_config import archive_key
+else:
+    from private_case_config import archive_key
+
 
 ROOT = Path(__file__).resolve().parent.parent
 EXPORT_DIR = ROOT / "data/exports/b"
@@ -21,7 +26,6 @@ MANIFEST_PATH = PRIVATE_DIR / "manifest.json"
 PUBLIC_SUMMARY_PATH = PRIVATE_DIR / "public_summary.json"
 HUMAN_CUTOFF = 1774972800  # 2026-04-01 00:00:00 Asia/Shanghai
 EVENT_GAP_SECONDS = 30 * 60
-WRONG_COMMON_PROSPERITY_STEM = "群聊_共同富裕群"
 TARGET_TOTAL = 120
 TARGET_GROUP = 80
 TARGET_COMPLEX_GROUP = 50
@@ -134,10 +138,19 @@ def _event_keys(messages: list[dict[str, Any]]) -> list[int]:
     return keys
 
 
+def excluded_export_stem() -> str:
+    if __package__:
+        from .private_case_config import load_private_case_config
+    else:
+        from private_case_config import load_private_case_config
+    return load_private_case_config("excluded_export_stem")["excluded_export_stem"]
+
+
 def extract_candidates(exposed: set[str]) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
+    excluded = excluded_export_stem()
     for path in sorted(EXPORT_DIR.glob("*.json")):
-        if path.stem == WRONG_COMMON_PROSPERITY_STEM:
+        if path.stem == excluded:
             continue
         try:
             source_bytes = path.read_bytes()
@@ -267,8 +280,8 @@ def _coverage(selected: list[dict[str, Any]]) -> dict[str, int]:
         "other_group_chat": len(group) - len(complex_group),
         "distinct_chats": len({row["chat_id"] for row in selected}),
         "distinct_event_clusters": len({row["event_cluster"] for row in selected}),
-        "correct_common_prosperity_with_luxixi": 0,
-        "youzi_group": 0,
+        archive_key("verified_group_a"): 0,
+        archive_key("group_b_verified"): 0,
     }
 
 
@@ -301,7 +314,7 @@ def build() -> tuple[dict[str, Any], dict[str, Any]]:
             "exposure_fingerprint_count": len(exposed),
             "lexical_exact_exclusion": True,
             "semantic_near_duplicate_claimed": False,
-            "wrong_same_name_common_prosperity_excluded": True,
+            archive_key("wrong_same_name_group_a_excluded"): True,
         },
         "coverage": coverage,
         "cases": selected,
@@ -320,12 +333,12 @@ def build() -> tuple[dict[str, Any], dict[str, Any]]:
             "complete_context_reproducible": True,
             "event_cluster_isolation": coverage["total"] == coverage["distinct_event_clusters"],
             "known_exposure_exact_match_excluded": True,
-            "wrong_same_name_common_prosperity_excluded": True,
+            archive_key("wrong_same_name_group_a_excluded"): True,
             "model_calls": 0,
         },
         "specified_group_notes": {
-            "correct_common_prosperity_with_luxixi": "0: all 10 verifiable turns are already exposed and post-cutoff",
-            "youzi_group": "0: no unexposed reply with verifiable human identity is available",
+            archive_key("verified_group_a"): "0: all 10 verifiable turns are already exposed and post-cutoff",
+            archive_key("group_b_verified"): "0: no unexposed reply with verifiable human identity is available",
         },
     }
     _atomic_private_write(PUBLIC_SUMMARY_PATH, public)

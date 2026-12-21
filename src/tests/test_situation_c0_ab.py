@@ -363,16 +363,16 @@ def test_overlap_excludes_scalar_formal_reply_inside_multi_reply_few_shot():
 
 def test_timeline_overlap_treats_scalar_context_and_reply_as_messages():
     row = {
-        "context": "最近还天天在家看安家",
-        "reply": "庆余年应该是在病毒之前就看完了好么",
+        "context": "最近还天天去操场跑步",
+        "reply": "三部曲明明放假前就看完了吧",
     }
 
     assert _timeline_overlaps(
         row,
         [
-            "以前我不怎么看电视剧",
-            "最近还天天在家看安家",
-            "庆余年应该是在病毒之前就看完了好么",
+            "过去很少看电影",
+            "最近还天天去操场跑步",
+            "三部曲明明放假前就看完了吧",
             "不是的",
         ],
     )
@@ -381,44 +381,44 @@ def test_timeline_overlap_treats_scalar_context_and_reply_as_messages():
 
 def test_same_chat_full_timeline_excludes_partial_overlap_but_keeps_nonoverlap():
     cases = [{
-        "id": "human_b5a19d5739ad",
-        "chat_id": "chat_11944220c1",
-        "context": ["安家跟弱智你不觉着么", "我以前没看过"],
+        "id": "human_example_target",
+        "chat_id": "chat_example_a",
+        "context": ["这部剧太拖沓你不觉得么", "我还没看过"],
         "reply": ["更"],
     }]
     rows = {
-        "human_b1fae1f0f3a8": {
-            "id": "human_b1fae1f0f3a8",
-            "chat_id": "chat_11944220c1",
+        "human_example_source": {
+            "id": "human_example_source",
+            "chat_id": "chat_example_a",
             "context": [
-                "以前我不怎么看电视剧 都是这个新冠病毒闷的 我居然看完了庆余年",
-                "最近还天天在家看安家",
+                "过去很少看电影 这周刚好放假 我看完了三部曲",
+                "最近还天天去操场跑步",
             ],
-            "reply": ["庆余年应该是在病毒之前就看完了好么"],
+            "reply": ["三部曲明明放假前就看完了吧"],
         },
         "same-chat-nonoverlap": {
             "id": "same-chat-nonoverlap",
-            "chat_id": "chat_11944220c1",
+            "chat_id": "chat_example_a",
             "context": ["另一年聊旅行", "国庆去哪里"],
             "reply": ["新疆"],
         },
     }
     full_context = {
-        "human_b5a19d5739ad": [
-            "以前我不怎么看电视剧 都是这个新冠病毒闷的 我居然看完了庆余年",
-            "最近还天天在家看安家",
-            "庆余年应该是在病毒之前就看完了好么",
+        "human_example_target": [
+            "过去很少看电影 这周刚好放假 我看完了三部曲",
+            "最近还天天去操场跑步",
+            "三部曲明明放假前就看完了吧",
             "不是的",
-            "安家跟弱智你不觉着么",
-            "我以前没看过",
+            "这部剧太拖沓你不觉得么",
+            "我还没看过",
         ],
     }
 
     overlaps = _per_case_overlap_ids(cases, rows, full_context)
 
-    assert overlaps["human_b5a19d5739ad"] == {
-        "human_b5a19d5739ad",
-        "human_b1fae1f0f3a8",
+    assert overlaps["human_example_target"] == {
+        "human_example_target",
+        "human_example_source",
     }
 
 
@@ -1173,14 +1173,14 @@ def test_group_pattern_participation_replay_trigger_uses_rebuilt_timeline():
         sender="小王",
         sender_type=SenderType.OTHER,
         message_type="text",
-        text="事到如今最对不起的就是西西",
+        text="今天最该表扬的是小紫",
         chat_name="测试群",
     )
     incoming = ChatMessage(
         sender="小李",
         sender_type=SenderType.OTHER,
         message_type="text",
-        text="事到如今最对不起的就是西西",
+        text="今天最该表扬的是小紫",
         chat_name="测试群",
     )
     with patch(
@@ -1194,8 +1194,8 @@ def test_group_pattern_participation_replay_trigger_uses_rebuilt_timeline():
 
 def test_group_instant_self_correction_core_case_tails_both_trigger():
     tails = [
-        ("房价看板块 不看接到", "不是这个同济融创玫瑰公馆吗？"),
-        ("安家跟弱智你不觉着么", "我以前没看过"),
+        ("房租看地段 不看朝向", "不是这个示例花园吗？"),
+        ("这部剧太拖沓你不觉得么", "我还没看过"),
     ]
 
     for previous_text, incoming_text in tails:

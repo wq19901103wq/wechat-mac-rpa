@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Discover unexposed Youzi-group Judge candidates without model calls."""
+"""Discover unexposed Group B-group Judge candidates without model calls."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from typing import Any, Iterable
 
 from scripts.audit_judge_split_exposure import collect_exposure
 from scripts.build_adversarial_stage2_holdout import _near_duplicate
-from scripts.private_case_config import load_private_case_config
-from scripts.seal_youzi_stage2_quota import (
+from scripts.private_case_config import archive_key, load_private_case_config
+from scripts.seal_group_b_stage2_quota import (
     CUTOFF_EXCLUSIVE,
     EVENT_GAP_SECONDS,
     _event_hash,
@@ -24,7 +24,7 @@ from scripts.seal_youzi_stage2_quota import (
 
 
 ROOT = Path(__file__).resolve().parent.parent
-PRIVATE_DIR = ROOT / "data/reports/private/adversarial_stage2_youzi_quota_v1/discovered_candidates_v2"
+PRIVATE_DIR = ROOT / archive_key("data/reports/private/adversarial_stage2_group_b_quota_v1/discovered_candidates_v2")
 MANIFEST_PATH = PRIVATE_DIR / "manifest.json"
 PUBLIC_SUMMARY_PATH = PRIVATE_DIR / "public_summary.json"
 REFERENCE_PATH = (
@@ -103,7 +103,7 @@ def discover_candidates(
     }
     for event in _events(messages):
         event_hash = _event_hash(event)
-        event_cluster = "youzi_" + event_hash[:20]
+        event_cluster = archive_key("group_b_") + event_hash[:20]
         if event_hash in exposed_events or event_cluster in exposed_events:
             exclusions["event_already_exposed"] += 1
             continue
@@ -131,7 +131,7 @@ def discover_candidates(
 
         chosen: tuple[int, dict[str, Any]] | None = None
         for index, message in clean:
-            internal_id = hashlib.sha256(f"youzi:{event_hash}".encode()).hexdigest()[:20]
+            internal_id = hashlib.sha256(f"{archive_key('group_b')}:{event_hash}".encode()).hexdigest()[:20]
             reply = str(message.get("content") or "").strip()
             if internal_id in exposed_case_ids:
                 exclusions["case_id_already_exposed"] += 1
@@ -152,7 +152,7 @@ def discover_candidates(
 
         index, message = chosen
         reply = str(message.get("content") or "").strip()
-        internal_id = hashlib.sha256(f"youzi:{event_hash}".encode()).hexdigest()[:20]
+        internal_id = hashlib.sha256(f"{archive_key('group_b')}:{event_hash}".encode()).hexdigest()[:20]
         selected_replies.append(reply)
         cases.append(
             {

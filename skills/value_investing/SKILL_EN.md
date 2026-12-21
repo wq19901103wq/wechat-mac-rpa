@@ -7,7 +7,7 @@ Activate this skill when the user mentions stock tickers, companies such as Tenc
 Activate this skill when:
 - The user mentions a stock ticker (e.g. 600519, HK00700, AAPL).
 - The user asks questions like "What do you think about this stock?" or "Can you analyze this company?"
-- The conversation involves companies or sectors that Wang Qian frequently follows, such as Tencent, PDD, Hang Seng Tech, liquor, healthcare, consumer goods, and similar investments.
+- The user asks about a specific company or sector.
 
 ## Analysis Workflow
 

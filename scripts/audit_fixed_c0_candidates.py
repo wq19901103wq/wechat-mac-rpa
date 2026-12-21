@@ -13,6 +13,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from scripts.private_case_config import archive_key
 from scripts.evaluate_current_c0_historical_ab import _chat_message, _source  # noqa: E402
 from scripts.build_adversarial_stage2_holdout import _anonymous_context, _fingerprint  # noqa: E402
 from scripts.run_strict_historical_judge_acceptance import (  # noqa: E402
@@ -33,7 +34,7 @@ def _normalize_candidate(case: dict[str, Any], manifest_path: Path) -> dict[str,
             **case,
             "source_path": str(manifest_path.relative_to(ROOT)),
             "message_index": None,
-            "chat_id": "specified_youzi_group_2",
+            "chat_id": archive_key("specified_group_b_verified_scope"),
             "chat_type": "group",
             "context": context,
             "context_messages": _anonymous_context(context_rows),
@@ -42,7 +43,7 @@ def _normalize_candidate(case: dict[str, Any], manifest_path: Path) -> dict[str,
                 {_fingerprint(reply), *(_fingerprint(value) for value in context)}
             ),
             "complex_large_group": True,
-            "specified_group": "youzi_group_2",
+            "specified_group": archive_key("group_b_verified_scope"),
         }
     return case
 

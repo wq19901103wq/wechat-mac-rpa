@@ -14,21 +14,20 @@ from typing import Any
 from scripts import build_adversarial_hidden_holdout as stage1
 from scripts import build_adversarial_stage2_holdout as stage2
 from scripts.audit_judge_split_exposure import collect_exposure
-from scripts.discover_youzi_judge_candidates import (
+from scripts.discover_group_b_judge_candidates import (
     _load_reply_exposure,
     _walk_reply_strings,
 )
-from scripts.private_case_config import load_private_case_config
+from scripts.private_case_config import archive_key, load_private_case_config
 
 
 ROOT = Path(__file__).resolve().parent.parent
 PRIVATE_DIR = ROOT / "data/reports/private/judge_fixed_candidates_v2"
 MANIFEST_PATH = PRIVATE_DIR / "private_manifest.json"
 PUBLIC_SUMMARY_PATH = PRIVATE_DIR / "public_summary.json"
-YOUZI_CANDIDATES_PATH = (
+GROUP_B_CANDIDATES_PATH = (
     ROOT
-    / "data/reports/private/adversarial_stage2_youzi_quota_v1/"
-    "discovered_candidates_v2/manifest.json"
+    / archive_key("data/reports/private/adversarial_stage2_group_b_quota_v1/discovered_candidates_v2/manifest.json")
 )
 REFERENCE_PATH = (
     ROOT
@@ -43,27 +42,27 @@ CATEGORY_TARGETS = {
     "other_group": 58,
     "private": 80,
 }
-YOUZI_TARGET = 20
+GROUP_B_TARGET = 20
 ORDINARY_CHAT_CAP = 3
 COMPLEX_CHAT_CAP = 6
 COMMON_EXTRA_SOURCES = (
     (
         "common_202602",
         ROOT
-        / "data/private_benchmarks/judge_bot_adversarial_sources/20260822_account20b2"
-        / "correct_common_prosperity_20260201_20260228.json",
+        / archive_key("data/private_benchmarks/judge_bot_adversarial_sources/20260822_source_account")
+        / archive_key("group_a_source_20260201_20260228.json"),
     ),
     (
         "common_20260301_03",
         ROOT
-        / "data/private_benchmarks/judge_bot_adversarial_sources/20260822_account20b2"
-        / "correct_common_prosperity_20260301_20260303.json",
+        / archive_key("data/private_benchmarks/judge_bot_adversarial_sources/20260822_source_account")
+        / archive_key("group_a_source_20260301_20260303.json"),
     ),
 )
 
 
 def _category(case: dict[str, Any]) -> str:
-    if case.get("specified_group") == "correct_common_prosperity_with_luxixi":
+    if case.get("specified_group") == archive_key("verified_group_a"):
         return "specified_common"
     if case.get("chat_type") == "private":
         return "private"
@@ -193,7 +192,7 @@ def filter_unexposed(
     return accepted, dict(counts)
 
 
-def select_fixed_non_youzi(
+def select_fixed_non_group_b(
     cases: list[dict[str, Any]],
     *,
     seed: str,
@@ -278,7 +277,7 @@ def build(*, seed: str = "judge-fixed-candidates-v2") -> tuple[dict[str, Any], d
         ROOT / "data/few_shot_verified_humor",
         ROOT / "docs/03-guides",
     ]
-    ignored = {MANIFEST_PATH, PUBLIC_SUMMARY_PATH, YOUZI_CANDIDATES_PATH}
+    ignored = {MANIFEST_PATH, PUBLIC_SUMMARY_PATH, GROUP_B_CANDIDATES_PATH}
     exposed_case_ids, exposed_events, scanned_files = collect_exposure(roots, ignored=ignored)
     exposed_fingerprints, exposed_replies = _load_reply_exposure(roots, ignored=ignored)
 
@@ -297,7 +296,7 @@ def build(*, seed: str = "judge-fixed-candidates-v2") -> tuple[dict[str, Any], d
         exposed_reply_fingerprints=exposed_fingerprints,
         comparison_replies=[],
     )
-    selected = select_fixed_non_youzi(
+    selected = select_fixed_non_group_b(
         candidates,
         seed=seed,
         blocked_replies=comparison_replies,
@@ -315,10 +314,10 @@ def build(*, seed: str = "judge-fixed-candidates-v2") -> tuple[dict[str, Any], d
         for category, target in CATEGORY_TARGETS.items()
     }
 
-    youzi = json.loads(YOUZI_CANDIDATES_PATH.read_text(encoding="utf-8"))
-    youzi_count = len(youzi.get("cases") or [])
-    non_youzi_ready = not any(gaps.values())
-    status = "non_youzi_sealed_youzi_pending" if non_youzi_ready else "insufficient_non_youzi_capacity"
+    group_b = json.loads(GROUP_B_CANDIDATES_PATH.read_text(encoding="utf-8"))
+    group_b_count = len(group_b.get("cases") or [])
+    non_group_b_ready = not any(gaps.values())
+    status = archive_key("non_group_b_sealed_group_b_pending") if non_group_b_ready else archive_key("insufficient_non_group_b_capacity")
     now = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     manifest = {
         "schema_version": 1,
@@ -333,8 +332,8 @@ def build(*, seed: str = "judge-fixed-candidates-v2") -> tuple[dict[str, Any], d
             "reference_and_old_answer_near_duplicates_excluded": True,
             "ordinary_chat_cap": ORDINARY_CHAT_CAP,
             "complex_group_chat_cap": COMPLEX_CHAT_CAP,
-            "wrong_same_name_common_prosperity_excluded": True,
-            "youzi_samples_may_not_be_used_for_tuning_or_acceptance_until_complete": True,
+            archive_key("wrong_same_name_group_a_excluded"): True,
+            archive_key("group_b_samples_may_not_be_used_for_tuning_or_acceptance_until_complete"): True,
         },
         "audit": {
             "artifact_files_with_identifiers": len(scanned_files),
@@ -344,17 +343,17 @@ def build(*, seed: str = "judge-fixed-candidates-v2") -> tuple[dict[str, Any], d
             "exclusions": exclusions,
         },
         "coverage": {
-            "selected_non_youzi": len(selected),
+            archive_key("selected_non_group_b"): len(selected),
             "category_counts": category_counts,
             "category_gaps": gaps,
             "distinct_events": len({str(case["event_cluster"]) for case in selected}),
             "distinct_chats": len({str(case["chat_id"]) for case in selected}),
-            "sealed_youzi_slots": youzi_count,
-            "youzi_target": YOUZI_TARGET,
-            "youzi_pending_new_data": max(0, YOUZI_TARGET - youzi_count),
-            "future_total_when_youzi_complete": len(selected) + YOUZI_TARGET,
+            archive_key("sealed_group_b_slots"): group_b_count,
+            archive_key("group_b_target"): GROUP_B_TARGET,
+            archive_key("group_b_pending_new_data"): max(0, GROUP_B_TARGET - group_b_count),
+            archive_key("future_total_when_group_b_complete"): len(selected) + GROUP_B_TARGET,
         },
-        "youzi_source": str(YOUZI_CANDIDATES_PATH.relative_to(ROOT)),
+        archive_key("group_b_source"): str(GROUP_B_CANDIDATES_PATH.relative_to(ROOT)),
         "cases": selected,
     }
     _atomic_private_write(MANIFEST_PATH, manifest)

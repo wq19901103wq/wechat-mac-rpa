@@ -1,6 +1,6 @@
 import json
 
-from scripts import build_youzi_identity_review as review
+from scripts import build_group_b_identity_review as review
 from scripts.private_case_config import load_private_case_config
 
 
@@ -32,19 +32,19 @@ def test_target_self_bubble_is_confirmed_by_user_identity_rule_and_keeps_context
         "send_success": True,
         "send_preview": "Bot 生成文本",
         "decision_reason": "测试理由",
-        "production_context": [{"sender": "鲁西西", "text": "生产上下文"}],
+        "production_context": [{"sender": "成员甲", "text": "生产上下文"}],
     }]
 
     candidates = review.build_candidates(
         messages,
         sends,
-        {self_sender: "我", "wxid_friend": "鲁西西"},
+        {self_sender: "我", "wxid_friend": "成员甲"},
     )
 
     assert len(candidates) == 1
     case = candidates[0]
     assert case["identity_status"] == "用户已确认真人"
-    assert [item["sender"] for item in case["event_context"]] == ["鲁西西", "我", "鲁西西"]
+    assert [item["sender"] for item in case["event_context"]] == ["成员甲", "我", "成员甲"]
     assert [item["content"] for item in case["event_context"]] == ["前一句", "本人账号气泡", "后一句"]
     assert case["wechat_message"]["content"] == "本人账号气泡"
     assert case["bot_send"]["reply_text"] == "Bot 生成文本"
@@ -114,14 +114,14 @@ def test_pending_confirmation_candidates_are_not_scored_and_keep_full_context(
     ]
     pending = review.build_pending_confirmation_candidates(
         messages,
-        {self_sender: "本人昵称", "wxid_friend": "鲁西西"},
+        {self_sender: "本人昵称", "wxid_friend": "成员甲"},
         ("pending",),
     )
 
     assert len(pending) == 1
     assert pending[0]["identity_status"] == "身份尚未确认，不计分"
     assert pending[0]["sender"] == "本人昵称"
-    assert [item["sender"] for item in pending[0]["event_context"]] == ["鲁西西", "本人昵称", "鲁西西"]
+    assert [item["sender"] for item in pending[0]["event_context"]] == ["成员甲", "本人昵称", "成员甲"]
     assert [item["content"] for item in pending[0]["event_context"]] == ["前一句", "待确认原话", "后一句"]
 
     page = review.render_report([], pending)

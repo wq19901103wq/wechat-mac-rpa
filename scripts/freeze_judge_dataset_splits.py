@@ -10,11 +10,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .private_case_config import archive_key
+else:
+    from private_case_config import archive_key
+
 
 QUOTAS = {
     "fixed_test": {
         "specified_common": 20,
-        "specified_youzi": 20,
+        archive_key("specified_group_b"): 20,
         "other_group_complex": 62,
         "other_group": 58,
         "private": 80,
@@ -28,10 +33,10 @@ def _sha256(path: Path) -> str:
 
 def _category(case: dict[str, Any]) -> str:
     specified = case.get("specified_group")
-    if specified == "correct_common_prosperity_with_luxixi":
+    if specified == archive_key("verified_group_a"):
         return "specified_common"
-    if specified == "youzi_group_2":
-        return "specified_youzi"
+    if specified == archive_key("group_b_verified_scope"):
+        return archive_key("specified_group_b")
     if case.get("chat_type") == "private":
         return "private"
     if case.get("complex_large_group"):

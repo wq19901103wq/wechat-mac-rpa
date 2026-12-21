@@ -93,10 +93,10 @@
       ],
       "report_as_separate_stratum": true,
       "primary_sources": [
-        "共同富裕群（包含鲁西西/招财鲁/西西的正确目标群）",
-        "柚子群"
+        "目标群甲（已核验）",
+        "目标群乙"
       ],
-      "excluded_source": "另一个同名共同富裕群"
+      "excluded_source": "另一个同名目标群甲"
     }
   },
   "judge_protocol": {

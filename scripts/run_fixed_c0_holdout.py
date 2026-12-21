@@ -19,6 +19,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from scripts.private_case_config import archive_key
 from scripts.evaluate_human_ai_judge import (  # noqa: E402
     DEFAULT_VOLCENGINE_CONFIG,
     _load_env,
@@ -375,8 +376,8 @@ def _summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
             "group": segment("群聊", [row for row in cases if row["chat_type"] == "group"]),
             "private": segment("私聊", [row for row in cases if row["chat_type"] != "group"]),
             "complex_large_group": segment("复杂大群", [row for row in cases if row["complex_large_group"]]),
-            "common_prosperity": segment("共同富裕群", [row for row in cases if row["specified_group"] == "correct_common_prosperity_with_luxixi"]),
-            "youzi": segment("柚子群", [row for row in cases if str(row.get("specified_group") or "").startswith("youzi_group")]),
+            archive_key("group_a"): segment("目标群甲", [row for row in cases if row["specified_group"] == archive_key("verified_group_a")]),
+            archive_key("group_b"): segment("目标群乙", [row for row in cases if str(row.get("specified_group") or "").startswith(archive_key("group_b_verified"))]),
         },
         "interpretation": "固定240题不参与调优；同一冻结Judge分别辨别真人回复与两版C0回复。",
     }

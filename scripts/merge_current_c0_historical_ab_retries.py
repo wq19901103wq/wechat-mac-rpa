@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from scripts.private_case_config import archive_key
 from scripts.evaluate_current_c0_historical_ab import _render
 
 
@@ -58,8 +59,8 @@ def _render_card(row: dict[str, Any], position: int) -> str:
             "group_chat": 0,
             "private_chat": 0,
             "complex_large_group": 0,
-            "correct_common_prosperity_with_luxixi": 0,
-            "youzi_group": 0,
+            archive_key("verified_group_a"): 0,
+            archive_key("group_b_verified"): 0,
         },
     }
     rendered = _render({"cases": [row], "summary": dummy_summary})
@@ -194,8 +195,8 @@ def main() -> int:
                 "group_chat": 80,
                 "private_chat": 40,
                 "complex_large_group": 50,
-                "correct_common_prosperity_with_luxixi": 0,
-                "youzi_group": 0,
+                archive_key("verified_group_a"): 0,
+                archive_key("group_b_verified"): 0,
             },
         },
         "interpretation": "Judge is auxiliary only and cannot alone declare C0 quality.",

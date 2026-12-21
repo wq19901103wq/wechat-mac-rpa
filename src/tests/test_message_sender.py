@@ -197,11 +197,11 @@ class TestPasteVerification:
         assert len(automation.calls) == 0
 
     def test_silent_whitelist_requires_exact_normalized_name(self, monkeypatch):
-        monkeypatch.setenv("SILENT_WHITELIST", "柚子群")
+        monkeypatch.setenv("SILENT_WHITELIST", "目标群乙")
         sender = WeChatMessageSender(silent_mode=True, automation=MockSystemAutomation())
 
-        assert sender.in_silent_whitelist("柚子群 (12)") is True
-        assert sender.in_silent_whitelist("旧柚子群备份") is False
+        assert sender.in_silent_whitelist("目标群乙 (12)") is True
+        assert sender.in_silent_whitelist("旧目标群乙备份") is False
 
 
 @pytest.mark.parametrize("title,match", [("测试群（12）", True), ("测试群…", False), ("旧测试群", False),

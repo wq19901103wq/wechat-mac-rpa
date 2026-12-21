@@ -52,7 +52,7 @@ def test_relevant_retriever_allows_zero_instead_of_irrelevant_same_chat_rows(tmp
     path = tmp_path / "persona_examples.jsonl"
     path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
     selected = RelevantSameChatRetriever(path).retrieve(
-        "绿藻头请大家喝奶茶", "", is_group=True, chat_id="chat_exact", limit=2
+        "小蓝请大家喝奶茶", "", is_group=True, chat_id="chat_exact", limit=2
     )
     assert selected == []
 
@@ -63,8 +63,8 @@ def test_relevant_retriever_selects_at_most_one_topic_example(tmp_path):
             "id": "milk_1",
             "relationship": "group",
             "chat_id": "chat_exact",
-            "context": ["绿藻头请大家喝奶茶"],
-            "reply": ["让绿藻头先请"],
+            "context": ["小蓝请大家喝奶茶"],
+            "reply": ["让小蓝先请"],
             "humor_type": "none",
             "response_mode": "neutral",
             "source_provenance": "before_automation_cutoff",
@@ -83,7 +83,7 @@ def test_relevant_retriever_selects_at_most_one_topic_example(tmp_path):
     path = tmp_path / "persona_examples.jsonl"
     path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
     selected = RelevantSameChatRetriever(path).retrieve(
-        "绿藻头请群友第一杯秋天的奶茶", "", is_group=True, chat_id="chat_exact", limit=2
+        "小蓝请群友第一杯秋天的奶茶", "", is_group=True, chat_id="chat_exact", limit=2
     )
     assert len(selected) == 1
     assert selected[0]["retrieval_slot"] == "topic"

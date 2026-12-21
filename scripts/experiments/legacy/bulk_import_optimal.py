@@ -7,6 +7,7 @@ from datetime import datetime
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from scripts.private_case_config import load_private_case_config
 from src.session.global_store import GlobalStore
 from openai import OpenAI
 import chromadb
@@ -18,7 +19,8 @@ DASHSCOPE_API_KEY = os.environ.get("DASHSCOPE_API_KEY")
 client = OpenAI(api_key=DASHSCOPE_API_KEY, base_url=os.environ.get("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"))
 
 store = GlobalStore()
-target_name = next((n for n in store.chats if "共同富裕" in n), None)
+target_fragment = load_private_case_config("legacy_group_filter")["legacy_group_filter"]
+target_name = next((n for n in store.chats if target_fragment in n), None)
 if not target_name:
     print("找不到群")
     sys.exit(1)

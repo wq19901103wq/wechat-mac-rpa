@@ -323,7 +323,7 @@ def test_semantic_metadata_does_not_guess_from_wording():
     assert _topic(["这周末去吃火锅吗"], ["可以啊"]) == "daily_chat"
     assert _topic(["你觉得呢"], ["这只股票可以买"]) == "daily_chat"
     assert _humor_type(["你也太强了"], ["牛逼"]) == "none"
-    assert _intent(["钱都换了"], ["要不要换点人民币"]) == "comment"
+    assert _intent(["票已退了"], ["要不要买张新票"]) == "comment"
 
 
 def test_stratified_selection_balances_chat_buckets_and_humor():
@@ -380,7 +380,7 @@ def test_holdout_selection_and_neutral_response_mode():
     assert len(selected) == 6
     assert max(Counter(row.chat_id for row in selected).values()) <= 2
     assert _response_mode(["面试又挂了"], ["折腾这么久确实挺打击的"]) == "neutral"
-    assert _response_mode(["我觉得自己挺垃圾的"], ["没事，大部分人都是垃圾，我也是"]) == "neutral"
+    assert _response_mode(["我觉得自己挺笨的"], ["没事，大家都有不擅长的事，我也是"]) == "neutral"
     assert _response_mode(["今天又跌了"], ["我这韭菜又要去打工了"]) == "neutral"
     assert not _needs_sincere_response(["我真的忍不住了"])
     assert not _needs_sincere_response(["我同事问，如果我是他会不会很难受"])

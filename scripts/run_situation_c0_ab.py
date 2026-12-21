@@ -23,6 +23,8 @@ from typing import Any, Mapping
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from scripts.private_case_config import load_private_case_config  # noqa: E402
+
 from scripts.build_persona_few_shots import Candidate  # noqa: E402
 from scripts.evaluate_human_ai_judge import (  # noqa: E402
     DEFAULT_VOLCENGINE_CONFIG,
@@ -75,16 +77,6 @@ DEFAULT_OUTPUT = ROOT / "data/reports/private/situation_c0_clarification_ab_v1"
 DEVELOPMENT80_FORCE_REPLY_SHA256 = "5b39ecbac546c45a7088a63993beb54f68e232affe5e372bbd43bf9bbc1dfbb4"
 DEVELOPMENT80_NAMED_CONTEXT_SHA256 = "e46befb78cb73f6eeaa4fd429ad993b26ebd848f6154ff1d4ee1cfcdead08f8e"
 FORMAL_GROUP_TURBO_MODEL = "doubao-seed-2.1-turbo"
-SOURCE_CASE_IDS = {
-    "human_8d7d164c54dd",
-    "human_cd29db47a3c1",
-    "human_98dc7316e369",
-    "human_3b95fbaa1097",
-    "human_23f9cd47fb7c",
-    "human_5f42c5731af4",
-    "human_fd952ce20970",
-    "human_a975966dbf1f",
-}
 CURRENT_BASELINE_MODES = frozenset({
     "latest-turn-situation",
     "latest-turn-same-chat-sparse",
@@ -746,7 +738,7 @@ def _latest_request_kind(context: list[Any]) -> str | None:
 
 def _excluded_case_ids(exposed: dict[str, Any], previous_abs: list[dict[str, Any]], fixed_test: dict[str, Any]) -> set[str]:
     return (
-        SOURCE_CASE_IDS
+        set(load_private_case_config("source_case_ids")["source_case_ids"])
         | {str(row["case_id"]) for row in exposed.get("cases", [])}
         | {str(case_id) for case_id in exposed.get("case_ids", [])}
         | {

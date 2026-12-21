@@ -11,6 +11,8 @@
 
 从本机 `config/digital_human.json` 的 `repository` 定位 Digital Human 工作区，打开该工作区的 `docs/`。表中快捷链接对应两个仓库相邻的布局。先查[历史迭代记录](../INDEX.md#iteration-history)，再从[实例指针和 Data 清单](#current-experiment-data)读取本轮版本和题集。依据 [RPA 项目规则](../../AGENTS.md)，在任务范围内可直接进行测试、回放、复核或评测。
 
+数字人代码和对应的测试统一在 DH 维护，包括离线试验中的选稿、检索、示例排序、场景规则、训练与评审。RPA 负责微信输入、调用适配、发送和本机案例回放记录。先查 [DH 实验入口](../../../digital-human/scripts/experiments/README.md) 和既有实现。小样保留、DH 代码合入、冻结候选、正式对照和生产采用分别记录。公开提交前分别按两仓的[隐私检查](DIGITAL_HUMAN_DRAFT.md#隐私检查)复核。
+
 每轮迭代按四阶段拆分（获取 idea → 实现 idea → 实验流程 → 复盘）：
 
 1. **获取 idea**：idea 来源可结合——调研/抄库（上网搜、看别的数字人/群聊拟人实现怎么做的）、用户意见、历史迭代记录（上一轮结论与未采用方向）、数据分析（如 Judge 特征权重/增益）、case 检查（真人-草稿 diff、错例）。提出假设时写明与旧轮的区别；先查历史迭代记录确认没有同条件结果可复用
@@ -45,15 +47,15 @@ Luna 隐去版本、参考答案和另一方分数后盲评整稿。记录 judge
 
 监督数据来源或评测隔离有误时，先在一次更新结束后保存旧任务的适配器、优化器和随机状态，核对哈希与退出状态。从同一原始底座独立初始化，训练与历史示例共用清洗后的池。按当前 Data 的来源、整聊留出、消息 ID 和时间窗口排除重合，跨版本再核对同聊同秒同文。示例须早于题目上文，验证题及相邻事件不得参与训练或选例。
 
-[clean_sft](../../scripts/experiments/clean_sft.py) 按 Data 的会话间隔筛选回复，仅剥离与结构化引用逐字相符的尾注。逐条用末轮解析器核对目标，屏蔽缺少真人依据的分析正文，分别记录格式和回复的权重。分群私记录训练和固定验证集 loss。更换监督范围或权重后，不跨配方直接比较 loss。实际回复效果用冻结输入从头生成核验。
+[clean_sft](../../../digital-human/scripts/experiments/clean_sft.py) 按 Data 的会话间隔筛选回复，仅剥离与结构化引用逐字相符的尾注。逐条用末轮解析器核对目标，屏蔽缺少真人依据的分析正文，分别记录格式和回复的权重。分群私记录训练和固定验证集 loss。更换监督范围或权重后，不跨配方直接比较 loss。实际回复效果用冻结输入从头生成核验。
 
-共享缓存限制在冻结层、同模式相同输入前缀以内。测速时先预热，再在同一批数据上交替执行，等待 GPU 完成，单列冷启动和稳定耗时。启用前核对目标、权重、隐藏状态、loss、梯度和实际更新，超过预设误差就保留原路径。启动后验证断点重载及各秩维度的参数变化。[回归测试](../../src/tests/test_clean_sft.py)覆盖会话、引用、监督掩码和缓存边界。
+共享缓存限制在冻结层、同模式相同输入前缀以内。测速时先预热，再在同一批数据上交替执行，等待 GPU 完成，单列冷启动和稳定耗时。启用前核对目标、权重、隐藏状态、loss、梯度和实际更新，超过预设误差就保留原路径。启动后验证断点重载及各秩维度的参数变化。[回归测试](../../../digital-human/tests/experiments/test_clean_sft.py)覆盖会话、引用、监督掩码和缓存边界。
 
 ### MLX LoRA 扩容续训
 
-固定缩放系数时，用 [expand_lora](../../scripts/experiments/expand_lora.py) 扩展 `x @ A @ B`。新增 A 列按输入维度随机初始化，新增 B 行置零。两侧都补零会让新增维度的梯度一直为零。保留原有权重、优化器状态、步数和随机状态，只给新增部分的 Adam 一阶和二阶矩补零。
+固定缩放系数时，用 [expand_lora](../../../digital-human/scripts/experiments/expand_lora.py) 扩展 `x @ A @ B`。新增 A 列按输入维度随机初始化，新增 B 行置零。两侧都补零会让新增维度的梯度一直为零。保留原有权重、优化器状态、步数和随机状态，只给新增部分的 Adam 一阶和二阶矩补零。
 
-恢复前核对各投影的 `A @ B` 与原断点一致。至少两次真实更新后，逐投影核对新增的 A 列、B 行相对初始化有变化，且对应的 Adam 状态已有非零值。检查失败时保留现场，从扩容前的断点修复，单独归档失效区间。[回归测试](../../src/tests/test_expand_lora.py)覆盖初始等价和新增维度的梯度。
+恢复前核对各投影的 `A @ B` 与原断点一致。至少两次真实更新后，逐投影核对新增的 A 列、B 行相对初始化有变化，且对应的 Adam 状态已有非零值。检查失败时保留现场，从扩容前的断点修复，单独归档失效区间。[回归测试](../../../digital-human/tests/experiments/test_expand_lora.py)覆盖初始等价和新增维度的梯度。
 
 <a id="digital-human-iteration-history"></a>
 ### Digital Human 迭代记录
@@ -72,7 +74,7 @@ Luna 隐去版本、参考答案和另一方分数后盲评整稿。记录 judge
 <a id="judge-self-continuation"></a>
 ### Judge 旧轮次：本人话题延续
 
-四版内部留出对照依次尝试同命题且角色一致、高连续性、独占字对占比，以及从已有资料取回复承接对象。各版新增特征用于树分裂的次数为 0，逐题判定没有翻转。前三版未达到当轮预先冻结的条件，第四版只记录观察。这四版内部对照均未新增模型请求，正式千题对照与采用均未执行。[提案](../../data/judge-iteration-20261204/proposal.md) · [第一版](../../../digital-human/instances/qianwang/analysis/judge-self-continuation-20261204/training-report/report.md) · [第二版](../../../digital-human/instances/qianwang/analysis/judge-self-continuation-20261204/training-report-v2/report.md) · [第三版](../../../digital-human/instances/qianwang/analysis/judge-self-continuation-20261204/training-report-v3/report.md) · [第四版](../../../digital-human/instances/qianwang/analysis/judge-self-continuation-20261204/training-report-v4/report.md) · [用户关于 Judge 训练的意见](../../data/reply-quality-knowledge/USER_SOURCES.md#c37)
+四版内部留出对照依次尝试同命题且角色一致、高连续性、独占字对占比，以及从已有资料取回复承接对象。各版新增特征用于树分裂的次数为 0，逐题判定没有翻转。前三版未达到当轮预先冻结的条件，第四版只记录观察。这四版内部对照均未新增模型请求，正式千题对照与采用均未执行。[提案](../../data/judge-iteration-20261204/proposal.md) · [第一版](../../../digital-human/instances/INSTANCE/analysis/judge-self-continuation-20261204/training-report/report.md) · [第二版](../../../digital-human/instances/INSTANCE/analysis/judge-self-continuation-20261204/training-report-v2/report.md) · [第三版](../../../digital-human/instances/INSTANCE/analysis/judge-self-continuation-20261204/training-report-v3/report.md) · [第四版](../../../digital-human/instances/INSTANCE/analysis/judge-self-continuation-20261204/training-report-v4/report.md) · [用户关于 Judge 训练的意见](../../data/reply-quality-knowledge/USER_SOURCES.md#c37)
 
 <a id="current-experiment-data"></a>
 ## 当前实验数据与版本
@@ -83,8 +85,8 @@ Luna 隐去版本、参考答案和另一方分数后盲评整稿。记录 judge
 
 已经冻结的实验从本轮清单和检查点恢复。共同 SOP 开头的日期修订记录当时的版本。历史 RPA C0 开发和正式对照各有冻结题集，当前 Judge 开发题数只查 `judge_development`。已有 RPA C0 对照的版本、题集和材料见[基线清单](../../data/reply-quality-20261124/formal-rpa-baseline/manifest.json)与 [A/B 实验定义](../../data/reply-quality-20261124/rpa-g0245-ab/spec.json)。[旧 C0 配置](../../config/current_c0.json)和[旧 Judge 配置](../../config/current_judge.json)供仍依赖它们的 RPA 旧入口使用。
 
-<a id="youzi-data-history"></a>
-柚子群 2 的 v3 开发补充包已按用户反馈扩到 30 题，其中 27 道日常群聊、3 道安排边界题，明确等本人确认安排的正例为 0。补充包独立统计，冻结的 Data 题集仍从上面的用途清单读取。[补充包清单](../../data/reply-quality-20261202/arrangement-youzi-v3/manifest.json) · [用户补题意见](../../data/reply-quality-knowledge/USER_SOURCES.md#c34)
+<a id="group_b-data-history"></a>
+目标群乙 的 v3 开发补充包已按用户反馈扩到 30 题，其中 27 道日常群聊、3 道安排边界题，明确等本人确认安排的正例为 0。补充包独立统计，冻结的 Data 题集仍从上面的用途清单读取。[补充包清单](../../data/reply-quality-20261202/arrangement-group_b-v3/manifest.json) · [用户补题意见](../../data/reply-quality-knowledge/USER_SOURCES.md#c34)
 
 <a id="benchmark"></a>
 ## 从生成到评分的测速
@@ -169,7 +171,7 @@ Luna 隐去版本、参考答案和另一方分数后盲评整稿。记录 judge
 | 旧发送审核补分 | 同目录的 `direct-scores/` 保存补分、复用评分和对应评分追踪。`pre-direct-score/` 保存补分前的 checkpoint 和汇总，逐题 checkpoint 中的 `supplemental_score` 指向补分记录。 |
 
 <a id="arrangement-ab"></a>
-2026-12-03 群聊安排漏答开发对照。候选只增加一条回复规则，优先答复正在等本人确认的时间、地点或是否参加。复用两版原草稿补齐 6 道题的评分，基线被识别为 AI 6 道，候选 5 道。第 94 题从识别翻为未识别，反向翻转 0 道。候选留在开发阶段，6 道题不足以判断稳定收益。[冻结设置](../../data/reply-quality-20261202/arrangement-ab/start.json) · [六题汇总](../../data/reply-quality-20261202/arrangement-ab/summary.json) · [柚子群 2 开发补充集](../../data/reply-quality-20261202/arrangement-youzi-v3/manifest.json)
+2026-12-03 群聊安排漏答开发对照。候选只增加一条回复规则，优先答复正在等本人确认的时间、地点或是否参加。复用两版原草稿补齐 6 道题的评分，基线被识别为 AI 6 道，候选 5 道。第 94 题从识别翻为未识别，反向翻转 0 道。候选留在开发阶段，6 道题不足以判断稳定收益。[冻结设置](../../data/reply-quality-20261202/arrangement-ab/start.json) · [六题汇总](../../data/reply-quality-20261202/arrangement-ab/summary.json) · [目标群乙 开发补充集](../../data/reply-quality-20261202/arrangement-group_b-v3/manifest.json)
 
 已保存的 [共享 16 路端到端结果](../../data/reply-quality-20261124/rpa-speed-20261201/dev-shared16-wiki/summary.json) 走旧审核路径，约 14 分 52 秒成功评分 15 次，即每小时约 60.5 次。草稿直评和 Wiki 交付缓存是在这批之后加入的。对应的 [两路记录](../../data/reply-quality-20261124/rpa-speed-20261201/dev-shared2-wiki/summary.json) 无成功评分，目前没有同口径的有效提速倍率。[评分资料准备记录](../../data/reply-quality-20261124/rpa-speed-20261201/judge-preparation-shared-records.json)显示，共享后 Wiki 扫描从 16 次降到 1 次，整段资料准备约从 1.47 秒降到 0.73 秒。
 

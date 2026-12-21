@@ -5,6 +5,7 @@
   "target_chat_name": "示例群",
   "review_chat_label": "示例群",
   "common_chat_name": "另一个示例群",
+  "excluded_export_stem": "群聊_需排除的示例群",
   "pending_confirmation_server_ids": ["pending-example"],
   "user_confirmed_human_server_ids": ["confirmed-example"],
   "user_confirmation": {
@@ -17,5 +18,7 @@
   "identity_policy": "Example account bubbles are user-confirmed human-authored; example-bot is the Bot identity",
   "selected_anchors": ["anchor-example"],
   "excluded_exposed_anchors": ["excluded-example"],
+  "source_case_ids": ["source-example"],
+  "curated_raw_profiles": {"source-example": {"action": "example", "response_move": "example"}},
   "case_ids": ["case-example"]
 }
