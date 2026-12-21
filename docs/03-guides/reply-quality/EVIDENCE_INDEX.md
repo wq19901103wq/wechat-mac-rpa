@@ -226,6 +226,7 @@
 
 | 方向与证据 | 当前结论 | 什么时候值得再试 |
 | --- | --- | --- |
+| [同类数字分身和群聊方案](#initiative-c181) | 先查已有好稿为何漏选。没有合适候选时，再看当时能查到什么。 | 优先固定候选只改选稿，其次固定生成只改查询。仅调研。 |
 | [自己.skill 与本人纠正](#initiative-c177) | 在 C176 旧开发题上，增加场景纠正 12 胜 3 负 5 平。相对统一提醒仅净胜 1 条。 | 只保留场景纠正进入开发组合。完整上游 Skill 未接入。 |
 | [逐项叠加](#initiative-c172) · [新群复比](#initiative-c176) | 两项组合在新群 7 胜 6 负 7 平，一条自相矛盾的票能翻转净胜。接对人 9→7，具体补充 0→0。 | 仅存开发候选。没有证据表明这两项目标改善，不据总票推全。 |
 | [真人接话](#scenario-initiative-c158) · [11 类覆盖](#scenario-skills-routing) · [起草 Skill](#draft-condition-c165) · [共同回查](#initiative-c170) | 3 份草案另选中的 22 批里，4 批改稿都已有更早的群消息。未证明增加来源就能改好。 | 保留原 11 类和 3 份草案的独立口径。接法是否真正改变，须结合整稿判断。 |
@@ -238,6 +239,28 @@
 | [同圈子](#group-recall-c164) | 仍只有成员交集，保持群隔离。 | 有独立的圈子归属依据和分享范围，再测跨群价值。 |
 | [网页搜索与浏览](#public-lookup-c164) · [岗位与消息核验](#public-evidence-c166) | 历史查证需求集中在事件和背景。限定的机构来源可用，通用搜索未恢复。 | 用留有当时回执的新主题检验来源选择，不能用今天网页给过去补答。 |
 | [行情、天气、交通](#public-lookup-c164) · [表达试验](#public-evidence-c166) | 提醒保留限定后，模拟草稿区分了预报最高温。行情交易时段补丁未交付。旧公告不能说明当前交通。 | 交易时段、停市、换日和异常分别核验。交通等有时标的状态源。 |
+
+<a id="initiative-c181"></a>
+### 2026-12-21 · C181 · 同类数字分身如何选话和补信息
+
+按[用户问题（本机）](../../../data/reply-quality-knowledge/USER_SOURCES.md#c181)查阅公开实现和论文，并回查已有草稿。[自己.skill](https://github.com/notdog1998/yourself-skill/tree/9deb1a87b1231fec85cadf2ef690fa49fef519ca) 此次获取的提交与 C122 相同。保留 [C177](#initiative-c177) 开发候选。未安装上游、传出聊天、生成新稿或改线上。下述两项是待验证的改法，外部指标不能当作微信收益。
+
+**优先一，按同一话头还有什么没解决来选稿。** [WeChat-Agent](https://github.com/izz-BLUE/WeChat-Agent/blob/4dfff2d7c2730ec4dbb687e369f97c2250553cee/src/group-topic-capsule.ts#L342-L351) 分开存群里已确认和未解决的事，保留来源与截止时间，[把可能过时的记录排在同类结果后面](https://github.com/izz-BLUE/WeChat-Agent/blob/4dfff2d7c2730ec4dbb687e369f97c2250553cee/src/group-topic-capsule.ts#L193-L212)。摘要不做个人归因，接谁仍须看原话和引用。[Inner Thoughts §5.4](https://arxiv.org/abs/2501.00383) 同时考虑补信息的价值和此时不说的理由。[PITCH 预印本](https://arxiv.org/abs/2610.25896) 在 35 场多人对话、384 条固定候选上测时机，逐轮回放中 46.4% 的预测早于所有标注者可接受的窗口。这里只借用按当时上文判断的办法。
+
+[C140](#c140) 的 DeepSeek 多策略四稿中，9 道适合主动接话的群聊有 8 道至少一稿贴切主动，独立 judgejev 和 fsjev 各选中 4 道，二者共同漏掉 3 道。私聊为 6 道中有 5 道，各选中 2 和 3 道。主动含追问和打趣，漏选也可能是合适的应和。与 C59 的已答重问、C140 换生成策略和 C179 加点名提示不同，建议复用这 20 题的固定候选，只比较原选法与按原话判断候选有没有补到缺口的选法。已答、打趣或换题时允许维持原选。旧题有训练来源重合，只作诊断。该试验针对多稿选取，不能算作 C177 单稿增益。
+
+**优先二，用当前没弄清的具体问题查资料。** [PaRT §2.2、表 1](https://arxiv.org/abs/2504.20624) 区分自然接话、显式检索、隐式检索，用上下文改写查询。小红书场景离线检索的首条精度从 0.5871 到 0.7847，线上比较的是对话时长。[Social-RAG §4.3](https://arxiv.org/abs/2411.02353) 用同一频道里过去的讨论和反应关联新论文，在 18 个 Slack 频道做过部署，场景是论文推荐。[MapDia 表 5](https://aclanthology.org/2025.conll-1.4/) 分开评估历史话题召回和引入时机，中文合成集上的成功转题也依赖生成器。不能把找回资料当作自然用好。
+
+[C177 的 10 道信息题](#initiative-c177) 没有直接补出新事实或办法，其中有可用上文推算的条件，也有未提供的个人情况。建议只对确实需要查证的来话，在同一可见资料池比较原查询和按具体缺项改写的查询。保持 C177、三条示例、检索条数和来源时间限制一致，允许无结果。先看有用证据是否送达，再看整稿。与 [C170](#initiative-c170) 给旧事加用途提示不同，起草时看不到检索意图。历史网页只用当时留存的证据。
+
+| 其他相近实现 | 能借什么，何时重看 |
+| --- | --- |
+| [me.skill](https://github.com/wangqiaodan123/me.skill/blob/670f6e949fb012377184a5fe66028cc570991df7/templates/correction_handler.md) 和 [immortal-skill](https://github.com/agenmod/immortal-skill/blob/cdab91b37982d0d3ca78eb2da6727a8f75d8bca8/prompts/correction-handler.md) | 前者分开事实与表达纠正，后者分开原话与印象并保留冲突。遇到相互矛盾的本人纠正时借用来源分级。现有纠正记录可复用，暂不加整套画像。 |
+| [chat-voice-skill](https://github.com/Megalomanian/chat-voice-skill/blob/32a2d60e0ba76d7f1e3e7904eb7215267946e8b1/SKILL.md) 和 [WeFlowClone](https://github.com/lhongjie70-sudo/WeFlowClone/blob/1f78067aa4f587182bdc68e99ed4532f80b61c6a/weflow_clone/bot/retriever.py#L70-L168) | 前者按交谈对象选语气，后者把五分钟内的相邻问答配对做 BM25 检索。群聊相邻未必在互答。结合 C175 和 C178 的退步，暂不换第三例或套拆条规则。能核实回复对象后可作简单检索对照。 |
+| [ChatClone](https://github.com/zrrraa/ChatClone/blob/784c483a9cc8d7eca73a564acfa22181aeaed8b5/README.md) 和 [Chat-Style-Bot](https://github.com/Chain-Mao/Chat-Style-Bot/blob/61b85c8a2058bbb68f07bfa2c69ff823a4be2950/scripts/rag.py#L60-L73) | 微调或从历史对话检索。未见可直接比较的群聊主动补充评测，等有相同输入和目标的证据再考虑换模型。 |
+| [Temporal Semantic Memory](https://aclanthology.org/2026.findings-acl.1496/) | 区分说话时间、事件时间和持续状态。适合旧事误当近况时核对。论文测记忆问答，暂不据此改个人 Wiki。 |
+
+若做对照，每项 20 条，Luna 盲评与独立 judgejev 分歧逐条复看，按整稿净胜决定是否纳入开发。另列接对人、确有依据的新事实或办法、有效追问及误提。只看当时可见的内容，不用后续本人回复补输入。[本机逐题核对](../../../data/reply-quality-knowledge/c181-public-research.md)
 
 <a id="initiative-c177"></a>
 ### 2026-12-21 · C177–C180 · 把本人的纠正用到相似来话
