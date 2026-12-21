@@ -132,3 +132,8 @@ Judge 分数仅供参考；已有实际改善时按授权采用，不反复追�
 ## U25 调研过的方向都要留下结论
 
 回复工具和不同改进方向都可以调研和试验。每个方向应留下可查的结论，后续能沿用前面的工作。找相关消息时考虑近期、同人、同圈子与同话题，兼顾本地记录和网络公开信息。[用户原话](../../../data/reply-quality-knowledge/USER_SOURCES.md#c164) · [检索建议](../../../data/reply-quality-knowledge/USER_SOURCES.md#c163-lookup) · [记录规则](../RPA_OFFLINE_EXPERIMENTS.md#iteration-records)
+
+<a id="u26"></a>
+## U26 每项试 20 条，微正就叠加
+
+在已有方向内逐项试，整稿有小幅净改善就放进开发组合，单项无需多轮稳定或双方同时判胜。结合 Luna 和 judgejev，两边不一致的逐条复看，记录有效处和退步。[用户原话](../../../data/reply-quality-knowledge/USER_SOURCES.md#c172) · [开发试点验收](../RPA_OFFLINE_EXPERIMENTS.md#pilot-acceptance)
