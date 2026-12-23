@@ -1,4 +1,4 @@
-"""Metrics and hard gates for the reply-quality data flywheel.
+"""Metrics and hard gates for offline reply-quality evaluation.
 
 This module never calls a model.  It evaluates already collected human Gold,
 Judge predictions, and anonymous pairwise A/B decisions.

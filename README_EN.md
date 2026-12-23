@@ -10,9 +10,9 @@ Read WeChat conversations on macOS, preview a draft, or let the bot reply to sel
 
 **Want replies that sound like you?** [Digital Human (DH)](https://github.com/wq19901103wq/digital-human) can select examples from your own conversations and use them to draft replies. Its [offline demo](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#dh-demo) uses synthetic chats and simulated model responses. You can try it without a WeChat account, private data or API keys.
 
-## Overview of the five layers
+## Four-layer architecture
 
-**Perception, reasoning and action** handle a single reply. **Memory** connects observations across polls. **Offline evaluation** lets developers replay a mistake and compare possible fixes.
+**Perception** reads messages from the WeChat window. **Reasoning** decides whether and how to reply. **Action** submits text in the intended chat. **Memory** connects observations across polls, tracking new messages, pending replies and submissions awaiting confirmation.
 
 ```mermaid
 flowchart LR
@@ -21,11 +21,9 @@ flowchart LR
     A -->|Observe the result on a later poll| P
     P -->|Merge messages and match new bubbles| M["Memory<br/>Chat history and reply state"]
     M -->|Context and pending messages| R
-    M -.->|Select replay samples| D["Offline evaluation<br/>Replay and Gen or Judge comparisons"]
-    D -.->|Test and adopt a version| R
 ```
 
-Suppose the bot presses Return but WeChat takes a few seconds to show the outgoing bubble. The reply stays pending until a later poll finds a matching new message from the sender. The screenshot, draft, reviews and submission log for that poll help trace where a reply stalled. The dashed lines show how offline experiments feed back into the selected version.
+Suppose the bot presses Return but WeChat takes a few seconds to show the outgoing bubble. The reply stays pending until a later poll finds a matching outgoing message. The screenshot, draft, reviews and submission log for that poll help trace where a reply stalled.
 
 ## Choose a mode
 
@@ -164,17 +162,16 @@ graph LR
 
 A network delay or a change in the window can keep the new bubble from appearing after [MessageSender](src/action/message_sender.py) submits the text. Use the [confirmation log](docs/04-troubleshooting/TROUBLESHOOTING.md#no-send) to tell whether submission took place.
 
-### DH development and evaluation
-
-In DH, [Gen](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) produces candidate replies, while [Judge](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) blindly distinguishes human and model replies. Hold Judge fixed when comparing generators. Hold the generator fixed when comparing scoring methods. The [DH experiments directory](https://github.com/wq19901103wq/digital-human/tree/main/scripts/experiments) covers data curation, training and controlled experiments. The [RPA replay history](docs/INDEX.md#iteration-history) tracks prior comparisons. See the [archive](docs/archive/README.md#rpa-c0) for the legacy C0 source, skills and reproduction tools.
-
 ## Engineering infrastructure
 
 - **Benchmark dashboard:** summarizes benchmark history and current status.
 - **Admin site:** the FastAPI developer interface in `scripts/admin.py` provides the dashboard, tick inspection, human annotation, screenshot OCR, benchmark reports and experiment management.
 - **End-to-end profiling:** shared performance instrumentation covers screenshots, OCR, layout, generation, memory and sending.
 
+<a id="dh-development-and-evaluation"></a>
 ## Offline evaluation
+
+RPA provides [replay records](docs/INDEX.md#iteration-history). Run generation and scoring experiments in DH. Hold Judge fixed when comparing [generators](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md). Reuse the same generator and saved replies when comparing [judges](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md).
 
 See the [current experiment SOP](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop) for process and data definitions, and [results and logs](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#results) for saved runs. Early benchmark results are in the [archive](docs/archive/README.md#historical-benchmarks).
 

@@ -10,9 +10,9 @@
 
 **想让回复更像你？** [Digital Human（DH）](https://github.com/wq19901103wq/digital-human) 可以从你提供的历史对话里选出相似场景，参考当时的接话方式起草回复。先用[合成对话演示](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#dh-demo)看完整流程，无需登录微信、提供私人记录或填写 API 密钥。演示使用模拟模型响应。
 
-## 总览：五层认知闭环
+## 四层架构总览
 
-**感知 → 推理 → 行动**完成一次回复，**记忆**把多轮观察连起来，**数据飞轮**让一次失误可以回放、比较和修正。
+**感知**从微信窗口读出消息，**推理**决定是否回复、回复什么，**行动**负责在正确的会话里提交文本。**记忆**把多轮观察连起来，区分新消息、待回复消息和还在等发送确认的草稿。
 
 ```mermaid
 flowchart LR
@@ -21,11 +21,9 @@ flowchart LR
     A -->|下一轮观察发送结果| P
     P -->|合并消息、确认新气泡| M["记忆层<br/>聊天历史与回复状态"]
     M -->|上文和待回复消息| R
-    M -.->|选取回放样本| D["数据飞轮<br/>离线回放、Gen 与 Judge 对照"]
-    D -.->|验收并采用新版本| R
 ```
 
-例如，按下回车后微信迟迟没有显示新气泡。Bot 先记录「待确认」，后续轮询看到匹配的本人新消息才确认发出。排查时可以沿着同一轮的截图、草稿、审核和提交记录，定位回复停在哪一步。图中的虚线是离线迭代，线上每次发送都沿用已选版本。
+例如，按下回车后微信迟迟没有显示新气泡。Bot 先记录「待确认」，后续轮询看到匹配的本人新消息才确认发出。排查时可以沿着同一轮的截图、草稿、审核和提交记录，定位回复停在哪一步。
 
 ## 选择使用方式
 
@@ -167,18 +165,16 @@ graph LR
 
 [MessageSender](src/action/message_sender.py) 完成键盘操作后，仍可能因为网络或界面变化看不到新气泡。排查时可从[发送确认记录](docs/04-troubleshooting/TROUBLESHOOTING.md#no-send)区分卡在提交前还是提交后。
 
-<a id="数字人开发与评测"></a>
-### 数据飞轮设计
-
-在 DH 中，[Gen](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) 负责生成候选回复，[Judge](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) 负责盲测区分真人与模型回复。比较生成方案时固定 Judge，比较评分方案时固定生成器。[DH 实验目录](https://github.com/wq19901103wq/digital-human/tree/main/scripts/experiments) 包含样本清理、训练和对照实验。也可从 [RPA 回放记录](docs/INDEX.md#iteration-history) 追溯实验。旧版 C0、Skill 和工具见[历史源码与复现方法](docs/archive/README.md#rpa-c0)。
-
 ## 工程基础设施
 
 - **Benchmark Dashboard**：汇总各 benchmark 的历史趋势与当前状态。
 - **管理后台**：FastAPI 开发者后台（`scripts/admin.py`），提供 Dashboard、Tick 查看、人工标注、截图 OCR、Benchmark 报告和实验管理。
 - **全链路 Profile**：统一性能打点覆盖截图、OCR、布局、生成、记忆和发送。
 
+<a id="数字人开发与评测"></a>
 ## 离线评测
+
+RPA 提供[离线回放记录](docs/INDEX.md#iteration-history)。生成与评分实验在 DH 中进行，比较 [Gen](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) 时固定 Judge，比较 [Judge](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) 时固定生成器和同一批回复。
 
 从[现行实验 SOP](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop)了解流程和数据口径，从[评测结果与日志](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#results)查看已保存结果。早期 Benchmark 成绩见[历史归档](docs/archive/README.md#historical-benchmarks)。
 
