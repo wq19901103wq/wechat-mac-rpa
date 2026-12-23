@@ -4,7 +4,7 @@
 [![CodeQL](https://github.com/wq19901103wq/wechat-mac-rpa/actions/workflows/codeql.yml/badge.svg)](https://github.com/wq19901103wq/wechat-mac-rpa/actions/workflows/codeql.yml)
 [![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[中文](README.md) · **English** · [Guides](docs/INDEX.md) · [Troubleshooting](docs/04-troubleshooting/INDEX.md#symptoms)
+[中文](README.md) · **English** · [Architecture](#system-architecture) · [Guides](docs/INDEX.md) · [Troubleshooting](docs/04-troubleshooting/INDEX.md#symptoms)
 
 Read WeChat conversations on macOS, preview a draft, or let the bot reply to selected chats. The bot checks the chat title before sending and looks for a new outgoing message bubble afterward to confirm the send in the WeChat window.
 
@@ -66,12 +66,85 @@ WECHAT_SILENT_MODE=1 SILENT_WHITELIST="" .venv/bin/python run_bot.py
 
 Silent mode still reads the screen and marks skipped messages as handled. The bot will not reply to them later. Entries on a nonempty allowlist can still receive replies. Use the draft command above to preview text.
 
-## How a reply reaches WeChat
+## System architecture
 
-1. [wechat-reader](https://github.com/wq19901103wq/wechat-reader) detects visual changes, recognizes messages and deduplicates stored history. The default cloud OCR model is `qwen3.7-flash`. See [refresh rules and costs](docs/wechat-reader.md#静止画面与云端识别用量).
-2. [RPA](src/bot/wechat_bot.py) selects eligible messages and removes system notices from the context. It holds the UI lock during generation and review.
-3. [DH](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#review-stages) drafts the reply and checks supporting information when online lookup is enabled. Both send reviews must pass. Judge scoring is for offline evaluation.
-4. RPA checks the chat title before submitting approved replies. A matching new outgoing bubble on a later poll confirms the send. See [pending or missing replies](docs/04-troubleshooting/TROUBLESHOOTING.md#no-send).
+The active chat can change while a model drafts a reply. [wechat-reader](https://github.com/wq19901103wq/wechat-reader) records the messages it sees, the [RPA loop](src/bot/wechat_bot.py) tracks which ones still need a reply, and DH drafts and reviews the text. A later screenshot provides the evidence that the reply appeared in the intended chat.
+
+### How a reply reaches WeChat
+
+```mermaid
+flowchart TD
+    A[WeChat window] --> B[Screenshot recognition and message deduplication]
+    B --> C{Eligible message?}
+    C -->|No| Z[Continue polling]
+    C -->|Yes| D[DH drafts a reply]
+    D -->|Empty| Z
+    D -->|Nonempty| E{Fact check needed?}
+    E -->|No| F{Both DH send reviews pass?}
+    E -->|Yes| J{Fact check passes?}
+    J -->|Pass| F
+    J -->|First rejection| K[Revise once and check again]
+    K --> J
+    J -->|Rejected again| Z
+    F -->|No| Z
+    F -->|Yes| G{RPA confirms active chat?}
+    G -->|No| Z
+    G -->|Yes| H[Submit each text]
+    H --> I[Confirm outgoing bubble on a later poll]
+```
+
+The diagram shows the release conditions. With parallel and early review enabled, both send reviews can start alongside fact checking. Any revision must be reviewed again. An intentional empty reply or an explicit rejection closes the pending item. A failed request leaves it pending. See the [DH review stages](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#review-stages).
+
+### Screenshot recognition
+
+[BotPerceptionPipeline](src/perception/bot_pipeline.py) uses the shared reader to detect screen changes. When cloud recognition is needed, local layout parsing and `qwen3.7-flash` process the same screenshot in parallel. A cloud failure stops actions for that poll. The next poll retries. Screenshot messages use the first observation time, which may be later than the original WeChat send time.
+
+Quiet screens are also checked periodically. The bot and standalone collector keep separate caches. The local wait for an unopened chat applies only to the collector. See [refresh rules and recognition costs](docs/wechat-reader.md#静止画面与云端识别用量).
+
+### Drafting and review
+
+Group and direct messages use the shared [DH bridge](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界). RPA retains raw records and sends eligible messages and context to DH after removing system notices. [DH Review](https://github.com/wq19901103wq/digital-human/tree/main/src/review) handles fact checking and the two send reviews. See [prompt call sources](docs/03-guides/PROMPT_SPEC.md) to identify the prompts actually loaded. The offline Judge scores candidates and does not decide whether WeChat sends them.
+
+### Memory and chat history
+
+The [shared WeChat component](docs/wechat-reader.md) provides history access and storage. See [DH integration](docs/03-guides/DIGITAL_HUMAN_DRAFT.md) for how generation uses recent chats, Wiki and person profiles, and the [memory retrieval guide](docs/03-guides/MEMORY_SEARCH_SPEC.md) for RPA-local retrieval and index maintenance. Early designs are listed in the [archive index](docs/archive/README.md).
+
+A message may appear in several screenshots. The reader deduplicates observations, while the [reply state](src/session/global_store.py) tracks pending messages. When [exporting history to DH](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#导出微信历史到-dh), map chat IDs explicitly to keep conversations with identical display names separate. Sent-message records can exclude reliably matched bot replies from future examples.
+
+### Action layer: turning text into UI operations
+
+Windows can be obscured, focus can move and another app can overwrite the clipboard. [UIInteractor](src/action/ui_interactor.py) handles clicks and focus. [SystemAutomation](src/action/system_automation.py) wraps macOS calls. The bot checks the destination, the input text and the result separately.
+
+- **Chat switching** uses the coordinates of the detected chat list item. The bot holds the UI lock during drafting and review to keep the active chat in place.
+- **Text delivery** uses `pbcopy` and AppleScript to paste text, then reads it back from the input box. Before submitting, the bot checks the chat title and verifies that WeChat is still in front.
+- **File delivery** has a separate interface. DH auto-replies send text only.
+- **Login recovery** can click the login button and waits for the user if a QR scan or phone confirmation is required.
+
+```mermaid
+graph LR
+    Draft["Approved draft"] --> Chat["Check chat"]
+    Chat --> Paste["Paste and read back"]
+    Paste --> Focus["Check foreground app"]
+    Focus --> Submit["Submit text"]
+    Submit --> Pending["Pending confirmation"]
+    Pending -->|New outgoing bubble matches| Sent["Record as sent"]
+```
+
+A network delay or a change in the window can keep the new bubble from appearing after [MessageSender](src/action/message_sender.py) submits the text. Use the [confirmation log](docs/04-troubleshooting/TROUBLESHOOTING.md#no-send) to tell whether submission took place.
+
+### DH development and evaluation
+
+In DH, [Gen](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) produces candidate replies, while [Judge](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) blindly distinguishes human and model replies. Hold Judge fixed when comparing generators. Hold the generator fixed when comparing scoring methods. The [DH experiments directory](https://github.com/wq19901103wq/digital-human/tree/main/scripts/experiments) covers data curation, training and controlled experiments. The [RPA replay history](docs/INDEX.md#iteration-history) tracks prior comparisons. See the [archive](docs/archive/README.md#rpa-c0) for the legacy C0 source, skills and reproduction tools.
+
+## Engineering infrastructure
+
+- **Benchmark dashboard:** summarizes benchmark history and current status.
+- **Admin site:** the FastAPI developer interface in `scripts/admin.py` provides the dashboard, tick inspection, human annotation, screenshot OCR, benchmark reports and experiment management.
+- **End-to-end profiling:** shared performance instrumentation covers screenshots, OCR, layout, generation, memory and sending.
+
+## Offline evaluation
+
+See the [current experiment SOP](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop) for process and data definitions, and [results and logs](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#results) for saved runs. Early benchmark results are in the [archive](docs/archive/README.md#historical-benchmarks).
 
 ## Operations
 

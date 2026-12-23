@@ -4,7 +4,7 @@
 [![CodeQL](https://github.com/wq19901103wq/wechat-mac-rpa/actions/workflows/codeql.yml/badge.svg)](https://github.com/wq19901103wq/wechat-mac-rpa/actions/workflows/codeql.yml)
 [![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**中文** · [English](README_EN.md) · [使用文档](docs/INDEX.md) · [故障排查](docs/04-troubleshooting/INDEX.md#symptoms)
+**中文** · [English](README_EN.md) · [系统架构](#系统架构) · [使用文档](docs/INDEX.md) · [故障排查](docs/04-troubleshooting/INDEX.md#symptoms)
 
 在 Mac 上通过微信窗口读取消息、生成草稿，并按你设置的范围自动回复。RPA 发送前核对聊天名称，发送后通过新出现的本人消息气泡确认结果。
 
@@ -66,14 +66,87 @@ WECHAT_SILENT_MODE=1 SILENT_WHITELIST="" .venv/bin/python run_bot.py
 
 静默模式仍会识别画面，并将跳过的消息标为已处理，之后不会补发。静默白名单非空时，名单内仍可能发送。只想预览回复请用上面的草稿命令。
 
-## 一条消息如何变成回复
+<a id="一条消息如何变成回复"></a>
+## 系统架构
 
-| 阶段 | 负责的组件 | 核对位置 |
-| --- | --- | --- |
-| 读取 | [wechat-reader](https://github.com/wq19901103wq/wechat-reader) 检测画面变化、识别消息并去重入库。Bot 默认用 `qwen3.7-flash` 做云端识别 | [画面刷新与费用](docs/wechat-reader.md#静止画面与云端识别用量) |
-| 选择 | RPA 过滤本人消息、系统通知和免回复聊天，确定需要回复的上下文 | [主循环](src/bot/wechat_bot.py) · [回复状态](src/session/global_store.py) |
-| 生成与审核 | DH 生成草稿，启用在线检索时核对信息。自动发送要求初审与复审都通过，离线 Judge 只负责评测 | [审核阶段](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#review-stages) · [调用记录](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#私有数据库调用记录) |
-| 发送 | RPA 在生成和审核期间暂停切聊，提交前核对标题。后续轮询发现匹配的本人新气泡，才记为已发出 | [草稿未发出或待确认](docs/04-troubleshooting/TROUBLESHOOTING.md#no-send) |
+微信窗口会变，模型生成回复也需要时间。最容易出错的地方是把一次截图、一次生成和一次按键当成同一件事。这里把它们分开处理。[wechat-reader](https://github.com/wq19901103wq/wechat-reader) 保存看到的消息，[RPA 主循环](src/bot/wechat_bot.py) 维护待回复状态，DH 负责起草和审核。发送后还要用下一次看到的画面核对结果。
+
+### 一条回复经过哪些步骤
+
+```mermaid
+flowchart TD
+    A[微信窗口] --> B[截图识别与消息去重]
+    B --> C{RPA 有可回复消息吗}
+    C -->|无| Z[继续轮询]
+    C -->|有| D[DH 生成草稿]
+    D -->|空草稿| Z
+    D -->|非空| E{需要信息核对吗}
+    E -->|否| F{DH 初审和复审都通过吗}
+    E -->|是| J{信息核对通过吗}
+    J -->|通过| F
+    J -->|首次退回| K[纠正一次并重新核对]
+    K --> J
+    J -->|再次退回| Z
+    F -->|否| Z
+    F -->|是| G{RPA 确认当前会话吗}
+    G -->|否| Z
+    G -->|是| H[逐条提交文本]
+    H --> I[后续轮询核对本人新气泡]
+```
+
+图中展示放行条件。开启并行审核和提前审核时，初审和复审可与信息核对同时开始。改稿后需要重新审核。主动空回复和明确拦截记为已处理，请求失败则保留待回复状态。详见 [DH 审核流程](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#review-stages)。
+
+### 截图识别
+
+[BotPerceptionPipeline](src/perception/bot_pipeline.py) 使用共用读取库判断画面变化。需要云端识别时，同一张截图交给本地布局解析和 `qwen3.7-flash` 并行处理。云端失败时本轮停止操作，下一轮再试。截图消息采用首次观察时间，微信原始发送时间可能更早。
+
+静止画面也有定时复查。Bot 与独立采集器各有缓存，未打开聊天时的本地等待仅适用于独立采集器。刷新条件和成本排查见[截图识别用量](docs/wechat-reader.md#静止画面与云端识别用量)。
+
+### 回复与审核
+
+群聊和私聊共用 [DH 桥接](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。RPA 保留原始记录，排除系统通知后把待回复消息和上下文交给 DH。[DH Review](https://github.com/wq19901103wq/digital-human/tree/main/src/review) 负责信息核对和发送双审。要确认实际加载的提示词，见[调用来源](docs/03-guides/PROMPT_SPEC.md)。离线 Judge 负责评分，不参与微信发送决策。
+
+### 记忆与历史消息
+
+历史消息的读取与存储由[共用微信组件](docs/wechat-reader.md)提供。当前生成如何使用近期聊天、Wiki 和人物资料，见 [Digital Human 接入](docs/03-guides/DIGITAL_HUMAN_DRAFT.md)。RPA 本地记忆检索和索引维护见[记忆检索说明](docs/03-guides/MEMORY_SEARCH_SPEC.md)。早期设计见[历史文档索引](docs/archive/README.md)。
+
+同一条消息会出现在多次截图里。读取库负责去重，[回复状态](src/session/global_store.py) 负责区分哪些消息仍需处理。[导出历史到 DH](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#导出微信历史到-dh)时显式映射聊天 ID，避免同名会话串在一起。发送记录可用于从历史示例中排除能可靠匹配的机器人回复。
+
+### 行动层：把文本变成界面操作
+
+窗口可能被遮挡，输入焦点可能漂移，剪贴板也可能被其他应用改写。[UIInteractor](src/action/ui_interactor.py) 封装点击和聚焦，[SystemAutomation](src/action/system_automation.py) 封装 macOS 系统调用。上层把“发给谁”“输入了什么”“是否真的发出”分开核对。
+
+- **会话切换**由感知层定位列表项，转换坐标后点击。生成和审核期间，Bot 持有界面锁，暂停切聊。
+- **文本发送**用 `pbcopy` 写入剪贴板，通过 AppleScript 粘贴，回读输入框内容。提交前还要核对微信在前台且聊天标题匹配。
+- **文件发送**有独立接口，DH 自动回复只提交文本。
+- **登录恢复**能识别并点击登录按钮，遇到扫码或手机确认时等待用户操作。
+
+```mermaid
+graph LR
+    Draft["审核通过"] --> Chat["核对会话"]
+    Chat --> Paste["粘贴并回读输入框"]
+    Paste --> Focus["确认微信仍在前台"]
+    Focus --> Submit["提交文本"]
+    Submit --> Pending["待确认"]
+    Pending -->|后续轮询匹配本人新气泡| Sent["记为已发出"]
+```
+
+[MessageSender](src/action/message_sender.py) 完成键盘操作后，仍可能因为网络或界面变化看不到新气泡。排查时可从[发送确认记录](docs/04-troubleshooting/TROUBLESHOOTING.md#no-send)区分卡在提交前还是提交后。
+
+### 数字人开发与评测
+
+在 DH 中，[Gen](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) 负责生成候选回复，[Judge](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) 负责盲测区分真人与模型回复。比较生成方案时固定 Judge，比较评分方案时固定生成器。[DH 实验目录](https://github.com/wq19901103wq/digital-human/tree/main/scripts/experiments) 包含样本清理、训练和对照实验。也可从 [RPA 回放记录](docs/INDEX.md#iteration-history) 追溯实验。旧版 C0、Skill 和工具见[历史源码与复现方法](docs/archive/README.md#rpa-c0)。
+
+## 工程基础设施
+
+- **Benchmark Dashboard**：汇总各 benchmark 的历史趋势与当前状态。
+- **管理后台**：FastAPI 开发者后台（`scripts/admin.py`），提供 Dashboard、Tick 查看、人工标注、截图 OCR、Benchmark 报告和实验管理。
+- **全链路 Profile**：统一性能打点覆盖截图、OCR、布局、生成、记忆和发送。
+
+## 离线评测
+
+从[现行实验 SOP](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop)了解流程和数据口径，从[评测结果与日志](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#results)查看已保存结果。早期 Benchmark 成绩见[历史归档](docs/archive/README.md#historical-benchmarks)。
+
 
 ## 切换微信 Bot 版本
 
