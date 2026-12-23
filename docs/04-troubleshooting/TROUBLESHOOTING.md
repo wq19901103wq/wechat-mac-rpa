@@ -1,6 +1,6 @@
 # Tick 异常深度 Troubleshooting
 
-先从 [运行日志入口](INDEX.md#logs) 定位已有 tick 记录，再按 [症状速查表](#2-症状速查表) 找线索。第 3 节保留既有验证方法，具体验证按 [项目授权规则](../../AGENTS.md) 执行。
+先从[运行日志入口](INDEX.md#logs)定位已有 tick 记录。查生成、审核或发送时直接跳到[未发送排查](#no-send)。查窗口和消息识别时按[症状速查表](#2-症状速查表)定位。
 
 ---
 
@@ -169,7 +169,15 @@ for i, (u, n) in enumerate(zip(unread, nicknames)):
 <a id="no-send"></a>
 ### 症状 E：action='none' 但预期应有 send
 
-已有草稿时，用 `tick_log` 区分生成决策、发送结果和实际发出的内容。见 [日志入口](INDEX.md#logs)。
+先用同一 `session_id` 和 `tick_id` 查[运行流水](INDEX.md#logs)与[调用记录](../03-guides/DIGITAL_HUMAN_DRAFT.md#私有数据库调用记录)。不同进程可能出现相同的 `tick_id`。
+
+| 观察到的现象 | 下一步查什么 |
+| --- | --- |
+| 没进入生成 | 查 `decision` 原因和[实际生效的发送范围](../03-guides/AUTO_BOT_GUIDE.md#启动前核对发送范围)。群聊默认关闭，开启后不要求 @。本人消息和系统通知不进入待回复列表。 |
+| 生成中没切聊 | 生成和审核期间 Bot 持有界面锁。按 `trace_id` 看哪一步还在运行，并核对进程是否仍在。 |
+| 已有初稿，缺少最终审核决定 | 查看 `information_review` 是否要求改稿，或 `bridge.draft` 是否失败。单独的草稿命令不会执行发送双审。 |
+| 有审核调用但没发 | 查 [`bridge.review` 最终决定](../03-guides/DIGITAL_HUMAN_DRAFT.md#review-stages)。明确拦截时标记为已处理，审核请求失败时保留待回复。 |
+| 审核放行，仍未确认 | 查看 `send` 的错误、会话标题和 `tick_log.send_results_json` 的逐条状态。避免在没有确认前重复提交。 |
 
 管理后台「Tick 查看」的详情按生成顺序显示每条回复。回车执行成功或结果不明时，先显示「待确认」。[气泡确认](../../src/reply/send_confirmation.py) 复用正常轮询，只有同一会话新增的本人气泡能唯一对应到该回复时，才显示「已发出」。这不能证明对方已收到或已读。按原文匹配时只容许 OCR 在汉字与紧随的英文字母之间多识别一个半角空格。发送前已可见的本人气泡、当前可见气泡和待确认项也按此规则排除歧义。原文中的空格、数字和标点不能省略，账本保存实际发送的原文。
 
@@ -183,21 +191,7 @@ for i, (u, n) in enumerate(zip(unread, nicknames)):
 
 首条因标题核对失败时，Bot 在当前进程中记住该会话的待回复消息。同一批消息重试前先用本机 Vision 核对标题。仍无法确认时，记录“会话标题仍未确认，保留待回复，跳过重复生成”，继续轮询，遇到其他未读会话可照常切换。标题恢复、待回复消息变化或出现新的本人消息时，用最新上下文重新生成和审核，不复用旧草稿。发送前仍须核对目标。重启后首次处理沿用正常流程。
 
-**识别**：`bot_should_reply=False`、但 `extraction_messages` 中有新的 OTHER 消息
-
-**可能根因**：
-1. Policy 过滤（群聊缺少 @、冷却期内、sender_type 不是 OTHER）
-2. `new_messages_count=0`（session.filter_new 去重过于激进）
-3. `chat_name` 为空导致 tick 提前返回
-
-**快速验证**：
-```python
-print(f"new_messages={d['bot_new_messages_count']}")
-print(f"should_reply={d['bot_should_reply']}")
-for m in d['extraction_messages']:
-    print(f"  sender_type={m['sender_type']} sender={m['sender']!r} text={m['text']!r}")
-# 检查是否有 sender_type='other' 的消息
-```
+若截图中有新消息，先对照 [`GlobalStore.merge_tick`](../../src/session/global_store.py) 返回的未回复列表与 [`_reply_targets`](../../src/bot/wechat_bot.py) 选出的目标。原始消息已入库、被标为已处理、已确认发出是三个不同状态。
 
 ---
 
@@ -423,4 +417,4 @@ analyze_tick("data/debug/tick_<timestamp>_<id>.json")
 
 ## 5. 根因确认后
 
-配置问题定位到对应 `LayoutProfile`，代码问题定位到负责模块，预期行为记录适用条件。按 [项目规则](../../AGENTS.md) 处理修改。已保存的真实聊天和截图留在本机私有目录。
+配置问题定位到对应 `LayoutProfile`，代码问题定位到[负责模块](../02-architecture/MODULE_INDEX.md)，预期行为记录适用条件。按本机 `AGENTS.md` 处理修改。已有的真实聊天和截图留在本机私有目录。

@@ -1,5 +1,7 @@
 # WeChat Digital Twin → wechat-mac-rpa 集成评估 v2
 
+> **历史方案**　当前的生成、审核与评测由 [Digital Human（DH）](https://github.com/wq19901103wq/digital-human) 维护。接入微信请看 [RPA 接入指南](../03-guides/DIGITAL_HUMAN_DRAFT.md)。
+
 > 更新：2026-05-22 | 决策：以 digital-twin 为准，合并系统 prompt、benchmark、Judge
 
 ---

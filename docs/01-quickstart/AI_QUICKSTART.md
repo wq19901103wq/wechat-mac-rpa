@@ -1,16 +1,18 @@
 # AI Quickstart: 微信 Mac RPA
 
-> 先读 [项目规则](../../AGENTS.md)。有具体问题时，直接打开 [项目文档索引](../INDEX.md) 对应条目。安装、权限和首次启动见 [项目 README](../../README.md#快速开始)。
+> 在原工作区先读本机 `AGENTS.md`。按问题查[项目文档索引](../INDEX.md)，安装、权限和首次启动见[快速开始](../../README.md#快速开始)。
 
 ---
 
 ## 30 秒看懂项目
 
-这是一个 **macOS 微信自动化回复机器人**。
+1. **读取**　微信读取库识别截图并保存原始消息。RPA 的 `GlobalStore` 跟踪未回复消息。
+2. **选择**　Bot 根据群聊开关、静默名单和免回复列表选择目标。本人消息、系统通知不作为回复目标。
+3. **生成和审核**　DH 生成草稿。启用在线检索时对非空草稿核对信息，Bot 要求初审和复审都通过。
+4. **发送和确认**　RPA 核对当前聊天，逐条提交文本，后续轮询通过本人新气泡确认发送。
 
-- **输入**: 定时截图微信窗口 → OCR 识别文字
-- **处理**: 解析聊天布局 → 提取最新消息 → 判断是否需要回复
-- **输出**: 调用 LLM 生成回复 → 用 AppleScript 粘贴发送
+先用 `.venv/bin/python run_bot.py --versions status` 查进程和版本。只想查看草稿时，使用[草稿入口](../03-guides/DIGITAL_HUMAN_DRAFT.md#草稿与自动回复)。启动 Bot 或切换版本可能实际发送消息。
+
 
 **Bot 入口**：[run_bot.py](../../run_bot.py) · [主循环](../../src/bot/wechat_bot.py) · [生成桥接](../03-guides/DIGITAL_HUMAN_DRAFT.md)
 
@@ -29,7 +31,7 @@
 ### 2. 修改代码前必读
 
 - **所有布局边界值**都在 `LayoutProfile` 里，不要硬编码
-- **去重逻辑**在 `ChatSession` 里，不要在 Bot 里写 `last_reply_content in text`
+- 原始消息去重在 `wechat_reader.store.RawMessageStore`，回复状态在 RPA `GlobalStore`。
 - **发送消息**只能用 `pbcopy + Command+V`，**严禁**用 `keystroke "a"`
 
 ---
@@ -38,16 +40,13 @@
 
 | 如果你要改... | 修改文件 |
 |--------------|---------|
-| 截图逻辑 | `src/capture/window_capture.py` ✅ |
-| OCR 识别 | `src/ocr/vision_ocr.py` ✅ |
-| 布局解析 | `src/layout/layout_parser.py` ✅ |
-| 消息提取 | `src/message/extractor.py` ✅ |
-| 感知管道（智能预判/API兜底切换） | `src/perception/smart_pipeline.py` ✅ |
-| 纯本地 OCR 管道 | `src/perception/vision_pipeline.py` ✅ |
-| 布局配置（边界值、阈值） | `src/layout/profile.py` ✅ |
-| 会话/去重 | `src/session/chat_session.py` ✅ |
-| 回复策略 | `src/reply/policy.py` ✅ |
-| digital-human 回复生成桥接 | [dh_runtime.py](../../src/reply/dh_runtime.py) · [dh_worker.py](../../src/reply/dh_worker.py) |
+| 窗口截图、Vision OCR、布局解析、画面刷新 | [微信读取库](../wechat-reader.md) 的 `capture/`、`ocr/`、`layout/` 和 `perception/` |
+| Bot 同帧并行识别 | [bot_pipeline.py](../../src/perception/bot_pipeline.py) |
+| 会话回复状态 | [global_store.py](../../src/session/global_store.py) |
+| 回复条件与发送范围 | [policy.py](../../src/reply/policy.py) · [Bot 的 `_reply_targets`](../../src/bot/wechat_bot.py) |
+| DH 版本、草稿与审核调用 | [digital_human.py](../../src/reply/digital_human.py) · [dh_runtime.py](../../src/reply/dh_runtime.py) · [dh_worker.py](../../src/reply/dh_worker.py) |
+| 审核规则、信息核对和复审提示词 | DH 的 `src/review/`、`prompts/review/`，见[提示词定位](../03-guides/PROMPT_SPEC.md) |
+| 确认发出 | [send_confirmation.py](../../src/reply/send_confirmation.py) |
 | 发送动作 | `src/action/message_sender.py` ✅ |
 | 主循环 | `src/bot/wechat_bot.py` ✅ |
 | 运行日志 | `src/logging/bot_logger.py` ✅ |
@@ -55,12 +54,9 @@
 
 ---
 
-## 数据流速记
+## 一次回复查三处
 
-```
-截图 → OCR → Parser解析 → 存储去重 → 回复生成/决策 → 
-Action发送 → 记录状态
-```
+[运行流水](../04-troubleshooting/INDEX.md#logs)查是否进入生成，[私有调用记录](../03-guides/DIGITAL_HUMAN_DRAFT.md#私有数据库调用记录)查审核决定，[发送账本](../04-troubleshooting/TROUBLESHOOTING.md#no-send)查是否确认发出。用同一 `session_id` 和 `tick_id` 关联。
 
 ---
 
@@ -76,7 +72,7 @@ Action发送 → 记录状态
 
 ❌ **不要用简单字符串包含判断去重**  
 原因：无法区分"同一位置的消息残留"和"不同的人发同样的话"  
-✅ 正确做法：用 `MessageIdentity`（chat_name + sender + hash + y坐标）去重，并且回声检测以**时间窗口**（如 10 秒内）为首要条件，y 坐标仅作辅助
+✅ 先核对[读取库原始去重](../wechat-reader.md)和[回复状态](../../src/session/global_store.py)，再检查[发送确认](../../src/reply/send_confirmation.py)。
 
 ---
 
@@ -90,7 +86,8 @@ A: 先按 [症状](../04-troubleshooting/INDEX.md#symptoms) 找对应章节，�
 
 **Q: 新功能加在哪里？**  
 A: 先看它属于哪一层：
-- 改识别逻辑 → `layout/` 或 `message/`
-- 改回复策略 → `reply/`
+- 改截图识别和布局 → `wechat-reader`
+- 改回复资格 → RPA 的 `src/bot/` 与 `src/reply/policy.py`
+- 改生成或审核规则 → DH 的 `src/generator/` 与 `src/review/`
 - 改发送方式 → `action/`
 - 改主循环流程 → `bot/`

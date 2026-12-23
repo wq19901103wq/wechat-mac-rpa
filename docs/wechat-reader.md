@@ -1,6 +1,6 @@
 # 共用微信原始消息组件
 
-截图/OCR、消息模型、会话点击、去重、原始 SQLite 保存与读取由独立的 [wechat-reader 仓库](https://github.com/wq19901103wq/wechat-reader) 唯一维护，包名 `wechat-reader`，保留原 MIT 许可。RPA 的旧导入入口兼容；回复选择、回复标记、发送、DH 和 Wiki 记忆仍留在 RPA。个人助理独立维护在 `personal-context`；RPA、DH 保留原仓库和历史，不使用整个 RPA submodule。
+[wechat-reader](https://github.com/wq19901103wq/wechat-reader) 负责微信窗口截图、OCR、消息模型、会话点击、去重和原始 SQLite 存取。RPA 负责待回复状态、微信操作和发送确认。Digital Human 负责草稿和内容审核，调用关系见[接入指南](03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。个人助理通过独立的 `personal-context` 项目使用读取库。
 
 ## 安装与升级
 
@@ -16,13 +16,20 @@ RPA 原有默认数据库和截图路径保持不变，不需要迁移或清理�
 
 ## 静止画面与云端识别用量
 
-Bot 和独立采集器默认用 `qwen3.7-flash` 识别微信截图。共享库的 `wechat_reader.perception.DEFAULT_OCR_MODEL` 同时控制私有 OCR 评测的默认模型。评测新模型时只读对应模型的缓存。更新依赖后，已保存的 Bot 版本仍使用各自打包的读取库，需要按[版本切换说明](../README.md)另存新版本。
+Bot 和独立采集器默认用 `qwen3.7-flash` 识别微信截图。模型由共享库的 `wechat_reader.perception.DEFAULT_OCR_MODEL` 指定。工作区安装版本见 [requirements.txt](../requirements.txt)，配套 Bot 使用随包保存的读取库。升级后要另存并[选择新版本](../README.md#切换微信-bot-版本)。
 
 截图全白时，采集层在本机拒绝这张截图，清除旧识别结果，画面恢复后重新识别。这个检查在未安装 Tesseract 时也生效。
 
-Bot 和独立采集器各自缓存识别结果。旧版本在画面无变化时跳过识别，本机后来加了 30 秒兜底来处理细微变化，连相同画面也会重新上传。调试记录中的 `api_response` 表示取得了云端结果，未记录新消息的轮次也可能涉及切聊或未读变化。费用以服务商的用量明细为准。
+Bot 和独立采集器各自缓存结果，以本进程最近一次成功识别为基准。默认刷新规则如下。
 
-两端都以最近一次成功识别为比较基准。首次或明显变化立即识别，其他微小变化通常按 30 秒刷新。已识别出会话且像素相同或仅输入区光标闪烁时，最长 10 分钟刷新一次。参数由共享库 `SmartPerceptionPipeline` 的 `MAX_CACHE_AGE_SECONDS` 和 `IDLE_REFRESH_SECONDS` 维护。故障排查要区分安装版本与实际加载的本地源码，并对照变更前后的触发条件。
+| 画面状态 | 何时重新调用云端 |
+| --- | --- |
+| 首次有效截图、消息区或会话列表变化达到阈值 | 当轮识别 |
+| 变化低于阈值，但不满足下列静止条件 | 距上次成功识别满 30 秒后复查 |
+| 已识别出会话，画面相同或只有输入区光标闪烁 | 静止期间最长 10 分钟复查一次 |
+| 独立采集器确认未打开聊天 | 按[空闲判断](#独立采集)检查右侧区域 |
+
+刷新时间取自共享库 `SmartPerceptionPipeline` 的 `MAX_CACHE_AGE_SECONDS` 和 `IDLE_REFRESH_SECONDS`。核对用量时按进程查 `触发API调用` 日志。截图次数、新消息数和接口请求数各有不同含义，实际费用以服务商用量明细为准。
 
 微信 Bot 在[感知入口](../src/perception/bot_pipeline.py)复用读取库的变化判断和合并逻辑。只有需要云端识别时，才对同一张截图同时执行本地布局和一次云端识别。云端失败时不使用旧坐标，本轮停止操作，下次正常轮询重试。
 
