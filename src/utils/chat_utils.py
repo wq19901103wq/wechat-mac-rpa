@@ -6,7 +6,9 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from wechat_reader.utils.chat_utils import _is_group_chat_name, _normalize_chat_name, _safe_filename
+    from wechat_reader.utils.chat_utils import _is_group_chat_name as _is_group_chat_name
+    from wechat_reader.utils.chat_utils import _normalize_chat_name as _normalize_chat_name
+    from wechat_reader.utils.chat_utils import _safe_filename as _safe_filename
 
 
 _chat_utils = import_module("wechat_reader.utils.chat_utils")
