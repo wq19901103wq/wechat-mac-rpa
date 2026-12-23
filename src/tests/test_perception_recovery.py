@@ -4,8 +4,8 @@ from unittest.mock import Mock
 
 import pytest
 from PIL import Image, ImageDraw
+from wechat_reader.capture.window_capture import CaptureValidationError
 
-from src.capture.window_capture import CaptureValidationError
 from src.layout.layout_parser import UILayout
 from src.layout.profile import PROFILE_WECHAT_MAC_1760X1280
 from src.models.base import ChatListItem, Rect
