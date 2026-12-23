@@ -9,7 +9,7 @@ import time
 import uuid
 from pathlib import Path
 
-from src.models.base import ChatMessage, SenderType
+from src.models.base import ChatMessage, SenderType, is_system_message
 from src.reply.dh_runtime import WorkerRequestError, WorkerRuntime
 
 
@@ -290,21 +290,22 @@ class DigitalHumanReplyGenerator:
             if len(source_ids) > 1:
                 raise DigitalHumanError("需要唯一的原始聊天 ID；不能使用 OCR 合成 ID")
             window_start = max(0, len(history) - 200)
-            target_positions = [position for position in target_positions if position >= window_start]
-            skipped = len(messages) - len(target_positions)
+            visible = [i for i in range(window_start, len(history)) if not is_system_message(history[i])]
+            indices = {pos: i for i, pos in enumerate(visible)}
+            target_indices = [indices[pos] for pos in target_positions if pos in indices]
+            skipped = len(messages) - len(target_indices)
             if skipped:
                 _logger.info("跳过 %d 条超出 DH 上下文窗口的旧待回复消息，保留历史；继续处理 %d 条",
-                             skipped, len(target_positions))
+                             skipped, len(target_indices))
                 self.last_generation_trace.append({"type": "expired_reply_targets", "tick_id": tick_id,
-                                                   "skipped": skipped, "retained": len(target_positions)})
-            if not target_positions:
+                                                   "skipped": skipped, "retained": len(target_indices)})
+            if not target_indices:
                 self.last_raw_response = json.dumps({"status": "silence", "reason": "targets_outside_context_window",
                                                      "skipped": skipped})
                 self.last_generation_failed = False
                 return []
-            online_input = messages_input(history[-200:], source_chat_id=next(iter(source_ids), None),
+            online_input = messages_input([history[i] for i in visible], source_chat_id=next(iter(source_ids), None),
                 source_chat_ids=self.runtime_config.get("source_chat_ids"), is_group=is_group)
-            target_indices = [position - window_start for position in target_positions]
             cutoff = min(online_input["context"][index]["timestamp"] for index in target_indices) - 24 * 60 * 60
             retained = [index for index, row in enumerate(online_input["context"])
                         if index >= min(target_indices) or row["timestamp"] >= cutoff]

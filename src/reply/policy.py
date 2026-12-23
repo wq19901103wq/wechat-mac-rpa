@@ -3,7 +3,7 @@
 
 from typing import Any
 
-from src.models.base import ChatMessage, SenderType
+from src.models.base import ChatMessage, SenderType, is_system_message
 
 
 class ReplyPolicy:
@@ -17,6 +17,4 @@ class ReplyPolicy:
         """
         if msg.sender_type == SenderType.SELF:
             return False
-        if msg.sender_type == SenderType.SYSTEM:
-            return False
-        return True
+        return not is_system_message(msg)

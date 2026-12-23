@@ -146,6 +146,37 @@ class TestWeChatBot:
         else:
             bot.sender.send.assert_not_called()
 
+    @pytest.mark.parametrize('role,kind', [(SenderType.OTHER, 'system'), (SenderType.SYSTEM, 'text')])
+    def test_system_notice_stays_in_history_without_blocking_next_reply(self, bot, tmp_path, role, kind):
+        bot.group_reply_enabled = True
+        bot.global_store = GlobalStore(state_file=tmp_path / 'state.json')
+        bot._try_switch_to_unread_chat = Mock(return_value='')
+        bot.sender = Mock(silent_mode=False)
+        client = bot.generator._client
+        client.draft.return_value = dict(replies=['收到'], binding=dict(instance='test', generator='g', data='d'))
+        client.review.return_value = dict(decision='block', issues=[
+            dict(category='repetition', reply_index=0, quote='收到', reason='重复')])
+        prior = ChatMessage('出发了', 'me', SenderType.SELF, 'example', observed_at=100)
+        notice = ChatMessage('系统通知', 'notice', role, 'example', message_type=kind, observed_at=101)
+        target = ChatMessage('到了', 'friend', SenderType.OTHER, 'example', observed_at=102)
+        frame = PerceptionResult('example', [prior, notice], [], '', is_group=True)
+        bot.perception.perceive.return_value = frame
+
+        bot.tick()
+        client.draft.assert_not_called()
+        assert bot.global_store.get_unreplied('example') == []
+        bot._try_switch_to_unread_chat.assert_called_once()
+        frame.messages = [prior, notice, target]
+        bot.tick()
+        bot.tick()
+
+        client.draft.assert_called_once()
+        request = client.draft.call_args.args[0]
+        assert [m['text'] for m in request['context']] == ['出发了', '到了']
+        client.review.assert_called_once_with(['收到'], request, [1])
+        bot.sender.send.assert_not_called()
+        assert [m.text for m in bot.global_store.chats['example'].messages] == ['出发了', '系统通知', '到了']
+
     @pytest.mark.parametrize('setting,is_group,should_generate', [
         (None, True, False), ('0', True, False), ('1', True, True), ('0', False, True),
     ])

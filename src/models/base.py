@@ -6,6 +6,11 @@ from wechat_reader.models.base import (
     ChatListItem, PerceptionResult,
 )
 
+
+def is_system_message(message: ChatMessage) -> bool:
+    return message.sender_type == SenderType.SYSTEM or message.message_type == "system"
+
+
 @dataclass
 class ActionResult:
     success: bool

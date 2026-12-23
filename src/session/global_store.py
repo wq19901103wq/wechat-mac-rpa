@@ -12,6 +12,7 @@ from wechat_reader.store import (
     _is_fuzzy_duplicate, _match_single, _lcs_match,
 )
 from wechat_reader.utils.chat_utils import _is_group_chat_name
+from src.models.base import is_system_message
 
 
 @dataclass
@@ -35,7 +36,7 @@ class GlobalStore(RawMessageStore):
         state, new = super().merge_tick(chat_name, messages, is_group)
         state.new_self_messages = [m for m in new if m.sender_type == SenderType.SELF]
         unreplied = [m for m in state.messages if not m.replied
-                     and m.sender_type != SenderType.SELF and m.sender != "自己"]
+                     and m.sender_type != SenderType.SELF and m.sender != "自己" and not is_system_message(m)]
         return state, unreplied
 
     @staticmethod
@@ -79,7 +80,7 @@ class GlobalStore(RawMessageStore):
             return []
         return [
             m for m in state.messages
-            if not m.replied and m.sender_type != SenderType.SELF
+            if not m.replied and m.sender_type != SenderType.SELF and not is_system_message(m)
         ]
 
 
