@@ -1,16 +1,16 @@
 # digital-human 接入
 
-本文说明 DH 接入与运行行为。聊天口径从[用户要求](reply-quality/USER_REQUIREMENTS.md)查，审核判据从[回复审核边界](reply-quality/REVIEW_BOUNDARIES.md)查，其他材料见[回复质量索引](reply-quality/README.md)。
+本文说明 RPA 如何调用 Digital Human（DH）。先核对[实际使用的版本](AUTO_BOT_GUIDE.md)，再查[审核阶段](#review-stages)、[提示词来源](PROMPT_SPEC.md)和[调用记录](#私有数据库调用记录)。个人案例和审核口径仅保存在本机 `docs/03-guides/reply-quality/`。
 
 ## 源码依赖
 
 工作区和独立草稿脚本直接调用配置指定的 DH checkout，默认目录为相邻的 `../digital-human`。常驻子进程隔离两个项目的 `src` 包和环境变量。已选择[配套存档](../../README.md#切换微信-bot-版本)的 Bot 从存档加载 DH 源码、提示词和设置。更新这些文件或切换 production 指针后，需另存新版本并选择它，普通重启沿用原选择。
 
-工作区 Bot 未指定 `generator_ref` 时，`DigitalHumanReplyGenerator` 在每轮起草前读取实例的 `production_gen`。版本变化时重建草稿客户端，整轮草稿和回复审查使用同一个版本。评分请求省略 `judge_ref` 时按当时的 `production_judge` 选择。显式指定的版本、配套存档和冻结实验保持固定。仅更改开发指针不会触发切换。独立回退入口见 [DH 共同 SOP](../../../digital-human/docs/SOP.md#生产流程兼容与回退)。
+工作区 Bot 未指定 `generator_ref` 时，`DigitalHumanReplyGenerator` 在每轮起草前读取实例的 `production_gen`。版本变化时重建草稿客户端，整轮草稿和回复审查使用同一个版本。评分请求省略 `judge_ref` 时按当时的 `production_judge` 选择。显式指定的版本、配套存档和冻结实验保持固定。仅更改开发指针不会触发切换。生产回退流程见所配置 DH 仓库的 `docs/SOP.md`。
 
 保存时将明确指定的 `generator_ref` 或当时的 `production_gen` 固定到存档配置，同时保留生成器和绑定的 Share 材料副本。带 `ranker/provenance.json` 的生成器要求训练材料保持原绝对路径。切换器先核对原目录中的生成器和 Share 内容与副本一致，DH 再从原实例目录按指定版本加载并核验来源。请保留该实例的历史版本、数据和训练证据。其他生成器直接读取副本，共用原数据目录。连接凭证继续从原 `env_file` 读取。
 
-需要使用支持 `src.generator.draft.DraftRuntime` 和 `observed` 截图输入协议的 DH 版本，并在该 checkout 中准备好 production 实例材料和依赖。公开仓库的任意版本不一定具备这些入口；本仓库不包含 DH 私有材料或未发布源码。子进程优先使用 DH 自己的 `.venv/bin/python`，没有时使用宿主解释器。
+DH 需要支持 `src.generator.draft.DraftRuntime` 和 `observed` 截图输入，并提供 `src/review/` 和 `prompts/review/`。在该仓库准备实例材料和依赖。子进程优先使用 DH 的 `.venv/bin/python`，没有时使用宿主解释器。
 
 ### RPA 与 DH 的调用边界
 
@@ -22,7 +22,7 @@
 | DH `DraftRuntime` | 加载选定实例、背景和本人示例并生成草稿；不发送微信消息 |
 | DH `src.review` | `review_information` 核对信息和引文，`revision_messages` 给出纠正反馈，`review_replies` 执行初审和复审 |
 
-新版本需要配置的 DH 仓库同时包含 `src/review/` 和 `prompts/review/`。微信与[离线审核回放](../../scripts/evaluate_reply_guard.py)共用这套实现和默认提示词。审核改动在 DH 维护，回放可显式指定冻结提示词。缺少审核组件时应更新配套版本，不能跳过审核。旧存档保留随包保存的实现。
+微信与[固定草稿审核回放](../../scripts/evaluate_reply_guard.py)共用 DH 的审核实现和默认提示词。回放可显式指定冻结提示词，旧存档保留随包保存的实现。遇到 `DH checkout lacks src.review`、找不到 `src.review` 或缺审核提示词时，先核对[本次实际加载的目录](PROMPT_SPEC.md#review-source)，更新配套版本，不能跳过审核。
 
 微信系统通知保留在原始记录中。RPA 按发送者角色或消息类型识别系统通知，排除出待回复列表。在最近 200 条记录内，RPA 过滤系统通知后重新定位待回复消息，生成和审核共用过滤后的上下文。仅有系统通知时无需调用 DH。
 
@@ -40,7 +40,9 @@ worker 启动后，第一条 JSONL 消息为 `initialize`，携带协议版本�
 
 | 字段 | 用途 |
 |---|---|
-| `repository` | DH 源码 checkout |
+| `repository` | DH 源码目录，示例为 `../digital-human` |
+| `generator_ref` | 可选，显式指定生成器版本。配套存档在保存时固定该值。 |
+| `data_ref` | 可选，传给 DH 运行时的数据版本 |
 | `instance` | 已准备 production 材料的实例 |
 | `instances_root` | 私有实例材料目录，默认位于 DH 下的 `instances` |
 | `env_file` | DH 自己的环境文件，默认位于 DH 下的 `.env` |
@@ -55,7 +57,7 @@ worker 启动后，第一条 JSONL 消息为 `initialize`，携带协议版本�
 
 配置中的相对路径以 RPA 根目录为基准。本机配置、环境文件、聊天与实例材料不进入 Git。
 
-`online_lookup` 为可选线上能力，示例配置默认关闭。本机按用户“有改善就推全”的授权启用当前对话、近期跨聊天查询与原始结果跨轮承接，并采用已有诊断中改善来源盘问和正常反问误拦的规则。准备、生成和审核均按正常语境理解简称、数字与行话；只对照已知材料和用户明确的聊天要求，缺资料不当成错误，不要求逐句举证。已有结果来自旧场景诊断，不代表全量独立评测通过；few-shot 排序未改，仍可能出现无谓确认、无效复述、用玩笑回避或模型调用失败。实际加载以启动日志中的 `online_lookup` 绑定为准。
+示例配置中 `online_lookup` 为 `null`。启用后，适用的线上输入会增加信息准备和非空草稿核对。以 `DH worker ready` 日志中的 `online_lookup` 和实际调用记录为准。
 
 `online_lookup` 可配置为 `{"history_days":7,"max_calls":3,"web_enabled":true}`：先读当前上下文，缺少相关个人近况时只读检索此前的本机聊天，公开事实需要核实时使用 DH 网页工具。`history_days` 为 1–30，`max_calls` 为 1–4，聊天、Wiki 与网页共用此调用额度；原生成器必须已启用 Wiki 工具背景。检索保留聊天与说话人身份，不按同名合并人物，也不纳入回复截止时间之后才观察或导入的消息。历史回放须设置 `web_enabled:false`，运行时也会拒绝网页调用。检索结果随生成材料进入现有两轮回复审核，草稿响应中的 `lookup_calls` 可核对实际查询与来源。
 
@@ -84,7 +86,7 @@ worker 启动后，第一条 JSONL 消息为 `initialize`，携带协议版本�
 
 信息准备负责查询和场景示例选择。当前 `OnlineLookupBackground` 将 `information_preparation` 提供给生成和信息核对，发送审核也会随 `generation_messages` 读到它。摘要只供理解，事实以聊天原文、工具结果和既有资料为准。
 
-线上非空草稿另经一次生成内信息核对，读取原话、工具结果、草稿和已有退回理由。需要补查询时可用剩余额度查询和纠正一次。再次未通过或核对格式连续错误时报错。内部说明在返回草稿前剥离。每份线上输入至少有一次信息准备调用，非空草稿另有一次核对，工具续接、纠正和重试另计。`information_reviews` 保存核对记录，`generation_messages` 保存实际生成材料。DH 执行发送审核，Bot 根据结果决定是否提交微信。冻结的离线实验按[离线审核与直评说明](RPA_OFFLINE_EXPERIMENTS.md#review)运行。
+启用 `online_lookup` 后，适用的每份线上输入至少有一次信息准备调用，非空草稿另有信息核对，工具续接、纠正和重试另计。`information_reviews` 保存核对记录，`generation_messages` 保存实际生成材料。内部说明在返回草稿前剥离。
 
 发送账本在 worker 启动时初始化，每次生成前增量更新。历史关联索引构建时跳过已结束且无发送内容的旧轮次。增量读取时，明确无需回复且没有任何发送明细的旧空行不再进入待确认集合。仍重读最新回合、待确认和部分成功的记录，防止遗漏延迟回写。切换版本时保留本机账本和近期历史。启动日志中的 `sent_replies` 仅记录摘要与计数，可用来核对实际加载和示例排除数量。
 
@@ -92,20 +94,44 @@ worker 启动后，第一条 JSONL 消息为 `initialize`，携带协议版本�
 
 账本仅排除已进入 DH 选例历史、且能可靠匹配到实际发送记录的机器人回复，不会导入新聊天。历史与账本的时间范围不重叠，或对应聊天不在选例历史中时，匹配和排除数可以为 0；账本成功加载不等于已有示例被排除。
 
+<a id="review-stages"></a>
+## 从草稿到发送
+
+| 看哪条记录 | 何时执行 | 如何判断 |
+| --- | --- | --- |
+| `information_review` | 开启 `online_lookup` 的线上输入生成非空草稿后 | `parsed.decision=accept` 表示通过。若为 `revise`，可用剩余查询额度纠正一次并重新核对。再次退回结束本次生成。 |
+| `review.primary` | Bot 对非空草稿做初审 | `block` 拦截整份草稿，`issues` 给出问题及引用。串行模式只有初审通过才调用复审。 |
+| `review.verify` | 对同一份草稿独立复审 | 两审都为 `allow` 才能放行。并行模式下两者都可能已经执行。 |
+| `bridge.review` | Bot 取回此次发送审核的最终结果 | 看 `result_json.decision`，提前审核或改稿时尤其要核对最终版本。 |
+| `send` | RPA 尝试提交单条文本 | 以 [`tick_log` 逐条确认结果](../04-troubleshooting/TROUBLESHOOTING.md#no-send) 判断是否发出。 |
+
+Bot 把主动空回复和明确的发送审核拦截标为已处理。生成或审核请求失败时保留待回复状态。判断误拦先核对草稿、目标消息与审核引用。离线 Judge 负责评分，是否执行发送双审取决于[实验协议](RPA_OFFLINE_EXPERIMENTS.md#review)。
+
 ## 私有数据库调用记录
 
 回复链路另将步骤写入本机 `data/reply_traces/trace.db` 的 `reply_steps` 表；可用 `WECHAT_REPLY_TRACE_DB` 指定私有路径。目录默认权限700、数据库600，目录受 Git 忽略。记录串联聊天输入、DH 请求与绑定、检索结果、选中的示例、实际模型请求及输出、信息准备与核对、发送审核及发送结果。输入在调用前提交，完成后更新结果；异常保留类型与原始错误消息，进程中断时未完成的行保持 `running`。`ok` 表示调用返回，发送是否成功、审核是否放行以 `result_json` 为准。
 
 同一回复按 `trace_id` 关联，`parent_step_id` 表示调用关系，也可按 `session_id/tick_id` 查找。完整提示词不截断；认证字段、密钥及模型内部思考不保存。原有逐题文件追踪继续保留。数据库写入失败会告警，不替换回复结果或原始异常；历史未留存的请求无法补回。此记录不表示机器人已经启动或回复质量已改善。
 
+先在仓库根目录用 `sqlite3 -readonly data/reply_traces/trace.db` 打开记录库。下例查最近一次进入发送审核的回复，只显示阶段、状态和决定。要排查没有进入发送审核的情况，把子查询中的 `bridge.review` 改为 `reply`。也可以用指定轮次的 `trace_id` 替换整个子查询。
+
 ```sql
-SELECT kind, status, request_json, result_json, error_json
-FROM reply_steps WHERE trace_id = :trace_id ORDER BY started_at;
+SELECT kind, status,
+       COALESCE(json_extract(result_json, '$.parsed.decision'),
+                json_extract(result_json, '$.decision')) AS decision
+FROM reply_steps
+WHERE trace_id = (
+    SELECT trace_id FROM reply_steps WHERE kind = 'bridge.review'
+    ORDER BY started_at DESC LIMIT 1
+)
+ORDER BY started_at;
 ```
+
+没有决定的步骤会显示空值。需要在本机核对证据时，再按同一 `trace_id` 查看 `request_json`、`result_json` 和 `error_json`。
 
 ## 草稿与自动回复
 
-只生成草稿，不发送消息：
+[独立草稿脚本](../../scripts/digital_human_draft.py) 用工作区配置调用 `client.draft()`。它不传入 Bot 的 `online_lookup`，也不调用 `client.review()` 或微信发送器。用它能检查生成结果，完整审核要查 Bot 记录或走对应的审核回放。
 
 ```bash
 .venv/bin/python scripts/digital_human_draft.py --screenshot
@@ -114,11 +140,11 @@ FROM reply_steps WHERE trace_id = :trace_id ORDER BY started_at;
 
 也可通过 `--input-file` 提供结构化输入，通过 `--stream` 逐行输入并复用运行时。没有本机配置时，可显式传入 `--repository`、`--instance` 等参数。`--save-input` 保存的内容可能包含私人聊天，只应保存到被 Git 忽略的本地目录。
 
-自动回复入口为 `run_bot.py`。群聊默认关闭；启用需配置 `WECHAT_GROUP_REPLY_ENABLED=1` 并重启。实际发送仍受现有静默模式与白名单限制。
+自动回复入口为 `run_bot.py`。群聊默认关闭，启用需配置 `WECHAT_GROUP_REPLY_ENABLED=1`。启动前核对[配置来源和发送范围](AUTO_BOT_GUIDE.md#启动前核对发送范围)，尤其是已选配套存档的情况。
 
 截图输入使用首次观察时间，该时间不代表微信发送时间。当前上下文会排除时间不明和超出时间窗口的历史消息。默认在生成后由大模型做上下文分析、首审和放行复核；启用 `direct_context` 后，上下文理解随生成完成，不再单独等待摘要，独立初审与放行复核直接核对原始上下文和生成材料。两种模式下拦截或审核失败时均不发送，生成失败时不回退旧生成器。
 
-使用 `direct_context` 的微信 Bot 可在本机 `.env` 设置 `WECHAT_PARALLEL_REVIEW=1`，重载 Bot 后初审和复审同时读取同一份原文和生成材料。只有两审都通过才允许发送。初审拦截或出错时，复审请求也已发出，会多消耗一次模型调用。此开关不触发额外的阿里云画面识别。设为 `0` 或移除后重载，恢复默认串行审核。离线实验和单次草稿入口不读取此开关。
+工作区 Bot 启用 `direct_context` 并设置 `WECHAT_PARALLEL_REVIEW=1` 后，初审和复审同时读取同一份原文和生成材料。只有两审都通过才允许发送。初审拦截或出错时，复审请求也已发出，会多消耗一次模型调用。此开关不触发额外的画面识别。默认串行审核。启动时读取[对应版本的设置](AUTO_BOT_GUIDE.md#确认配置从哪里来)。离线实验和单次草稿入口不读取此开关。
 
 启用上述并行审核及 `online_lookup` 时，微信截图输入的非空初稿默认同时开始信息核对、初审和复审。只有信息核对直接通过，审核客户端、提示、原文、目标、生成材料和草稿全部匹配，才采用提前审核的结果。改稿后重新核对和双审，初稿的两次审核调用可能产生额外费用。审核预算从提前启动时开始计算。查最终决定看 `bridge.review`，其中 `started_early=true` 表示采用了提前审核的结果，`seconds` 是草稿返回后的等待时间。设置 `WECHAT_OVERLAP_REVIEW=0` 并重载可恢复核对完成后再启动双审。
 

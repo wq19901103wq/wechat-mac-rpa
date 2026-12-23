@@ -11,27 +11,31 @@
 
 **中文** | [English](README_EN.md)
 
-让 AI 通过微信界面交互并生成回复。当前 Bot 默认通过截图/OCR 感知消息，私聊、群聊统一使用 digital-human production 生成器。截图消息使用首次观察时间，缺少可靠时间或明确发言人时拒绝生成。详见 [digital-human 接入](docs/03-guides/DIGITAL_HUMAN_DRAFT.md)。
+通过 macOS 微信界面读取消息、起草回复和发送文本。**微信读取库**负责截图识别与原始消息存储，**Digital Human（DH）**负责生成和内容审核，**RPA** 选择待回复消息、核对目标会话并确认发送结果。
 
-从 [项目文档索引](docs/INDEX.md) 按问题找对应章节、负责代码和已有日志。
+| 想做什么 | 从这里开始 |
+| --- | --- |
+| 查看 Bot 是否在运行、选了哪个版本 | `./切换微信版本.command status`，只查看状态 |
+| 只读历史或采集消息 | [共用微信读取](docs/wechat-reader.md#独立采集)，持续采集可能切聊和改变已读状态 |
+| 只看生成的草稿 | [草稿命令](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#草稿与自动回复)，不会发送，也不执行发送双审 |
+| 配置自动回复、检查白名单 | [Bot 运行指南](docs/03-guides/AUTO_BOT_GUIDE.md) |
+| 有草稿却没发、怀疑被误拦 | [按阶段排查](docs/04-troubleshooting/TROUBLESHOOTING.md#no-send) |
 
-基于**多模态视觉感知**与**LLM Agent**的 macOS 微信自动化框架。截图/OCR 用于识别聊天与消息，digital-human 负责生成回复，系统级自动化负责界面交互。
-
-核心设计：**感知 → 推理 → 行动 → 记忆 → 数据飞轮**，五个子系统构成完整的认知闭环。每一次认知循环的完整链路都被结构化日志逐条记录，形成**可追溯、可回归、可量化**的生产质量资产。
+更多入口见[项目文档索引](docs/INDEX.md)。
 
 ---
 
 ## 快速开始
 
-- **源码依赖**：工作区默认使用相邻的 `../digital-human` 主仓库。选择配套存档后，Bot 加载存档里的生成源码。RPA 通过常驻子进程调用草稿函数，优先使用 DH 自己的 `.venv`。详见 [接入说明](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#源码依赖)。
-- **环境**：macOS 12+，Python 3.10+，微信 Mac 版
-- **依赖**：微信原始采集与读取由独立的公开 `wechat-reader` 库提供，可通过 HTTPS 匿名安装，无需 GitHub token。执行 `python3 -m venv .venv`，然后 `.venv/bin/python -m pip install -r requirements.txt`，安装与个人助理相同的固定提交；运行时使用同一个项目虚拟环境，避免混用全局 Anaconda 依赖。离线开发与 CI 访问见 [共用微信读取](docs/wechat-reader.md)。
-- **配置**：复制 `.env.example` 为 `.env`，填入所需 API Key；复制 `config/digital_human.json.example` 为 `config/digital_human.json`，配置 DH 的 `repository`、`instance`、私有材料 `instances_root`、`env_file`，可显式指定 `settings_file`。准备实例的 production 材料，详见 [digital-human 接入](docs/03-guides/DIGITAL_HUMAN_DRAFT.md)
-- **隐私**：`.env` 与 `data/` 默认不进入 Git；不要把 API Key、聊天记录或真实人设提交到仓库
-- **权限**：Bot 依赖 macOS 辅助功能/屏幕录制权限，详见下文[权限说明](#权限说明)
-- **仅生成草稿**：`.venv/bin/python scripts/digital_human_draft.py --screenshot`，只输出草稿，不发送消息。
-- **启动 Bot**：`.venv/bin/python run_bot.py`，按发送策略处理消息，静默白名单内仍可能自动发送。
-- **Bot 解释器**：在仓库根目录的 `.env` 用 `WECHAT_RPA_PYTHON` 指定已安装项目依赖的 Python。手动、定时任务和 LaunchAgent 都由 `run_bot.py` 读取这一设置。进程环境中的同名变量优先，未指定时沿用 `.venv`。启动日志 `Bot 启动环境` 记录实际解释器、架构和进程号。遇到 Apple Silicon 上的 Vision 错误见 [OCR 排查](docs/04-troubleshooting/TROUBLESHOOTING.md#empty-ocr)。
+- **源码依赖**　工作区的示例配置指向相邻的 `../digital-human`。DH 需要提供生成入口、`src/review/` 和 `prompts/review/`，并准备好实例材料。配套存档使用随包保存的源码和提示词。详见[版本与依赖](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#源码依赖)。
+- **环境和权限**　macOS 12+、Python 3.10+、微信 Mac 版。为实际启动应用授予[所需权限](#权限说明)。
+- **安装**　运行 `python3 -m venv .venv`，再运行 `.venv/bin/python -m pip install -r requirements.txt`。依赖包括固定提交的[微信读取库](docs/wechat-reader.md)。
+- **配置**　按 [.env.example](.env.example) 和 [DH 配置示例](config/digital_human.json.example) 创建本机 `.env` 和 `config/digital_human.json`。填写 API 密钥、DH 仓库路径和实例，详见[本机配置](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#本机配置)。
+- **隐私**　密钥、聊天记录、个人材料和运行存档只保存在本机私有目录。
+- **试用草稿**　`.venv/bin/python scripts/digital_human_draft.py --screenshot` 读取当前微信窗口并输出草稿。截图识别和生成可能调用付费服务。
+- **启动 Bot**　先核对[实际配置和发送范围](docs/03-guides/AUTO_BOT_GUIDE.md)，再运行 `.venv/bin/python run_bot.py`。这会启动聊天轮询，**可能自动发送消息**。
+- **Bot 解释器**　显式进程环境变量 `WECHAT_RPA_PYTHON` 优先，其次读取选中存档或工作区的配置，默认用项目 `.venv`。启动日志 `Bot 启动环境` 记录实际解释器、架构和进程号。遇到 Apple Silicon 上的 Vision 错误见 [OCR 排查](docs/04-troubleshooting/TROUBLESHOOTING.md#empty-ocr)。
+
 首次接手代码看 [AI 快速上手](docs/01-quickstart/AI_QUICKSTART.md)。
 
 ### 切换微信 Bot 版本
@@ -42,7 +46,7 @@
 
 首次接入用 `./切换微信版本.command baseline <在用提交号> "原版"` 登记已知线上代码。以后用 `./切换微信版本.command save <提交号> "说明"` 保存候选，再从菜单选择。只更新读取库、生成器或运行配置时也要保存，可沿用同一个提交号。配套内容变化时会得到独立版本号。保存和查看都不会启停 Bot。
 
-- **配套**保存指定提交的 `src/`、`scripts/`、`prompts/` 和 `skills/`，以及保存时本机的微信读取包、补充提示词、DH 生成源码、生成器版本和设置、Bot 运行选项。切换时先核对存档，损坏时保留运行中的 Bot。运行选项清单在 `bot_bundle.py` 的 `OPTIONS`，启动时显式传入的环境变量仍优先。
+- **配套**保存指定提交的 `src/`、`scripts/`、`prompts/` 和 `skills/`，以及保存时本机的微信读取包、补充提示词、DH 生成与审核源码、提示词、生成器版本、设置和 Bot 运行选项。切换时先核对存档，损坏时保留运行中的 Bot。运行选项清单在 [bot_bundle.py](bot_bundle.py) 的 `OPTIONS`，启动时显式传入的环境变量仍优先。
 - **旧存档**共用本机依赖。用 `./切换微信版本.command complete <旧存档完整提交号>` 补齐后标为**补录**。补录采用当下的本机材料，无法据提交号还原未保存的历史配置。原文件保留，运行中版本在下次启动时加载补录内容。
 - **共用内容**包括启动器、Python 环境、连接地址和密钥、聊天、记忆、发送及待确认记录。切回旧版不会倒退业务数据。带训练来源证明的生成器还依赖[原路径的版本材料](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#源码依赖)。请保留这些材料和本机私有存档 `backups/bot-versions/`，不要上传。数据库结构和环境依赖的变更需另行安排回退。
 
@@ -96,72 +100,40 @@ Bot 通过 macOS 公开 API 与微信交互，需要以下系统权限：
 
 ## 系统架构
 
-### 总览：五层认知闭环
+### 一条回复经过哪些步骤
 
 ```mermaid
-graph LR
-    subgraph Perception["感知层"]
-        C[窗口截图]
-        P[视觉理解 + 布局解析]
-        W[全量聊天记录初始化]
-    end
-
-    subgraph Reasoning["推理层"]
-        R[回复决策 → Digital Human]
-    end
-
-    subgraph Action["行动层"]
-        A[UI 交互抽象]
-    end
-
-    subgraph Memory["记忆层"]
-        M[LLM Wiki + 向量数据库]
-    end
-
-    subgraph Flywheel["数据飞轮"]
-        D[离线 Judge / Gen 迭代]
-    end
-
-    C --> P
-    P -->|PerceptionResult| R
-    R -->|ActionResult| A
-    A -->|反馈| M
-    M -->|上下文| R
-    W -->|全量聊天记录初始化| M
-    A -->|生产数据| D
-    D -.->|采用决定| R
+flowchart TD
+    A[微信窗口] --> B[截图识别与消息去重]
+    B --> C{RPA 有可回复消息吗}
+    C -->|无| Z[继续轮询]
+    C -->|有| D[DH 生成草稿]
+    D -->|空草稿| Z
+    D -->|非空| E{需要信息核对吗}
+    E -->|否| F{DH 初审和复审都通过吗}
+    E -->|是| J{信息核对通过吗}
+    J -->|通过| F
+    J -->|首次退回| K[纠正一次并重新核对]
+    K --> J
+    J -->|再次退回| Z
+    F -->|否| Z
+    F -->|是| G{RPA 确认当前会话吗}
+    G -->|否| Z
+    G -->|是| H[逐条提交文本]
+    H --> I[后续轮询核对本人新气泡]
 ```
 
----
+图中展示放行条件。开启并行审核和提前审核时，初审和复审可与信息核对同时开始。改稿后需要重新审核。详见 [DH 审核流程](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#review-stages)。
 
-### 感知层：把像素变成结构化数据
+### 截图识别
 
-感知层的任务是**忠实还原界面上的文字、布局和状态**，不"理解"对话，只负责提取。
+[BotPerceptionPipeline](src/perception/bot_pipeline.py) 使用共用读取库判断画面变化。需要云端识别时，同一张截图交给本地布局解析和 `qwen3.7-flash` 并行处理。云端失败时本轮停止操作，下一轮再试。截图消息采用首次观察时间，微信原始发送时间可能更早。
 
-项目保留以下 OCR 感知管道：
+静止画面也有定时复查。Bot 与独立采集器各有缓存，未打开聊天时的本地等待仅适用于独立采集器。刷新条件和成本排查见[截图识别用量](docs/wechat-reader.md#静止画面与云端识别用量)。
 
-- **SmartPipeline** 的 OCR 路径：本地预判 + 多模态 API 兜底。先用像素 Diff 判断截图是否有实质变化，无变化时零 API 调用直接跳过；有变化时调用多模态大模型提取消息内容。
-- **VisionPipeline**（Fallback）：纯本地 OCR 备用管道，在多模态 API 不可用时降级运行。
+### 回复与审核
 
-当前默认入口为 SmartPipeline 截图/OCR 路径。digital-human 的观察输入使用截图捕获时间，无需原始聊天 ID；该时间仅代表首次观察，不代表微信发送时间。下图描述感知流程。
-
-```mermaid
-graph TB
-    Capture[窗口截图] --> Hash{全图哈希比对}
-    Hash -->|相同| Reuse[复用上轮结果<br/>零 API 调用]
-    Hash -->|变化| Diff{分区像素 Diff}
-    Diff -->|消息区/列表区有变化| API[多模态 API<br/>qwen3.6-flash]
-    Diff -->|均静止| Skip[本地跳过]
-    API --> Layout[布局解析]
-    Layout --> Result["PerceptionResult<br/>结构化消息 + 坐标"]
-```
-
----
-
-### 推理层：回复决策与生成
-
-Bot 从感知结果提取可回复消息，按回复策略决定是否生成。群聊和私聊通过同一个 Digital Human 桥接入口，返回的草稿由 RPA 按发送策略处理。选例、资料查询和调用追踪见 [Digital Human 接入](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。
-
+群聊和私聊共用 [DH 桥接](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。RPA 保留原始记录，排除系统通知后把待回复消息和上下文交给 DH。审核规则和提示词在 [DH Review](docs/03-guides/PROMPT_SPEC.md) 维护。离线 Judge 负责评分，不参与微信发送决策。
 
 ---
 
@@ -197,7 +169,7 @@ python3 scripts/export_dh_history.py \
 - **聊天切换**：从感知层获取左侧聊天列表项，坐标转换后调用 `cliclick` 点击目标聊天；加入 1 秒全局点击冷却，避免高频连点导致微信窗口布局异常。
 - **登录恢复**：检测扫码/掉线弹窗，自动点击登录按钮并等待重连。
 
-Bot 每个 tick 检测并切换到未读数最高的聊天逐个处理，同一目标在短时间内不会重复切换。
+生成和审核期间，Bot 持有微信界面锁并保持当前会话。提交前会再核对窗口标题，提交后要等后续轮询看到匹配的本人新气泡，才记为已发出。详见[发送确认](docs/04-troubleshooting/TROUBLESHOOTING.md#no-send)。
 
 ```mermaid
 graph TB
@@ -240,11 +212,11 @@ Judge 和生成器各自沿用[现行 SOP](docs/03-guides/RPA_OFFLINE_EXPERIMENT
 wechat-mac-rpa/
 ├── src/
 │   ├── bot/               # L5: 主循环编排
-│   ├── perception/        # L3.5: SmartPipeline / VisionPipeline
+│   ├── perception/        # L3.5: BotPerceptionPipeline 与共享读取库适配
 │   ├── layout/            # L3: 布局解析
 │   ├── message/           # L3: 消息提取
 │   ├── session/           # L4: 回复状态与会话存储桥接
-│   ├── reply/             # L4: 回复策略与 Digital Human 桥接
+│   ├── reply/             # L4: 回复策略、DH 生成与审核桥接、发送确认
 │   ├── memory/            # L4: 记忆系统（工作 / 会话 / 长期记忆 + LLM Wiki + Overrides）
 │   ├── tools/             # L4: 工具注册 + 内置工具
 │   ├── action/            # L4: UI 交互 / 消息发送 / 聊天切换 / 登录恢复
@@ -255,8 +227,8 @@ wechat-mac-rpa/
 │   ├── llm/               # LLM 客户端（Kimi 本地代理 / DashScope API）
 │   ├── logging/           # 结构化日志与全链路追踪
 │   ├── utils/             # L1-L5 共享工具
-│   ├── badcase/           # Badcase 闭环（数据库 / 生成器 / Judge / 审核）
-│   └── tests/             # 9 个 benchmark 套件 + 单元测试
+│   ├── badcase/           # 旧版评测与人工复核工具
+│   └── tests/             # 单元与接入测试
 ├── tests_integration/     # 集成测试（真实截图 + 端到端）
 ├── scripts/               # 后台 / Dashboard 生成 / 实验框架 / 数据迁移
 │   └── db/                # 数据库迁移、备份、去重脚本
@@ -275,7 +247,7 @@ wechat-mac-rpa/
 │   ├── benchmark_history/ # Benchmark 历史数据
 │   ├── experiments/       # 实验结果归档
 │   └── cases.db           # Badcase 核心数据库
-├── prompts/               # 系统 prompt 模板
+├── prompts/               # RPA 侧检索和信息准备等模板
 ├── skills/                # 可插拔 Skill（Markdown）
 ├── models/                # 模型配置与缓存
 └── run_bot.py             # 生产环境入口
@@ -297,9 +269,10 @@ wechat-mac-rpa/
 | **Tick** | Bot 主循环的一轮，包含感知、合并消息、回复决策与动作 |
 | **Perception** | 感知层，将微信窗口截图转换为结构化数据（聊天名、消息列表、未读数等） |
 | **Layout** | 布局解析，把 OCR 文字元素按 UI 区域分组（聊天列表、标题栏、消息区等） |
-| **SmartPipeline** | 感知层实现之一：OCR + 视觉模型 API，带像素 diff 缓存，降低 API 调用频率 |
+| **BotPerceptionPipeline** | Bot 默认感知入口，复用微信读取库的缓存和识别逻辑 |
 | **GlobalStore** | 跟踪会话回复状态并接入共用消息存储 |
-| **Judge** | 评估回复的组件，迭代和采用按现行 Judge SOP |
+| **Review** | DH 的信息核对、发送初审与复审，决定草稿能否进入发送环节 |
+| **Judge** | 离线评分组件，迭代和采用按现行 Judge SOP |
 | **Skill** | Markdown 格式的可插拔知识卡片，可被工具动态加载 |
 
 ## 文档索引

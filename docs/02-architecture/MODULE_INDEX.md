@@ -6,34 +6,34 @@
 
 ## 按问题类型索引
 
-### "消息识别错了"
-| 现象 | 可能原因 | 修改文件 |
-|------|---------|---------|
-| 聊天名识别错 | title_y_max / title_x_max_ratio 不准 | `src/layout/profile.py` |
-| 输入框内容混入消息 | input_y_min 太松 | `src/layout/profile.py` |
-| 时间戳被当成消息 | TIMESTAMP_PATTERNS 不完整 | `src/layout/layout_parser.py` |
-| 自己消息被当成对方 | 绿色气泡检测失败 | `src/layout/layout_parser.py` |
-| 消息顺序错乱 | 提取时未按 y 排序 | `src/message/extractor.py` |
-| 昵称识别错 | nickname 区域边界不对 | `src/layout/profile.py` |
+### 消息识别错了
+
+截图、模型和布局解析由[微信读取库](../wechat-reader.md)维护。RPA 的 `src/capture/window_capture.py`、`src/ocr/vision_ocr.py`、`src/layout/` 和 `src/perception/smart_pipeline.py` 提供兼容导入。
+
+| 现象 | 先查 |
+| --- | --- |
+| 聊天名、昵称、消息或未读数错误 | 同一张截图的云端结果、布局和最终合并结果，见[症状索引](../04-troubleshooting/INDEX.md#symptoms) |
+| 输入框内容混入聊天、本人气泡误判 | 核对读取库的截图提示、布局边界与角色判断。确认是否走了本地 `VisionPipeline` 后再查 RPA 的 `MessageExtractor`。 |
+| 频繁识别同一画面 | [刷新条件](../wechat-reader.md#静止画面与云端识别用量)和[同一帧的并行处理](../../src/perception/bot_pipeline.py) |
 
 ### "回复时机错了"
 | 现象 | 可能原因 | 修改文件 |
 |------|---------|---------|
 | 自己发的话又回复 | 发送者识别或未回复列表 | [消息提取](../../src/message/extractor.py) · [回复状态](#session-store) |
 | 对同一句话反复回复 | 原始消息重复入库，或已回复状态未记录 | [共用微信组件](../wechat-reader.md) · [回复状态](#session-store) |
-| 群聊没 @ 也回复、回复过于频繁 | 群聊触发条件、回复冷却、生成决策 | [触发策略](../../src/reply/policy.py) · [Bot 编排](../../src/bot/wechat_bot.py) |
+| 群聊没 @ 也回复 | 群聊开启后允许模型判断是否接话 | [回复策略](../../src/reply/policy.py) · [群聊开关](../03-guides/AUTO_BOT_GUIDE.md#启动前核对发送范围) |
 
 ### "发送内容错了"
 | 现象 | 可能原因 | 修改文件 |
 |------|---------|---------|
-| 回复太长、不像本人、与上文不相关 | 生成提示词、上下文或 few-shot | [回复质量关键词索引](../03-guides/reply-quality/README.md#关键词索引) · [digital-human 桥接](#reply-runtime) |
-| 草稿正常但被拦、线上信息补充异常 | 审核决策或信息补充 | [审核边界](../03-guides/reply-quality/REVIEW_BOUNDARIES.md) · [调用记录](../03-guides/DIGITAL_HUMAN_DRAFT.md#私有数据库调用记录) |
+| 回复太长、不像本人、与上文不相关 | 生成提示词、上下文或 few-shot | [提示词入口](../03-guides/PROMPT_SPEC.md) · [DH 桥接](#reply-runtime) |
+| 草稿正常但被拦、线上信息补充异常 | 信息核对、初审或复审 | [审核阶段](../03-guides/DIGITAL_HUMAN_DRAFT.md#review-stages) · [调用记录](../03-guides/DIGITAL_HUMAN_DRAFT.md#私有数据库调用记录) |
 
 ### "发送动作异常"
 | 现象 | 可能原因 | 修改文件 |
 |------|---------|---------|
 | 发出去是乱码 | 用了 keystroke 输入中文 | `src/action/message_sender.py` |
-| 没发出去 | AppleScript 失败 | `src/action/message_sender.py` |
+| 没发出去 | 核对审核决定、目标标题、逐条提交和气泡确认 | [未发送排查](../04-troubleshooting/TROUBLESHOOTING.md#no-send) |
 | 切换聊天失败 | 坐标点击未命中或聊天列表未识别 | `src/action/ui_interactor.py` / `src/layout/layout_parser.py` |
 | 截图失败 | 找不到微信窗口 | `src/capture/window_capture.py` |
 
@@ -48,9 +48,9 @@
 | 现象 | 可能原因 | 修改文件 |
 |------|---------|---------|
 | C0 / Judge 分数回落或运行慢 | 生成、样本、资料准备或评分 | [离线实验指南](../03-guides/RPA_OFFLINE_EXPERIMENTS.md) |
-| OCR Quality 失败 | 感知层 prompt/API 变更 | `src/perception/smart_pipeline.py` |
+| OCR Quality 失败 | 读取库版本、识别提示词或模型变化 | [微信读取库](../wechat-reader.md) |
 | Memory Search 失败 | Wiki 别名缺失或 BM25 参数变更 | `src/memory/engine.py` |
-| Chat List Unread 失败 | 未读角标识别逻辑变更 | `src/perception/smart_pipeline.py` |
+| Chat List Unread 失败 | 未读角标识别或列表合并变化 | [感知规格](specs/PERCEPTION_SPEC.md) |
 
 ---
 
@@ -90,16 +90,10 @@
 - **改什么**: 消息合并规则、昵称匹配、sender_type 判定
 - **不改什么**: OCR、截图
 
-### `src/perception/smart_pipeline.py`
-- **定位**: L3.5 智能感知管道（主力）
-- **改什么**: 本地预判与 API 兜底的切换逻辑、像素差异阈值、多模态 API 调用
-- **不改什么**: 去重策略、回复生成
-- **Spec**: [specs/PERCEPTION_SPEC.md](specs/PERCEPTION_SPEC.md)
+### `src/perception/bot_pipeline.py`
 
-### `src/perception/vision_pipeline.py`
-- **定位**: L3.5 纯本地 OCR 管道（备用回退）
-- **改什么**: 聚合视觉链路、错误处理、聊天切换预留接口
-- **不改什么**: 去重策略、回复生成
+- [BotPerceptionPipeline](../../src/perception/bot_pipeline.py) 负责同帧并行识别和失败处理。识别模型、缓存和刷新条件在 [wechat-reader](../wechat-reader.md) 维护。
+- [VisionPipeline](../../src/perception/vision_pipeline.py) 供显式选择纯本地感知的调用方使用。默认 Bot 云端识别失败时停止本轮操作，详见[感知规格](specs/PERCEPTION_SPEC.md)。
 
 <a id="session-store"></a>
 ### `src/session/global_store.py`
@@ -108,7 +102,7 @@
 
 ### `src/reply/policy.py`
 - **定位**: L4 决策
-- **改什么**: 回复触发条件、@检测、私聊/群聊区分
+- 消息角色过滤在 `ReplyPolicy`，群聊开关、静默与免回复名单在 Bot 的 `_reply_targets`。
 - **不改什么**: 发送执行
 - [触发策略](../../src/reply/policy.py) · [未回复与未发送排查](../04-troubleshooting/TROUBLESHOOTING.md#no-send)
 
@@ -116,7 +110,8 @@
 ### digital-human 回复生成桥接
 
 - [digital_human.py](../../src/reply/digital_human.py) 组装输入并处理草稿与审核结果。[dh_runtime.py](../../src/reply/dh_runtime.py) 管理子进程，[dh_worker.py](../../src/reply/dh_worker.py) 适配 DH。默认配置和 DH 侧入口见 [RPA 与 DH 的调用边界](../03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。
-- 生成、审核、发送和耗时的记录入口见 [私有数据库调用记录](../03-guides/DIGITAL_HUMAN_DRAFT.md#私有数据库调用记录)。
+- [online_lookup.py](../../src/reply/online_lookup.py) 编排查询和信息准备。信息核对与发送双审的实现均在 DH 的 `src/review/`，提示词在 `prompts/review/`。见[各阶段入口](../03-guides/PROMPT_SPEC.md)。
+- [dh_review.py](../../src/reply/dh_review.py) 在宿主加载指定的审核包，[exposure_guard.py](../../src/reply/exposure_guard.py) 保留调用兼容和生成材料采集。记录见[私有数据库调用记录](../03-guides/DIGITAL_HUMAN_DRAFT.md#私有数据库调用记录)。
 
 ### `src/reply/generator.py`
 - 旧 C0 生成器仍供[离线实验](../../scripts/run_experiment.py)和历史对比脚本使用。微信自动回复不会调用它，DH 失败时也不会切换到该生成器。
@@ -137,7 +132,7 @@
 - **定位**: L4 坐标/UI 操作
 - **改什么**: 聊天列表点击、输入框聚焦、坐标点击逻辑
 - **不改什么**: 回复内容决策
-- **依赖**: 由 `VisionPipeline` / `LayoutParser` 提供 `ChatListItem` 坐标
+- **依赖**　使用感知结果中的聊天列表坐标。
 
 ### `src/llm/openclaw_client.py`
 - **定位**: L4 LLM 客户端
@@ -146,7 +141,7 @@
 
 ### `src/utils/qwen_client.py`
 - **定位**: L4 LLM 客户端
-- **改什么**: DashScope API 调用参数
+- 旧文本模型客户端。微信截图模型见[微信读取库](../wechat-reader.md#静止画面与云端识别用量)。
 - **不改什么**: 业务逻辑
 
 ### `src/bot/wechat_bot.py`
@@ -243,15 +238,11 @@ models/base.py
     │       ↑
     │   layout/layout_parser.py
     │
-    ├── message/extractor.py
-    │       ↑
-    │   perception/vision_pipeline.py  ← 纯本地 OCR 管道
-    │       ↑
-    │   perception/smart_pipeline.py  ← 主力：本地预判 + API 兜底
-    │       ↑
-│   session/global_store.py    ← 回复状态，继承共用微信组件的原始消息存储
+    ├── message/extractor.py → perception/vision_pipeline.py（可选本地管道）
+    ├── wechat_reader → perception/bot_pipeline.py（Bot 默认感知）
+    │   session/global_store.py    ← 维护回复状态
     │   reply/policy.py
-    │   reply/digital_human.py    ← 默认回复生成，经 dh_runtime / dh_worker 调用 Digital Human
+    │   reply/digital_human.py     ← 调用 DH 生成与审核
     │   action/message_sender.py
     │   action/ui_interactor.py
     │       ↑

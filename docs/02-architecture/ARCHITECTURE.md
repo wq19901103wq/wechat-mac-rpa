@@ -43,9 +43,9 @@
         │                     │                     │
         ▼                     ▼                     ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  Layer 3.5: SmartPerceptionPipeline                         │
-│  src/perception/smart_pipeline.py                    │
-│  智能感知管道：本地预判 + API兜底，对 Bot 层隐藏视觉细节    │
+│  Layer 3.5: BotPerceptionPipeline                           │
+│  src/perception/bot_pipeline.py                             │
+│  微信读取库判断画面变化，Bot 并行解析布局和识别截图         │
 └─────────────────────────────────────────────────────────────┘
                               │
         ┌─────────────────────┼─────────────────────┐
@@ -466,75 +466,13 @@ class MessageExtractor:
 
 ### 2.7 Perception Pipeline (L3.5)
 
-**文件**: 
-- `src/perception/smart_pipeline.py` — 主力感知管道（本地预判 + API 兜底）
-- `src/perception/vision_pipeline.py` — 纯本地 OCR 管道（备用回退）
+[WeChatBot](../../src/bot/wechat_bot.py) 默认创建 [BotPerceptionPipeline](../../src/perception/bot_pipeline.py)，也可以通过 `perception` 参数注入其他实现。
 
-**职责**: 将 Capture → OCR → Layout → Extract 的完整视觉链路封装为单一接口。对 Bot 层完全隐藏视觉实现细节。
+1. 读取库判断截图是否有效，按上次成功识别的画面与缓存年龄决定是否刷新。
+2. 需要云端识别时，Bot 对同一张截图并行执行本地布局和云端识别。读取库合并列表坐标、标题、未读数和消息。
+3. 识别失败时跳过本轮操作。下一轮重新判断，避免使用失效坐标。纯本地 [VisionPipeline](../../src/perception/vision_pipeline.py) 供显式调用。
 
-#### SmartPerceptionPipeline（主力）
-
-`SmartPerceptionPipeline` 采用"本地预判 + API 兜底"策略：
-
-1. **本地预判**：先用本地 `VisionPipeline`（OCR + Layout + Extract）提取消息
-2. **智能决策**：如果本地预判结果足够（有新消息、内容完整），直接返回
-3. **API 兜底**：如果本地预判为空或不完整，调用 qwen3.x-flash 多模态 API 对截图进行端到端识别
-4. **结果合并**：将 API 返回的消息与本地预判结果合并去重
-
-**环境变量控制**：
-- `USE_MULTIMODAL_OCR=true`（默认）：启用 SmartPerceptionPipeline
-- `ALWAYS_USE_API=true`：禁用本地预判，每次 tick 都走 API
-- `USE_MULTIMODAL_OCR=false`：回退到纯本地 VisionPipeline
-
-```python
-class SmartPerceptionPipeline:
-    def __init__(self, profile: LayoutProfile, always_use_api: bool = False):
-        self.local_pipeline = VisionPipeline(profile)
-        self.api_client = _QwenAPIClient()  # qwen3.x-flash 多模态
-        self.always_use_api = always_use_api
-    
-    def perceive(self) -> Optional[PerceptionResult]:
-        """
-        执行智能感知链路：
-        1. 本地预判 → 如果结果可用则直接返回
-        2. API 兜底 → 调用多模态 API 端到端识别
-        3. 合并去重 → 返回最终结果
-        
-        Returns:
-            PerceptionResult: 包含结构化消息列表、聊天名、截图路径
-            None: 当 Capture 失败时返回 None，由 Bot 层跳过本轮
-        """
-        pass
-```
-
-#### VisionPipeline（备用）
-
-纯本地 OCR 管道，不依赖任何外部 API：
-
-```python
-class VisionPipeline:
-    def __init__(self, profile: LayoutProfile):
-        self.capture = WindowCapture()
-        self.ocr = VisionOCREngine()
-        self.layout = LayoutParser(profile)
-        self.extractor = MessageExtractor(profile)
-    
-    def perceive(self) -> Optional[PerceptionResult]:
-        """
-        执行完整视觉链路：截图 → OCR → 布局分组 → 消息提取。
-        
-        Returns:
-            PerceptionResult: 包含结构化消息列表、聊天名、截图路径
-            None: 当 Capture 失败（如未找到窗口）时返回 None，由 Bot 层跳过本轮
-        """
-        pass
-```
-
-**设计要点**:
-- Bot 层禁止直接操作 `OCRTextElement`、`UILayout`、`CaptureResult`
-- `SmartPerceptionPipeline` 是默认感知管道，通过 `run_bot.py` 中的 `_create_perception()` 创建
-- `VisionPipeline` 仅在 SmartPerceptionPipeline 初始化失败或环境变量指定时作为回退
-- **边界约束**：L3.5 只负责提取，不维护任何跨 tick 状态（如历史消息、去重索引）。"合并去重"仅指同一 tick 内本地结果与 API 结果的去重，不是持久化去重
+感知层可以缓存上次成功的画面和识别结果，原始消息去重交给存储层。刷新条件和独立采集器的区别见[感知规格](specs/PERCEPTION_SPEC.md)。
 
 ---
 
@@ -546,7 +484,7 @@ class VisionPipeline:
 
 ### 2.9 Reply Policy & Generator (L4)
 
-[ReplyPolicy](../../src/reply/policy.py)筛选可进入生成的消息。[DigitalHumanReplyGenerator](../../src/reply/digital_human.py)通过常驻 worker 调用配置实例的 production 生成入口。配置、上下文和发送边界见 [Digital Human 接入](../03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。
+[ReplyPolicy](../../src/reply/policy.py) 过滤本人消息和系统通知。[DigitalHumanReplyGenerator](../../src/reply/digital_human.py) 重新定位上下文中的目标，调用同一 DH 仓库的生成与审核入口。配置、审核决定和发送边界见 [Digital Human 接入](../03-guides/DIGITAL_HUMAN_DRAFT.md#review-stages)。
 
 旧生成器设计可在[历史文档索引](../archive/README.md)查阅。
 
@@ -622,7 +560,7 @@ class UIInteractor:
 **为什么当前发送文本不需要坐标，但还需要 `UIInteractor`？**
 - 当前发送文本只需要键盘（光标已在输入框）
 - 切换聊天、发送图片/文件后的聚焦、未来拖拽文件等场景**必须依赖坐标点击**
-- `UIInteractor` 由 `VisionPipeline` 输出的 `ChatListItem` / `Rect` 驱动，Bot 层不直接接触坐标
+- `UIInteractor` 使用感知结果中的 `ChatListItem` 和 `Rect`，Bot 层不直接接触坐标。
 
 #### WeChatLoginHandler
 
@@ -763,7 +701,8 @@ class ProfileSelector:
 | OCR | 无文本识别 | 继续执行，返回空列表 |
 | Layout | 无法提取 chat_name | 跳过回复，尝试切换到未读聊天 |
 | Session | 检测到回声消息 | 由[会话层](MODULE_INDEX.md#session-store)处理 |
-| Generator | LLM 调用失败 | 返回空列表 `[]`，不回复（无兜底话术） |
+| Generator | 生成或审核请求失败 | 本轮不发送，保留待回复状态 |
+| Review | 发送审核明确拦截 | 本轮不发送，标记为已处理 |
 | Sender | AppleScript 失败 | 返回 `ActionResult(success=False)`，不重试 |
 
 **原则**: 任何一层失败都不应该让整个系统崩溃，应该优雅降级。

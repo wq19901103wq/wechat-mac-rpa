@@ -1,42 +1,37 @@
 # Perception Module Spec
 
 ## 1. 模块职责
-整合 Capture + OCR + Layout (+ API)，输出结构化的 `PerceptionResult`。是 Bot 层与视觉实现之间的唯一边界。
+微信 Bot 默认使用 [BotPerceptionPipeline](../../../src/perception/bot_pipeline.py)，继承读取库的 `SmartPerceptionPipeline`。RPA [兼容入口](../../../src/perception/smart_pipeline.py) 直接导入读取库。窗口捕获、画面判断、消息提取和列表合并在 `wechat-reader` 维护。
 
-## 2. 功能需求 (FR)
+## 2. 判定与识别
 
-- **FR-1**: 提供与 `VisionPipeline.perceive()` 完全兼容的接口（duck typing）。
-- **FR-2**: 本地预判：通过像素差异判断截图是否有实质变化。消息区域或聊天列表区域任一有变化即触发 API；两区域均无变化时跳过 API 调用。
-- **FR-3**: 有变化时：本地 Layout 提供聊天列表位置 + qwen3.6-flash API 提供消息/昵称/未读数识别。
-- **FR-5**: 合并本地 Layout 和 API 的聊天列表结果（本地提供准确 `rect`，API 提供准确 `nickname`/`unread_count`）。
-- **FR-6**: 过滤 API 误识别的未读角标（时间戳、群人数、非数字、>99）。
-- **FR-7**: 窗口尺寸检查：小于 800x600 视为异常（登录浮窗），返回 None。
+1. 校验窗口和截图。尺寸小于 800 × 600 或截图全白时，本轮不使用该画面。
+2. 以最近一次成功识别的截图为基准，比较画面哈希、消息区和会话列表区的像素差异。是否调用云端还取决于缓存年龄。详见[刷新条件](../../wechat-reader.md#静止画面与云端识别用量)。
+3. 需要识别时，Bot 对同一张截图并行运行本地布局解析和云端识别。读取库将本地会话坐标与识别出的聊天名、未读数和消息合并。
+4. 云端识别失败时停止本轮操作，保留上次成功的比较基准供下次判断。
 
-## 3. 非功能需求 (NFR)
+## 3. 调用方差异
 
-- **NFR-1**: 像素差异阈值默认 0.001，同时应用于消息区域和聊天列表区域。
-- **NFR-2**: 稳定模式：连续多帧低差异后，阈值临时降低 50%。
-- **NFR-3**: API 客户端延迟初始化，失败时优雅降级为本地 OCR。
-- **NFR-4**: 消息区域 ROI：`(0.35, 0.12, 0.95, 0.97)`；聊天列表区域 ROI：`(0.0, 0.0, 0.35, 1.0)`。
+| 调用方 | 行为 |
+| --- | --- |
+| 微信 Bot | 使用 `BotPerceptionPipeline`，默认不启用空会话等待。 |
+| 独立采集器 | `WeChatCollector.from_default` 启用[空会话等待](../../wechat-reader.md#独立采集)，持续模式下可仅在本机检查画面。 |
+| 独立截图草稿 | 直接使用读取库的 `SmartPerceptionPipeline`，不进入 Bot 轮询。 |
+| 显式注入 `VisionPipeline` | 使用纯本地 OCR。默认 Bot 在云端请求失败时不会自动切换到这个实现。 |
 
 ## 4. 接口契约
 
 ### 输入
 ```python
-SmartPerceptionPipeline(
-    profile: LayoutProfile,
-    api_key: Optional[str] = None,
-    pixel_diff_threshold: float = 0.001,
-    message_region: tuple = (0.35, 0.12, 0.95, 0.97),
-    chat_list_region: tuple = (0.0, 0.0, 0.35, 1.0),
-    always_use_api: bool = False,
-)
+from wechat_reader.perception.smart_pipeline import SmartPerceptionPipeline
+
+pipeline = SmartPerceptionPipeline(profile, always_use_api=False, idle_on_empty_chat=False)
 ```
 
 ### 输出
 ```python
 Optional[PerceptionResult]
-# None: 窗口捕获失败或尺寸异常
+# None 表示本轮没有可用结果，调用方应跳过操作。
 ```
 
 ## 5. 核心规则与约束
@@ -71,10 +66,9 @@ API prompt 中明确要求排除截图最底部的输入框区域（未发送草
 | 情况 | 处理 |
 |------|------|
 | 窗口捕获失败 | 返回 None，记录 warning |
-| API 请求失败 | 降级为本地 OCR（空 messages） |
+| API 请求失败 | Bot 本轮不使用旧坐标，下次轮询重新判断。 |
 
 ## 7. 依赖关系
-- 依赖 `src.capture`, `src.ocr`, `src.layout`
-- 依赖 `src.utils.chat_utils._is_group_chat_name`
-- 依赖 `src.utils.xml_utils._extract_xml_text`
+
+- 识别实现与版本由 [requirements.txt](../../../requirements.txt) 中的 `wechat-reader` 提供，配套版本使用随包保存的读取库。
 - 被 `src.bot.WeChatBot` 调用

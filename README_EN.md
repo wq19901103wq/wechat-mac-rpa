@@ -17,31 +17,19 @@ Use the [documentation index](docs/INDEX.md) to find guides, source files, and l
 
 ---
 
-## Why This Project?
+## How a reply reaches WeChat
 
-If you've worked on WeChat automation, you know the pain:
+### 1. Screen reading
 
-- **Protocol reverse engineering** (itchat, iPad protocol, PC Hook): High ban risk. WeChat updates break everything. Maintenance nightmare.
-- **Commercial RPA tools** (UiPath, 影刀/WinAutomation, etc.): Cost $800-$30,000+/year. Most don't support macOS at all. Even the ones that do have incomplete Mac support.
-- **This project**: Uses multimodal AI to visually perceive the WeChat interface. No protocol, no ban risk. macOS native. API costs literally pennies per day.
+The [shared WeChat reader](docs/wechat-reader.md) checks for visual changes. When recognition is needed, the bot runs local layout detection and cloud OCR on the same screenshot. The current default OCR model is `qwen3.7-flash`. A quiet screen can still trigger periodic refreshes. The standalone collector has a separate idle mode when no chat is open.
 
----
+### 2. Drafting and review
 
-## Key Features
+RPA selects eligible messages and excludes system notices from the conversation sent to Digital Human. DH generates a draft and checks its evidence when online lookup is enabled. A nonempty draft must pass both send reviews. The [review guide](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#review-stages) explains how these checks differ from offline Judge scoring.
 
-### 1. Visual RPA — AI Sees the Screen
+### 3. Delivery
 
-The bot takes screenshots of the WeChat window and uses a multimodal LLM (qwen3.6-flash) to extract message content, sender info, and unread counts. A pixel-diff pre-check skips unchanged screenshots entirely — zero API calls when nothing changes.
-
-### 2. Digital Twin — Replicates Your Personality
-
-Import your WeChat chat history to build a personal memory system. The bot learns your communication style — your favorite particles (哈, 吧, 啊), your short-burst messaging pattern, your relationships with different contacts. It doesn't reply like a chatbot; it replies like **you**.
-
-In a real-world Turing test, the bot ran in a WeChat group chat for half a day before anyone noticed it wasn't the real person.
-
-### 3. Reply Generation
-
-The Bot applies its reply policy, passes eligible messages to the Digital Human runtime, and handles delivery. See the [runtime integration guide](docs/03-guides/DIGITAL_HUMAN_DRAFT.md) for context, tools, and trace records.
+RPA checks the active chat title and submits each approved message. A later screenshot must show a matching new outgoing bubble before the bot records a confirmed send. See the [troubleshooting guide](docs/04-troubleshooting/TROUBLESHOOTING.md#no-send) for pending or failed sends.
 
 ### 4. Local Chat History
 
@@ -59,12 +47,24 @@ See the [archive](docs/archive/README.md#historical-benchmarks) for the early be
 
 ## Quick Start
 
-- **Environment**: macOS 12+, Python 3.10+, WeChat Mac
-- **Install**: `pip install -r requirements.txt`
-- **Config**: Copy `.env.example` to `.env` for API keys. Configure the repository and instance using [digital-human setup](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#本机配置).
-- **Privacy**: `.env` and `data/` are excluded from Git by default; never commit API keys, chat history, or a real persona
-- **Permissions**: Enable Screen Recording and Accessibility for your terminal (System Settings → Privacy & Security)
-- **Run**: `python3 run_bot.py`
+Use macOS 12 or later, Python 3.10 or later, and WeChat for Mac. Grant Screen Recording and Accessibility permissions to the application that runs the bot.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python run_bot.py --versions status
+```
+
+Create `.env` and `config/digital_human.json` from their example files. Configure the [DH checkout and instance](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#本机配置), including `src/review/` and `prompts/review/`. Keep secrets, chat history and local bundles out of Git.
+
+| Command | Effect |
+| --- | --- |
+| `.venv/bin/python run_bot.py --versions status` | Shows the selected version and whether the bot is running. |
+| `.venv/bin/python scripts/digital_human_draft.py --screenshot` | Generates a draft using the workspace configuration. It skips the two send reviews and never sends. OCR and generation can incur charges. |
+| `.venv/bin/python run_bot.py` | Starts polling and can send messages automatically. In silent mode, chats on `SILENT_WHITELIST` can still receive replies. |
+
+A [saved bundle](README.md#切换微信-bot-版本) includes its own reader, DH code, prompts, generator and runtime options. Restarting keeps the selected bundle. Selecting another version starts the bot. See the [operating guide](docs/03-guides/AUTO_BOT_GUIDE.md) before switching.
+
 
 For code orientation, see the [AI quickstart](docs/01-quickstart/AI_QUICKSTART.md).
 
@@ -82,16 +82,9 @@ For code orientation, see the [AI quickstart](docs/01-quickstart/AI_QUICKSTART.m
 
 ---
 
-## Comparison
+## Privacy and costs
 
-| | Protocol Reverse | Commercial RPA | This Project |
-|---|---|---|---|
-| **Ban Risk** | High | Low | Low |
-| **macOS Support** | N/A | Most don't support Mac | Native |
-| **Cost** | Low (but ban cost) | $800-$30,000+/year | API cost, pennies/day |
-| **WeChat Updates** | Breaks everything | Medium (re-record flows) | Low (AI re-reads screen) |
-| **Memory** | None | None | Local history and configured memory retrieval |
-| **Reply Style** | Depends on your code | RPA doesn't handle replies | Digital twin, mimics your tone |
+Chat history and reply traces can contain private messages. The configured providers may receive screenshots, prompts and conversation context. Check their usage reports for costs. The number of new messages alone cannot tell you how many recognition, generation or review calls ran.
 
 ---
 
@@ -101,14 +94,14 @@ For code orientation, see the [AI quickstart](docs/01-quickstart/AI_QUICKSTART.m
 wechat-mac-rpa/
 ├── src/
 │   ├── bot/               # Main loop orchestration
-│   ├── perception/        # SmartPipeline / VisionPipeline
+│   ├── perception/        # BotPerceptionPipeline and shared reader integration
 │   ├── memory/            # Local memory retrieval
-│   ├── reply/             # Reply policy and Digital Human bridge
+│   ├── reply/             # Reply policy, DH review bridge and send confirmation
 │   ├── tools/             # Tool registry + built-in tools
 │   ├── action/            # UI interaction / message sending
-│   └── tests/             # 9 benchmark suites + unit tests
+│   └── tests/             # Unit and integration tests
 ├── docs/                  # Full documentation
-├── prompts/               # System prompt templates
+├── prompts/               # RPA lookup and information preparation templates
 └── run_bot.py             # Production entry point
 ```
 

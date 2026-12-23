@@ -286,62 +286,24 @@ class MessageExtractor:
 
 ## L3.5: Perception
 
-### `src/perception/smart_pipeline.py`
+### `src/perception/bot_pipeline.py`
 
-**定位**: L3.5 智能感知管道（主力）
+[BotPerceptionPipeline](../../src/perception/bot_pipeline.py) 是微信 Bot 默认入口，继承 `wechat_reader.perception.smart_pipeline.SmartPerceptionPipeline`。[`src/perception/smart_pipeline.py`](../../src/perception/smart_pipeline.py) 提供兼容导入。
 
-**公共接口**:
 ```python
-from typing import Optional
+from src.perception.bot_pipeline import BotPerceptionPipeline
 
-class SmartPerceptionPipeline:
-    DEFAULT_PIXEL_DIFF_THRESHOLD = 0.001
-    DEFAULT_MESSAGE_REGION = (0.35, 0.12, 0.95, 0.97)
-    MIN_WINDOW_WIDTH = 800
-    MIN_WINDOW_HEIGHT = 600
-
-    def __init__(
-        self,
-        profile: LayoutProfile,
-        api_key: Optional[str] = None,
-        pixel_diff_threshold: float = DEFAULT_PIXEL_DIFF_THRESHOLD,
-        message_region: tuple = DEFAULT_MESSAGE_REGION,
-        always_use_api: bool = False,
-    ): ...
-
-    def perceive(self) -> Optional[PerceptionResult]:
-        """执行完整视觉链路，带本地预判优化。"""
-
-    def get_stats(self) -> dict:
-        """返回统计信息（total_ticks / api_calls / skipped / local_fallbacks / api_ratio）。"""
+pipeline = BotPerceptionPipeline(profile)
+frame = pipeline.perceive()
 ```
 
-**内部实现（不推荐外部调用）**:
-```python
-class SmartPerceptionPipeline:
-    def _serialize_ocr_element(self, e) -> dict: ...
-    def _serialize_layout(self, layout) -> dict: ...
-    def _build_debug_info(self, layout, api_prompt: str = "", api_response: str = "", extraction_messages=None) -> dict: ...
-    def _extract_local_messages(self, layout: UILayout, chat_name: str) -> list[ChatMessage]: ...
-    def _run_local_only(self, image_path: str, window_rect: Rect, scale_factor: float) -> PerceptionResult: ...
-    def _build_chat_list_items_from_api(self, api_chat_list: list, window_width: int, window_height: int, chat_name: str) -> list: ...
-    def _run_with_api(self, image_path: str, window_rect: Rect, scale_factor: float) -> PerceptionResult: ...
-    def _merge_chat_list(self, local_chat_list: list, api_chat_list: list) -> list: ...
-    def _lcs_similarity(self, a: str, b: str) -> float: ...
-    def _run_local_pipeline(self, image_path: str) -> dict: ...
-    def _run_api_pipeline(self, image_path: str) -> dict: ...
-    def _get_api_client(self) -> Optional["_QwenAPIClient"]: ...
-    @staticmethod
-    def _compute_hash(path: str) -> str: ...
-    def _check_pixel_diff(self, prev_path: str, curr_path: str) -> float: ...
-    def _convert_api_messages(self, raw_messages: list, chat_name: str) -> list[ChatMessage]: ...
-```
+`perceive()` 返回 `PerceptionResult` 或 `None`。当前帧无效时跳过操作。可选参数、识别失败处理和缓存详见[感知规格](specs/PERCEPTION_SPEC.md)。
 
 ---
 
 ### `src/perception/vision_pipeline.py`
 
-**定位**: L3.5 视觉感知管道（备用回退）
+纯本地 OCR 管道，调用方可显式传给 `WeChatBot(perception=...)`。
 
 **公共接口**:
 ```python
@@ -768,4 +730,4 @@ class OpenClawClient:
         """从 OpenClaw 配置文件自动读取 base_url 和模型配置。"""
 ```
 
-> 注：`src/llm/qwen_client.py` 当前不存在于代码库中。实际生产环境使用 `OpenClawClient` 作为默认 LLM 客户端，SmartPerceptionPipeline 内部通过 `_QwenAPIClient` 私有类调用 qwen3.6-flash API。
+> `OpenClawClient` 供旧调用方使用。当前 Bot 通过 [DH 桥接](MODULE_INDEX.md#reply-runtime) 生成和审核，截图识别模型由[微信读取库](../wechat-reader.md#静止画面与云端识别用量)配置。
