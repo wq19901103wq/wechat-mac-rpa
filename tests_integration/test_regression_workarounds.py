@@ -5,7 +5,7 @@
 这些测试不是防护 workaround 回归，而是直接暴露现有 bug：
 1. 多元素 cluster 的第一个元素被无条件当昵称 → 消息内容被吞（漏回）
 2. clean_chat_name 不清洗数字前缀 → 但这不是 bug，是正确行为（OCR 问题应在 OCR 层解决）
-3. _clean_reply 不过滤思考内容 → 也不是 bug，问题应在 prompt/LLM 层解决
+
 
 所以此文件主要暴露问题 1。
 """
@@ -19,7 +19,6 @@ from src.layout.layout_parser import LayoutParser, UILayout
 from src.layout.profile import PROFILE_WECHAT_MAC_1760X1280
 from src.message.extractor import MessageExtractor
 from src.models.base import OCRTextElement, Point, Rect
-from src.reply.generator import ReplyGenerator
 
 
 # ═══════════════════════════════════════════════════════════
@@ -171,25 +170,3 @@ class TestCleanChatNameBehavior:
     def test_timestamp_suffix_removed(self):
         """时间戳后缀仍去除（时间戳是 UI 元素，不是昵称的一部分）。"""
         assert LayoutParser.clean_chat_name("示例聊天名甲昨天 22:26") == "示例聊天名甲"
-
-
-# ═══════════════════════════════════════════════════════════
-# 3. _clean_reply 行为确认（不是 bug，是设计选择）
-# ═══════════════════════════════════════════════════════════
-
-
-class TestCleanReplyBehavior:
-    """
-    _clean_reply 不再过滤思考内容，直接返回原文。
-    思考混入问题应在 prompt/LLM 层解决（如 max_tokens=1024）。
-
-    这些测试是"行为文档"，验证当前设计，不是 bug 暴露。
-    """
-
-    def test_thinking_content_passed_through(self):
-        raw = "让我想想，用户可能是在问天气，我应该直接回答。明天晴。"
-        assert ReplyGenerator()._clean_reply(raw) == raw
-
-    def test_empty_returns_empty(self):
-        assert ReplyGenerator()._clean_reply("") == ""
-        assert ReplyGenerator()._clean_reply("   ") == ""

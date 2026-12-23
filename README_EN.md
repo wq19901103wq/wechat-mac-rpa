@@ -49,7 +49,7 @@ Persistent chat history and memory indexes are stored locally. Configured infere
 
 See the [DH generator workflow](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) and [Judge workflow](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) to compare versions. The [RPA replay guide](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop) covers WeChat integration and local experiment records.
 
-See the [archive](docs/archive/README.md#historical-benchmarks) for the early benchmark scores.
+The archive contains [early benchmark scores](docs/archive/README.md#historical-benchmarks) and [instructions for retrieving the old RPA generator, skills and tools](docs/archive/README.md#rpa-c0).
 
 ---
 

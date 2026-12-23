@@ -159,7 +159,9 @@ def test_judge_audit_renders_complete_evidence_without_raw_json(monkeypatch, tmp
     body = admin._judge_audit_html()
 
     for expected in (
-        "根据执行时版本代码与 blind 文件重建",
+        "未留存调用时审计",
+        "原始提示词与调用参数缺失",
+        "未记录</div><div class=\"label\">Judge 工具调用",
         "完整上下文",
         "我老家泰州的，淮扬菜",
         "真人原话",
@@ -174,6 +176,7 @@ def test_judge_audit_renders_complete_evidence_without_raw_json(monkeypatch, tmp
         "泰州事实核查",
     ):
         assert expected in body
+    assert "答案没有出现在 Judge prompt" not in body
     assert "[{" not in body
     assert "is_badcase" not in body
 

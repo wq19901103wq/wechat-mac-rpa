@@ -129,6 +129,8 @@ class WeChatBot:
 """)
     write("scripts/example.py", "")
     write("skills/example", "")
+    run("git", "add", "skills/example")
+    write("skills/personal-chat-scenes/SKILL.md", "untracked private profile")
     write("wechat_reader/__init__.py", "")
     write("wechat_reader/capture_lease.py", """
 from contextlib import contextmanager
@@ -157,7 +159,9 @@ def CaptureLease(blocking):
         write(f"../dh/instances/test/generators/{label}/config.json", json.dumps(dict(share_ref=label)))
         write(f"../dh/instances/test/share/{label}/manifest.json", label)
         write("prompts/test", label)
-        run("git", "add", "src", "scripts", "prompts", "skills")
+        if label == "new":
+            run("git", "rm", "-q", "skills/example")
+        run("git", "add", "src", "scripts", "prompts")
         run("git", "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", label)
         commits[label] = run("git", "rev-parse", "HEAD").strip()
         if label == "new":
@@ -175,6 +179,11 @@ def CaptureLease(blocking):
         else:
             run(*controller, "baseline" if label == "old" else "save", "HEAD", label)
         assert "synthetic" not in (store / commits[label] / "bundle/.env").read_text()
+        if label == "old":
+            assert (store / commits[label] / "bundle/skills/example").is_file()
+            assert not (store / commits[label] / "bundle/skills/personal-chat-scenes").exists()
+        else:
+            assert not (store / commits[label] / "bundle/skills").exists()
 
     write(".env", "SILENT_WHITELIST=other\nDASHSCOPE_API_KEY=rotated")
     run(*controller, "save", "HEAD", "other")

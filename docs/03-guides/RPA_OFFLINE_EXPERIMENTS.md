@@ -87,7 +87,7 @@ Luna 隐去版本、参考答案和另一方分数后盲评整稿。记录 judge
 2. 从该实例的 `pointers.json` 读取 `data` 和版本指针。`production_gen`、`production_judge` 是已采用版本。Digital Human 的常规开发对照从所迭代组件的 `iteration_gen` 或 `iteration_judge` 起步，对照生产时用对应的 `production_*`。迭代 Judge 时固定生产 Gen，迭代 Gen 时固定生产 Judge。
 3. 打开实例的 `data/<data>/purposes.json`，在 `roles` 里按用途查题。Judge 训练用 `judge_training`，Judge 开发对照用完整的 `judge_development`，Gen（C0）开发对照用 `development`，独立正式评测用 `fixed_test`。题集文件、总题数、群聊与私聊分布、指纹都从对应条目读取。
 
-已经冻结的实验从本轮清单和检查点恢复。共同 SOP 开头的日期修订记录当时的版本。历史 RPA C0 开发和正式对照各有冻结题集，当前 Judge 开发题数只查 `judge_development`。已有 RPA C0 对照的版本、题集和材料见[基线清单](../../data/reply-quality-20261124/formal-rpa-baseline/manifest.json)与 [A/B 实验定义](../../data/reply-quality-20261124/rpa-g0245-ab/spec.json)。[旧 C0 配置](../../config/current_c0.json)和[旧 Judge 配置](../../config/current_judge.json)供仍依赖它们的 RPA 旧入口使用。
+已经冻结的实验从本轮清单和检查点恢复。共同 SOP 开头的日期修订记录当时的版本。历史 RPA C0 开发和正式对照各有冻结题集，当前 Judge 开发题数只查 `judge_development`。已有 RPA C0 对照的版本、题集和材料见[基线清单](../../data/reply-quality-20261124/formal-rpa-baseline/manifest.json)与 [A/B 实验定义](../../data/reply-quality-20261124/rpa-g0245-ab/spec.json)。旧 RPA 生成器、Skill 路由、训练与配套评测脚本已归档。依赖旧配置的任务按[历史源码与复现方法](../archive/README.md#rpa-c0)在独立目录恢复。DH 回放读取该轮清单的 `binding` 和版本材料。
 
 <a id="group_b-data-history"></a>
 目标群乙 的 v3 开发补充包已按用户反馈扩到 30 题，其中 27 道日常群聊、3 道安排边界题，明确等本人确认安排的正例为 0。补充包独立统计，冻结的 Data 题集仍从上面的用途清单读取。[补充包清单](../../data/reply-quality-20261202/arrangement-group_b-v3/manifest.json) · [用户补题意见](../../data/reply-quality-knowledge/USER_SOURCES.md#c34)

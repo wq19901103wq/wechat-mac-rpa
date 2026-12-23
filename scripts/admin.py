@@ -904,29 +904,16 @@ def _historical_judge_audit_html() -> str:
 
     if audit:
         evidence_status = "调用时原始捕获"
-        prompt = audit.get("prompt", "")
+        prompt = audit.get("prompt") or "未记录"
         argv = audit.get("argv") or []
-        prompt_hash = audit.get("prompt_sha256", "")
-        tool_call_count = audit.get("tool_call_count", 0)
-        evidence_warning = "本批提示词、命令和事件均在 Judge 调用时留存。"
+        prompt_hash = audit.get("prompt_sha256") or "未记录"
+        tool_call_count = audit.get("tool_call_count", "未记录")
+        evidence_warning = "以下内容来自调用时留存的审计文件。"
     else:
-        from scripts.evaluate_human_ai_judge import build_codex_judge_prompt
-        import hashlib
-
-        prompt = build_codex_judge_prompt(blind)
-        prompt_hash = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
-        argv = [
-            "codex", "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules",
-            "--sandbox", "read-only", "--cd", "<temporary-directory>",
-            "--skip-git-repo-check", "--json", "--output-last-message",
-            "<temporary-last-message-path>", "-",
-        ]
-        tool_call_count = 0
-        evidence_status = "根据执行时版本代码与 blind 文件重建"
-        evidence_warning = (
-            "本批次没有调用时 audit 文件：blind、答案、预测和事件是原始落盘证据；"
-            "Judge prompt 与临时路径参数根据执行时版本代码重建，并非独立原始捕获。"
-        )
+        evidence_status = "未留存调用时审计"
+        evidence_warning = "仅展示留存的盲测题、答案、预测和事件。原始提示词与调用参数缺失。"
+        prompt = prompt_hash = tool_call_count = "未记录"
+        argv = []
 
     answer_by_public = {row.get("case_id"): row for row in answers.get("cases", [])}
     prediction_by_public = {row.get("case_id"): row for row in predictions.get("cases", [])}
@@ -1003,7 +990,7 @@ def _historical_judge_audit_html() -> str:
           <details><summary><b>C0 完整生成 trace</b> · 耗时 {_audit_escape(trace.get('duration_seconds', ''))} 秒</summary>{''.join(trace_sections)}</details>
         </details>''')
 
-    argv_html = "".join(f"<li><code>{_audit_escape(arg)}</code></li>" for arg in argv)
+    argv_html = "".join(f"<li><code>{_audit_escape(arg)}</code></li>" for arg in argv) or "<li>未记录</li>"
     return f'''
     <div class="card" style="border-left:4px solid var(--red)">
       <b>结论状态：已作废</b>
@@ -1012,12 +999,12 @@ def _historical_judge_audit_html() -> str:
     <div class="metrics">
       <div class="metric"><div class="value">{result.get('correct', 0)}/{result.get('total', 0)}</div><div class="label">历史命中（已作废）</div></div>
       <div class="metric"><div class="value">{len(events)}</div><div class="label">Judge 事件</div></div>
-      <div class="metric"><div class="value">{tool_call_count}</div><div class="label">Judge 工具调用</div></div>
+      <div class="metric"><div class="value">{_audit_escape(tool_call_count)}</div><div class="label">Judge 工具调用</div></div>
     </div>
     <div class="card"><b>证据状态</b><p style="margin-top:6px">{_audit_escape(evidence_status)}</p><p style="color:var(--yellow);margin-top:6px">{_audit_escape(evidence_warning)}</p><p style="margin-top:6px">批次：{_audit_escape(blind.get('batch_id', ''))}<br>Blind SHA256：{_audit_escape(answers.get('blind_sha256', ''))}<br>Prompt SHA256：{_audit_escape(prompt_hash)}</p></div>
-    <div class="card" style="border-left:4px solid var(--yellow)"><b>当前流程复核</b>
-      <p style="margin-top:6px">答案没有出现在 Judge prompt；匿名选项使用加密随机数随机放入 A/B；Judge 在独立 ephemeral 进程和临时目录运行。原始事件记录到的工具调用为 {tool_call_count} 次。</p>
-      <p style="margin-top:6px;color:var(--yellow)">仍不能据此认定流程无泄漏：本批缺少调用时完整 audit，且样本只有 {len(blind.get('cases', []))} 题。仅用“选择更短回复”的规则就能命中 {shorter_hits}/{shorter_total} 个非等长案例，说明题目存在明显表面线索，历史高分不足以证明 Judge 理解本人风格。</p>
+    <div class="card" style="border-left:4px solid var(--yellow)"><b>历史流程复核</b>
+      <p style="margin-top:6px">请按原始记录核对匿名选项和调用过程。未留存的调用细节无法核实。</p>
+      <p style="margin-top:6px;color:var(--yellow)">仍不能据此认定流程无泄漏：样本只有 {len(blind.get('cases', []))} 题。仅用“选择更短回复”的规则就能命中 {shorter_hits}/{shorter_total} 个非等长案例，说明题目存在明显表面线索，历史高分不足以证明 Judge 理解本人风格。</p>
     </div>
     <details class="card"><summary><b>Judge instruction</b></summary>{_audit_pre(blind.get('instruction', ''))}</details>
     <details class="card"><summary><b>Judge 完整提示词</b></summary>{_audit_pre(prompt, "60rem")}</details>
@@ -1739,13 +1726,14 @@ def refresh_benchmark():
 # ── 实验 A/B 对比 ──
 
 def _reply_ab_plan_html() -> str:
-    """首轮回复质量 A/B 的待确认方案；此页不执行实验。"""
+    """展示首轮回复质量 A/B 的历史方案。"""
     return """
     <section class="card" style="border-color:var(--blue)">
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <h2 style="font-size:18px">首轮回复质量 A/B 方案</h2>
-        <span style="color:var(--yellow);border:1px solid var(--yellow);border-radius:999px;padding:2px 8px;font-size:12px">待确认</span>
+        <span style="color:var(--muted)">历史方案 · 当时待确认</span>
       </div>
+      <p>以下 C0 配置仅供查阅。新实验请前往 <a href="https://github.com/wq19901103wq/digital-human/tree/main/scripts/experiments">Digital Human 实验目录</a>。</p>
       <p style="margin-top:8px;line-height:1.7">目标是让完整回复更像本人、更自然风趣，不再把“该不该插话”作为本轮主变量。</p>
       <p style="color:var(--muted);font-size:13px;line-height:1.7">当前 C0 继续冻结且可恢复；候选版从同一 C0 快照独立产生，不在当前版本里切换开关或覆盖它。</p>
     </section>
@@ -2422,57 +2410,29 @@ def experiment_detail(exp_id: int):
 
     dims = json.loads(exp["dimension_diffs_json"] or "{}")
 
-    # Config params diff — 从 run_experiment.py 动态导入，计算与 CONTROL 的差异
-    exp_name = exp['name'] or ''
-    param_html = ""
-    try:
-        import sys
-        from pathlib import Path
-        exp_script = Path(__file__).parent / "run_experiment.py"
-        if str(exp_script.parent.parent) not in sys.path:
-            sys.path.insert(0, str(exp_script.parent.parent))
-        from scripts.run_experiment import BOT_EXPERIMENTS, CONTROL
-
-        exp_cfg = BOT_EXPERIMENTS.get(exp_name)
-        if exp_cfg:
-            # 功能开关对比
-            features = [
-                ("时间感知", "enable_time_awareness"),
-                ("时间戳注入", "enable_timestamps"),
-                ("回复克制", "enable_reply_restraint"),
-                ("未读去重", "enable_unread_dedup"),
-                ("search_in_page", "enable_search_in_page"),
-            ]
-            diffs = []
-            for label, attr in features:
-                c_val = getattr(CONTROL, attr, True)
-                e_val = getattr(exp_cfg, attr, c_val)
-                if c_val != e_val:
-                    diffs.append(f'{label}: {"✅→❌ 关闭" if e_val else "❌→✅ 开启"}')
-            # 截断长度对比
-            if CONTROL.browse_truncate != exp_cfg.browse_truncate:
-                diffs.append(f'浏览截断: {CONTROL.browse_truncate}→{exp_cfg.browse_truncate}')
-            if CONTROL.tool_result_truncate != exp_cfg.tool_result_truncate:
-                diffs.append(f'工具截断: {CONTROL.tool_result_truncate}→{exp_cfg.tool_result_truncate}')
-
-            param_html = '<div class="card"><b>⚙️ 实验参数（CONTROL 线上配置 → 实验组差异）：</b><br>'
-            if diffs:
-                param_html += '<div style="margin-top:4px">' + ' · '.join(f'<span style="margin:4px 8px;font-size:12px">{d}</span>' for d in diffs) + '</div>'
-            else:
-                param_html += '<span style="font-size:12px;color:var(--muted)">无差异（与 CONTROL 配置相同）</span>'
-            param_html += '</div>'
-    except Exception as e:
-        import logging
-        logging.getLogger("admin").warning(f"实验配置 diff 计算失败: {e}")
-        param_html = '<!-- config diff error: 详见服务端日志 -->'
+    exp_name = exp["name"] or ""
+    archived_settings = {
+        "no_time": "关闭时间感知和时间戳",
+        "no_restraint": "关闭回复克制",
+        "no_dedup": "关闭未读去重",
+        "no_search_page": "关闭页内搜索",
+        "short_truncate": "浏览截断 1000，工具截断 500",
+        "all_off": "关闭时间感知、时间戳、回复克制、未读去重和页内搜索。浏览截断 1000，工具截断 500",
+        "enable_time": "关闭回复克制、未读去重和页内搜索",
+        "enable_restraint": "关闭时间感知、时间戳和页内搜索",
+        "enable_search": "关闭时间感知、时间戳、回复克制和未读去重。浏览和工具截断均为 12000",
+        "enable_all_p0": "浏览和工具截断均为 12000",
+    }
+    settings = archived_settings.get(exp_name, "未找到对应的历史预设")
 
     # 实验策略详细说明
     exp_desc = exp['description'] or ''
     content = f"""<div class="card" style="border-left:3px solid var(--blue);margin-bottom:16px">
   <h2>🧪 实验: {exp['name']}</h2>
   <div style="font-size:13px;line-height:1.7;color:var(--text);margin:8px 0">{exp_desc}</div>
-  <div style="font-size:11px;color:var(--muted);margin-top:8px">N={exp['n_samples']} · 对照组=CONTROL(线上当前配置) · 实验组={exp_name} · 固定Judge=v4-pro</div>
-</div>""" + param_html
+  <div style="font-size:11px;color:var(--muted);margin-top:8px">N={exp['n_samples']} · 对照组=历史 CONTROL · 实验组={exp_name}</div>
+  <p>归档预设相对 CONTROL 的差异（按名称匹配） · {settings}</p>
+</div>"""
 
     # Summary
     bc_diff = (exp['control_badcase_rate'] or 0) - (exp['exp_badcase_rate'] or 0)
@@ -2495,8 +2455,7 @@ def experiment_detail(exp_id: int):
             content += f'<div style="display:flex;align-items:center;margin:4px 0"><span style="width:100px;font-size:12px">{dim}</span><span style="color:{color};font-weight:600;width:40px">{diff:+.1f}</span><div style="width:200px;background:rgba(255,255,255,.05);border-radius:3px;height:12px"><div style="width:{bar_w}px;height:12px;background:{bar_color};border-radius:3px"></div></div></div>'
         content += '</div>'
 
-    # Per-tick: side-by-side comparison of actual bot replies
-    results = conn.execute("""
+    query = """
         SELECT c.tick_id,
                MAX(CASE WHEN c.config_name='control' THEN c.judge_score END) as c_score,
                MAX(CASE WHEN c.config_name='control' THEN c.judge_is_badcase END) as c_bc,
@@ -2515,7 +2474,12 @@ def experiment_detail(exp_id: int):
         FROM experiment_results c
         WHERE c.experiment_id=?
         GROUP BY c.tick_id ORDER BY c.tick_id
-    """, (exp_id,)).fetchall()
+    """
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(experiment_results)")}
+    for name in ("system_prompt", "user_prompt"):
+        if name not in columns:
+            query = query.replace("c." + name, "NULL")
+    results = conn.execute(query, (exp_id,)).fetchall()
     conn.close()
 
 
@@ -2720,7 +2684,7 @@ CODE_AUDIT_ISSUES = [
         "title": "_format_message_line 与 _msg_ts 时间戳提取逻辑不一致",
         "file": "src/reply/generator.py",
         "lines": "772-784, 916-921",
-        "github_url": "https://github.com/wq19901103wq/wechat-mac-rpa/blob/main/src/reply/generator.py#L772",
+        "github_url": "https://github.com/wq19901103wq/wechat-mac-rpa/blob/d00e4c1fe4c7409a20902cd813b7317cf5bb6c0e/src/reply/generator.py#L772",
         "problem": "_format_message_line对SELF消息不优先用reply_time；_msg_ts对SELF消息优先reply_time。两者fallback路径也不同（timestamp解析 vs time.time()）。",
         "impact": "Bot自己发的消息在prompt中不显示时间标签（因为create_time为空），但会被正确纳入历史窗口。显示与选择逻辑不一致，未来维护者容易困惑。",
         "fix": "统一两个函数的时间戳提取优先级：SELF→reply_time→create_time→timestamp解析→time.time()；OTHER→create_time→timestamp解析→time.time()"
@@ -2742,7 +2706,7 @@ CODE_AUDIT_ISSUES = [
         "title": "already_handled 可能错误标记连续消息",
         "file": "src/reply/generator.py",
         "lines": "962-975",
-        "github_url": "https://github.com/wq19901103wq/wechat-mac-rpa/blob/main/src/reply/generator.py#L962",
+        "github_url": "https://github.com/wq19901103wq/wechat-mac-rpa/blob/d00e4c1fe4c7409a20902cd813b7317cf5bb6c0e/src/reply/generator.py#L962",
         "problem": "如果用户连续发3条消息，Bot只回复了第3条，第1/2条也会因为'reply_time > ts'被标记为'⚠️(可跳过)'。",
         "impact": "这是提示性标记不强制跳过，但可能误导LLM跳过需要单独回复的消息。属于设计缺陷。",
         "fix": "更精确匹配：检查Bot回复的上一条消息是否与当前未读消息内容对应，而非仅比较时间。"

@@ -326,40 +326,11 @@ class VisionPipeline:
 
 ---
 
-### `src/reply/generator.py`
+### `src/reply/digital_human.py`
 
-**定位**: L4 旧回复生成器。默认路径见 [digital-human 桥接](MODULE_INDEX.md#reply-runtime)。
+[DigitalHumanReplyGenerator](../../src/reply/digital_human.py) 将目标消息和上下文交给 DH，返回通过审核的回复。独立草稿可用 `DigitalHumanDraftClient.draft()`。两种入口的审核范围见[草稿与自动回复](../03-guides/DIGITAL_HUMAN_DRAFT.md#草稿与自动回复)。
 
-**公共接口**:
-```python
-from typing import Any, Dict, List
-
-class ReplyGenerator:
-    def __init__(self, llm_client=None, complex_llm_client=None, memory_engine=None): ...
-
-    def generate(self, unreplied: List[ChatMessage], all_messages: List[ChatMessage], is_group: bool = False, tick_id: int = 0) -> List[str]:
-        """生成回复内容，返回多条回复列表（最多3条）。"""
-```
-
-**内部实现（不推荐外部调用）**:
-```python
-class ReplyGenerator:
-    def _submit_to_judge(self, tick_id: int, replies: List[str], unreplied: List[ChatMessage], all_messages: List[ChatMessage], is_group: bool): ...
-    def _truncate_messages(self, messages: List[Dict]) -> List[Dict]: ...
-    def _parse_replies(self, text: str) -> List[str]: ...
-    def _load_skill_manifest(self) -> List[Dict[str, str]]: ...
-    def _load_skill_content(self, skill_name: str) -> str: ...
-    def _route_skills(self, user_text: str) -> List[str]: ...
-    def _load_skill_one_liners(self) -> str: ...
-    def _system_prompt(self) -> str: ...
-    def _build_tools_context(self, chat_name: str) -> str: ...
-    def _hermes_system_prompt(self) -> str: ...
-    @staticmethod
-    def _format_message_line(m: ChatMessage) -> str: ...
-    def _build_user_prompt(self, unreplied: List[ChatMessage], all_messages: List[ChatMessage], is_group: bool = False) -> str: ...
-    def _clean_reply(self, text: str) -> str: ...
-    def _fallback_reply(self, msg: ChatMessage) -> str: ...
-```
+旧生成器与旧工具缓存见[历史源码](../archive/README.md#rpa-c0)。
 
 ---
 
@@ -376,70 +347,6 @@ class ReplyPolicy:
 
     def should_reply(self, msg: ChatMessage, session: Any) -> bool:
         """代码层只做最基本的过滤（自己/系统消息不回复），其余交给 AI 自主决定。"""
-```
-
----
-
-### `src/reply/session_memory.py`
-
-**定位**: L4 跨 tick 短期记忆（工具缓存）
-
-**公共接口**:
-```python
-from dataclasses import dataclass, field
-from typing import Dict, List
-
-@dataclass
-class CachedToolResult:
-    tool_name: str
-    query: str
-    result: str
-    timestamp: float
-    ttl_seconds: int
-
-    @property
-    def expired(self) -> bool: ...
-    @property
-    def age_seconds(self) -> int: ...
-    @property
-    def remain_seconds(self) -> int: ...
-    def format_line(self) -> str: ...
-
-@dataclass
-class SessionSnapshot:
-    chat_name: str
-    is_group: bool = False
-    last_active: float = field(default_factory=time.time)
-    tool_cache: List[CachedToolResult] = field(default_factory=list)
-    bot_replies: List[str] = field(default_factory=list)
-
-    def add_tool_result(self, tool_name: str, query: str, result: str, ttl: int): ...
-    def get_valid_cache(self) -> List[CachedToolResult]: ...
-    def get_all_cache(self) -> List[CachedToolResult]: ...
-    def cleanup_expired(self): ...
-    def add_reply(self, reply: str): ...
-    def get_recent_replies(self, n: int = 5) -> List[str]: ...
-
-class SessionMemory:
-    DEFAULT_TTL = {
-        "web_search": 300,
-        "stock_query": 60,
-        "get_weather": 1800,
-        "search_memory": 600,
-        "get_current_time": 0,
-    }
-
-    def __init__(self): ...
-
-    def get_or_create(self, chat_name: str, is_group: bool = False) -> SessionSnapshot: ...
-
-    def add_tool_result(self, chat_name: str, tool_name: str, query: str, result: str): ...
-
-    def add_reply(self, chat_name: str, reply: str): ...
-
-    def get_cache_lines(self, chat_name: str, include_expired: bool = False) -> List[str]: ...
-
-    def cleanup_stale_sessions(self, max_idle_seconds: int = 3600): ...
 ```
 
 ---

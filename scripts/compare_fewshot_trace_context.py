@@ -585,9 +585,6 @@ def run_batch(payload):
 
     if payload.get("comparison") == "generation_model":
         output.mkdir(parents=True, exist_ok=False)
-        for name in ("current_c0.json", "current_judge.json"):
-            source = Path(__file__).resolve().parents[1] / "config" / name
-            (output / name).write_bytes(source.read_bytes())
         return replay_generation_models(payload, baseline, output, time.monotonic() + payload["total_seconds"])
     incoming = payload.get("comparison") == "incoming_turn"
     recalled_fit = payload.get("comparison") in ("recalled_fit", "recalled_wording")
@@ -599,7 +596,7 @@ def run_batch(payload):
                        "thinking": {"type": "disabled"}}
     if payload.get("selector_thinking") == "enabled":
         selector_config["thinking"] = {"type": "enabled", "budget_tokens": 1024}
-    manifest = {"baseline": str(batch), "case_ids": payload["case_ids"],
+    manifest = {"baseline": str(batch), "binding": baseline["binding"], "case_ids": payload["case_ids"],
         "variable": ("incoming_turn_v1 lexical recall; unchanged learned Top3 and full examples"
                      if incoming else "context_fit_v1 over original recall, with production identity and example instruction in selector input"
                      if payload.get("comparison") == "recalled_wording"
@@ -620,9 +617,6 @@ def run_batch(payload):
     if payload.get("selector_context_turns"):
         manifest.update(selector_context_turns=payload["selector_context_turns"],
             variable="selector current context tail only; same recall, complete examples, prompt and full generation context")
-    for name in ("current_c0.json", "current_judge.json"):
-        source = Path(__file__).resolve().parents[1] / "config" / name
-        (output / name).write_bytes(source.read_bytes())
     save(output / "manifest.json", manifest)
     started = time.monotonic()
     deadline = started + payload["total_seconds"]

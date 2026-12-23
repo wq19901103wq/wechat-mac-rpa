@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Tools 模块单元测试 —— ToolRegistry + builtin_tools + stock_tools"""
+"""Tools 模块单元测试 —— ToolRegistry + builtin_tools"""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
 from src.tools.builtin_tools import _browse_url, _get_current_time, _get_weather, _web_search, register_builtin_tools
-from src.tools.stock_tools import _fetch_stock, stock_query
 from src.tools.tool_registry import Tool, ToolRegistry, get_registry
 
 
@@ -149,78 +148,8 @@ class TestBuiltinTools:
             assert mock_get.call_args[0][0].startswith("https://")
 
     def test_register_builtin_tools(self):
-        register_builtin_tools()
-        reg2 = get_registry()
-        assert reg2.has("get_current_time")
-        assert reg2.has("get_weather")
-        assert reg2.has("web_search")
-        assert reg2.has("browse_url")
-        assert reg2.has("stock_query")
-
-
-class TestStockTools:
-    def test_fetch_stock_parses_response(self):
-        raw = 'v_sh600519="1~贵州茅台~600519~1800.00~1750.00~1760.00~~~~~~~~~10.00~0.50~10000~1000000~0.50~30~50~2024-01-15 15:00:00"'
-        with patch("src.tools.stock_tools.urllib.request.urlopen") as mock_open:
-            mock_resp = MagicMock()
-            mock_resp.read.return_value = raw.encode("gb2312")
-            mock_resp.__enter__.return_value = mock_resp
-            mock_open.return_value = mock_resp
-            result = _fetch_stock("sh600519")
-            assert "600519" in result
-            assert "贵州茅台" in result["600519"]["名称"]
-
-    def test_stock_query_empty_code(self):
-        result = stock_query("")
-        assert "请提供股票代码" in result
-
-    def test_stock_query_auto_prefix_sh(self):
-        raw = 'v_sh600519="1~贵州茅台~600519~1800~1750~1760~~~~~~~~~10~0.5~10000~1000000~0.5~30~50~2024-01-15 15:00:00"'
-        with patch("src.tools.stock_tools.urllib.request.urlopen") as mock_open:
-            mock_resp = MagicMock()
-            mock_resp.read.return_value = raw.encode("gb2312")
-            mock_resp.__enter__.return_value = mock_resp
-            mock_open.return_value = mock_resp
-            result = stock_query("600519")
-            assert "贵州茅台" in result
-
-    def test_stock_query_auto_prefix_sz(self):
-        raw = 'v_sz000001="1~平安银行~000001~10.00~9.80~9.90~~~~~~~~~0.10~1.00~10000~100000~0.10~5~10~2024-01-15 15:00:00"'
-        with patch("src.tools.stock_tools.urllib.request.urlopen") as mock_open:
-            mock_resp = MagicMock()
-            mock_resp.read.return_value = raw.encode("gb2312")
-            mock_resp.__enter__.return_value = mock_resp
-            mock_open.return_value = mock_resp
-            result = stock_query("000001")
-            assert "平安银行" in result
-
-    def test_stock_query_auto_prefix_hk(self):
-        raw = 'v_hk00700="1~腾讯控股~00700~400.00~390.00~395.00~~~~~~~~~5.00~1.20~10000~4000000~0.50~20~25~2024-01-15 16:00:00~Tencent~480~360~2024-01-15 16:00:00"'
-        with patch("src.tools.stock_tools.urllib.request.urlopen") as mock_open:
-            mock_resp = MagicMock()
-            mock_resp.read.return_value = raw.encode("gb2312")
-            mock_resp.__enter__.return_value = mock_resp
-            mock_open.return_value = mock_resp
-            result = stock_query("00700")
-            assert "腾讯控股" in result
-
-    def test_stock_query_us(self):
-        raw = 'v_usAAPL="1~苹果~AAPL~180.00~175.00~176.00~~~~~~~~~5.00~2.80~10000~1800000~0.50~25~30~2024-01-15 16:00:00"'
-        with patch("src.tools.stock_tools.urllib.request.urlopen") as mock_open:
-            mock_resp = MagicMock()
-            mock_resp.read.return_value = raw.encode("gb2312")
-            mock_resp.__enter__.return_value = mock_resp
-            mock_open.return_value = mock_resp
-            result = stock_query("AAPL")
-            assert "苹果" in result
-
-    def test_stock_query_multiple(self):
-        raw = 'v_sh600519="1~茅台~600519~1800~1750~1760~~~~~~~~~10~0.5~10000~1000000~0.5~30~50~2024-01-15 15:00:00";v_sz000001="1~平安~000001~10~9.8~9.9~~~~~~~~~0.1~1~10000~100000~0.1~5~10~2024-01-15 15:00:00"'
-        with patch("src.tools.stock_tools.urllib.request.urlopen") as mock_open:
-            mock_resp = MagicMock()
-            mock_resp.read.return_value = raw.encode("gb2312")
-            mock_resp.__enter__.return_value = mock_resp
-            mock_open.return_value = mock_resp
-            result = stock_query("sh600519,sz000001")
-            assert "茅台" in result
-            assert "平安" in result
+        registry = ToolRegistry()
+        register_builtin_tools(registry)
+        assert {tool["function"]["name"] for tool in registry.to_openai_schemas()} == {
+            "get_current_time", "get_weather", "web_search", "browse_url", "search_in_page",
+        }

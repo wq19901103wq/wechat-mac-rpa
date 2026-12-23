@@ -2,7 +2,7 @@
 
 First off, thanks for taking the time to contribute! 🎉
 
-See [AGENTS.md](AGENTS.md) for the project workflow and authorization to run tests. Use the [documentation index](docs/INDEX.md#maintenance) to find where to maintain project guidance.
+See the [documentation index](docs/INDEX.md#maintenance) for the project workflow and maintenance guides.
 
 ## Ways to Contribute
 
@@ -10,7 +10,6 @@ See [AGENTS.md](AGENTS.md) for the project workflow and authorization to run tes
 - 💡 **Suggest features** — Share your ideas in Discussions or Issues
 - 📝 **Improve documentation** — Fix typos, add examples, translate docs
 - 🔧 **Submit code** — Fix bugs, add features, improve performance
-- 🎯 **Add Skills** — Write new Markdown skill cards for new use cases
 - ⭐ **Star the repo** — Help others discover the project
 
 ## Getting Started
@@ -48,29 +47,11 @@ cp .env.example .env
 - Keep functions focused — single responsibility
 - Add docstrings for complex logic
 
-## Writing Skills
+## Where to make changes
 
-Skills are Markdown files in `skills/`. Each skill card should include:
+This repository handles WeChat automation, local message storage, calls to Digital Human and delivery confirmation. Use synthetic data for public tests. Keep personal chat examples, prompts and credentials outside Git.
 
-```markdown
----
-name: your_skill_name
-triggers:
-  - keyword1
-  - keyword2
----
-
-# Skill Title
-
-## When to use this skill
-Describe the trigger conditions.
-
-## Control flow
-Step-by-step instructions for the bot.
-
-## Output rules
-How the bot should format its response.
-```
+Contribute generation, example retrieval, review and evaluation changes to [Digital Human](https://github.com/wq19901103wq/digital-human). See the [integration guide](docs/03-guides/DIGITAL_HUMAN_DRAFT.md) for the boundary between the two projects. The [archive](docs/archive/README.md#rpa-c0) explains how to retrieve the earlier RPA experiments.
 
 ## Pull Request Guidelines
 

@@ -7,7 +7,7 @@ import pytest
 
 from src.capture.window_capture import WeChatNotReadyError
 from src.models.base import ChatMessage, SenderType
-from src.reply.generator import ReplyGenerator
+from src.reply.digital_human import messages_input
 
 
 class TestVideoMessageHandling:
@@ -36,7 +36,7 @@ class TestVideoMessageHandling:
         assert result[0].image_text == "聊聊北外滩板块我的分析\n陆家嘴2.0\n谈老师谈豪宅"
 
     def test_video_message_format_in_prompt(self):
-        """ReplyGenerator._format_message_line 应正确格式化 video 类型"""
+        """视频描述和识别文字应进入 DH 上下文"""
         msg = ChatMessage(
             text="",
             sender="示例用户午",
@@ -46,7 +46,8 @@ class TestVideoMessageHandling:
             image_description="视频缩略图描述",
             image_text="视频上的文字",
         )
-        line = ReplyGenerator._format_message_line(msg)
+        msg.observed_at = 100
+        line = messages_input([msg], is_group=True)["context"][0]["text"]
         assert "[视频]" in line
         assert "视频缩略图描述" in line
         assert "视频上的文字" in line
@@ -62,8 +63,9 @@ class TestVideoMessageHandling:
             image_description="描述",
             image_text="",
         )
-        line = ReplyGenerator._format_message_line(msg)
-        assert "[视频] 描述" in line
+        msg.observed_at = 100
+        line = messages_input([msg], is_group=True)["context"][0]["text"]
+        assert line == "[视频]\n描述：描述"
 
 
 class TestLoginRecoveryPropagation:

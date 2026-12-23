@@ -17,6 +17,21 @@
 | 微信布局和历史数据库访问 | [布局研究](deprecated/WECHAT_LAYOUT_RESEARCH.md) · [数据库密钥笔记](deprecated/GET_DB_KEY.md) · [提取指南](deprecated/KEY_EXTRACTION_GUIDE.md) · [手工提取](deprecated/MANUAL_KEY_EXTRACTION.md) |
 | 项目、结构与代码评审 | [四月项目评审](deprecated/PROJECT_REVIEW_2026-04-19.md) · [项目审计](../05-meta/PROJECT_AUDIT_20260504.md) · [五月结构评审](reviews/STRUCTURE_REVIEW_2026-05-05.md) · [五月代码评审](reviews/CODE_REVIEW_2026-05-05.md) · [六月代码评审](../05-meta/CODE_REVIEW_20260605.md) |
 
+<a id="rpa-c0"></a>
+## 取回旧版 C0、Skill 与实验脚本
+
+[清理前的 RPA 源码](https://github.com/wq19901103wq/wechat-mac-rpa/tree/d00e4c1fe4c7409a20902cd813b7317cf5bb6c0e)包含旧生成器、Skill 路由、ReAct、自我修正、旧 few-shot 与 Judge 实验，以及 3D 打印、智能家居、股票工具和 Mem0 参考代码。可在 RPA 仓库根目录执行以下命令，将源码检出到独立目录，保留当前工作区和 Bot 选择。
+
+```sh
+git worktree add --detach ../wechat-mac-rpa-c0 d00e4c1fe4c7409a20902cd813b7317cf5bb6c0e
+```
+
+这个提交用于找回代码。复现某轮结果时，按当轮清单核对实际提交、依赖、模型版本、题集与输入摘要。私人材料、密钥和实验产物需从本机原有归档读取。若缺少材料，保留缺项记录。旧实验的 [C0 配置](https://github.com/wq19901103wq/wechat-mac-rpa/blob/d00e4c1fe4c7409a20902cd813b7317cf5bb6c0e/config/current_c0.json)和 [Judge 配置](https://github.com/wq19901103wq/wechat-mac-rpa/blob/d00e4c1fe4c7409a20902cd813b7317cf5bb6c0e/config/current_judge.json)仅用于对应历史流程。
+
+本机若另有依赖旧模块的私有脚本或测试，请在旧版工作区配合原有材料运行。验证新版时按 [CI](../../.github/workflows/ci.yml) 在干净的检出目录运行公开测试。
+
+新实验请从 [Digital Human](https://github.com/wq19901103wq/digital-human) 和[现行 SOP](../03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop)进入。当前 RPA 的[草稿与审核回放](../03-guides/RPA_OFFLINE_EXPERIMENTS.md#review)继续使用 DH。
+
 <a id="historical-benchmarks"></a>
 ## 早期测试与 Benchmark
 
