@@ -4,11 +4,28 @@
 [![CodeQL](https://github.com/wq19901103wq/wechat-mac-rpa/actions/workflows/codeql.yml/badge.svg)](https://github.com/wq19901103wq/wechat-mac-rpa/actions/workflows/codeql.yml)
 [![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**中文** · [English](README_EN.md) · [系统架构](#系统架构) · [使用文档](docs/INDEX.md) · [故障排查](docs/04-troubleshooting/INDEX.md#symptoms)
+**中文** · [English](README_EN.md) · [快速开始](#快速开始) · [系统架构](#系统架构) · [使用文档](docs/INDEX.md) · [故障排查](docs/04-troubleshooting/INDEX.md#symptoms)
 
 在 Mac 上通过微信窗口读取消息、生成草稿，并按你设置的范围自动回复。RPA 发送前核对聊天名称，发送后通过新出现的本人消息气泡确认结果。
 
 **想让回复更像你？** [Digital Human（DH）](https://github.com/wq19901103wq/digital-human) 可以从你提供的历史对话里选出相似场景，参考当时的接话方式起草回复。先用[合成对话演示](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#dh-demo)看完整流程，无需登录微信、提供私人记录或填写 API 密钥。演示使用模拟模型响应。
+
+## 总览：五层认知闭环
+
+**感知 → 推理 → 行动**完成一次回复，**记忆**把多轮观察连起来，**数据飞轮**让一次失误可以回放、比较和修正。
+
+```mermaid
+flowchart LR
+    P["感知层<br/>截图、OCR 与布局"] -->|消息和会话| R["推理层<br/>RPA 决策、DH 生成与审核"]
+    R -->|获准发送的草稿| A["行动层<br/>核对会话、输入与提交"]
+    A -->|下一轮观察发送结果| P
+    P -->|合并消息、确认新气泡| M["记忆层<br/>聊天历史与回复状态"]
+    M -->|上文和待回复消息| R
+    M -.->|选取回放样本| D["数据飞轮<br/>离线回放、Gen 与 Judge 对照"]
+    D -.->|验收并采用新版本| R
+```
+
+例如，按下回车后微信迟迟没有显示新气泡。Bot 先记录「待确认」，后续轮询看到匹配的本人新消息才确认发出。排查时可以沿着同一轮的截图、草稿、审核和提交记录，定位回复停在哪一步。图中的虚线是离线迭代，线上每次发送都沿用已选版本。
 
 ## 选择使用方式
 
@@ -41,7 +58,7 @@ python3.10 -m venv .venv
 ### 配置微信读取和数字人
 
 1. 在 RPA 仓库根目录运行 `cp -n .env.example .env`，按[示例](.env.example)填写截图识别用的 `DASHSCOPE_API_KEY`。只采集时，接下来直接看[单次采集命令](docs/wechat-reader.md#独立采集)。
-2. 需要草稿或自动回复时，按 [DH 快速开始](https://github.com/wq19901103wq/digital-human#快速开始)单独安装 DH 依赖，配置模型并准备带生产生成器的实例。示例使用相邻的 `../digital-human`。RPA 随库固定的子模块提供共用工具，不含你的实例。
+2. 需要草稿或自动回复时，在相邻的 `../digital-human` 中[单独安装依赖](https://github.com/wq19901103wq/digital-human/blob/main/docs/OPERATIONS.md#先验证框架)，再[配置模型并连接实例](https://github.com/wq19901103wq/digital-human/blob/main/docs/OPERATIONS.md#连接一个实例)。实例需要已有生产生成器。RPA 随库固定的子模块提供共用工具，不含你的实例。
 3. 运行 `cp -n config/digital_human.json.example config/digital_human.json`，把 `YOUR_INSTANCE` 换成实例名，核对源码、实例目录和 DH 环境文件的路径。相对路径从 RPA 根目录计算。详见[配置字段](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#本机配置)。
 
 ### 生成一条草稿
@@ -69,7 +86,7 @@ WECHAT_SILENT_MODE=1 SILENT_WHITELIST="" .venv/bin/python run_bot.py
 <a id="一条消息如何变成回复"></a>
 ## 系统架构
 
-微信窗口会变，模型生成回复也需要时间。最容易出错的地方是把一次截图、一次生成和一次按键当成同一件事。这里把它们分开处理。[wechat-reader](https://github.com/wq19901103wq/wechat-reader) 保存看到的消息，[RPA 主循环](src/bot/wechat_bot.py) 维护待回复状态，DH 负责起草和审核。发送后还要用下一次看到的画面核对结果。
+每轮 [Tick](src/bot/wechat_bot.py) 从观察微信窗口开始。[wechat-reader](https://github.com/wq19901103wq/wechat-reader) 读取画面，RPA 合并消息、核对上次的发送结果，再决定哪些新消息需要交给 DH 起草和审核。
 
 ### 一条回复经过哪些步骤
 
@@ -96,15 +113,30 @@ flowchart TD
 
 图中展示放行条件。开启并行审核和提前审核时，初审和复审可与信息核对同时开始。改稿后需要重新审核。主动空回复和明确拦截记为已处理，请求失败则保留待回复状态。详见 [DH 审核流程](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#review-stages)。
 
-### 截图识别
+<a id="截图识别"></a>
+### 感知层：把像素变成结构化数据
 
 [BotPerceptionPipeline](src/perception/bot_pipeline.py) 使用共用读取库判断画面变化。需要云端识别时，同一张截图交给本地布局解析和 `qwen3.7-flash` 并行处理。云端失败时本轮停止操作，下一轮再试。截图消息采用首次观察时间，微信原始发送时间可能更早。
 
-静止画面也有定时复查。Bot 与独立采集器各有缓存，未打开聊天时的本地等待仅适用于独立采集器。刷新条件和成本排查见[截图识别用量](docs/wechat-reader.md#静止画面与云端识别用量)。
+```mermaid
+flowchart TD
+    C[窗口截图] --> H[比较整图哈希和消息区、列表区的像素差异]
+    H --> Q{首次读取、明显变化或到期复查？}
+    Q -->|否| L[复用会话和列表，不重复上报消息]
+    Q -->|是| V[本地 OCR 与布局解析]
+    Q -->|是| W[云端识别消息和会话]
+    V --> B[按会话名合并同一帧的结果]
+    W -->|成功| B
+    W -->|失败| F[保留上次成功的比较基线，下一轮重试]
+    B --> O[PerceptionResult · 消息、未读与坐标]
+```
+
+Bot 与独立采集器各有缓存，未打开聊天时的本地等待仅适用于独立采集器。刷新条件和成本排查见[截图识别用量](docs/wechat-reader.md#静止画面与云端识别用量)。
 
 聊天列表里，云端返回的顺序可能与屏幕不同。Bot 用本地布局确定点击坐标，先匹配完整会话名，再匹配带省略号的名称。只有两边都能唯一对应时才合并。云端漏报未读数时保留当前画面的本地角标，识别红点时检查整块红色区域的大小，避免把红色头像当成未读。
 
-### 回复与审核
+<a id="回复与审核"></a>
+### 推理层：回复决策、生成与审核
 
 群聊和私聊共用 [DH 桥接](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。RPA 保留原始记录，排除系统通知后把待回复消息和上下文交给 DH。[DH Review](https://github.com/wq19901103wq/digital-human/tree/main/src/review) 负责信息核对和发送双审。要确认实际加载的提示词，见[调用来源](docs/03-guides/PROMPT_SPEC.md)。离线 Judge 负责评分，不参与微信发送决策。
 
@@ -135,7 +167,8 @@ graph LR
 
 [MessageSender](src/action/message_sender.py) 完成键盘操作后，仍可能因为网络或界面变化看不到新气泡。排查时可从[发送确认记录](docs/04-troubleshooting/TROUBLESHOOTING.md#no-send)区分卡在提交前还是提交后。
 
-### 数字人开发与评测
+<a id="数字人开发与评测"></a>
+### 数据飞轮设计
 
 在 DH 中，[Gen](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) 负责生成候选回复，[Judge](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) 负责盲测区分真人与模型回复。比较生成方案时固定 Judge，比较评分方案时固定生成器。[DH 实验目录](https://github.com/wq19901103wq/digital-human/tree/main/scripts/experiments) 包含样本清理、训练和对照实验。也可从 [RPA 回放记录](docs/INDEX.md#iteration-history) 追溯实验。旧版 C0、Skill 和工具见[历史源码与复现方法](docs/archive/README.md#rpa-c0)。
 

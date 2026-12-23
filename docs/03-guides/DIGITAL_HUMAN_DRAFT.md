@@ -15,7 +15,7 @@ python3 -m venv .venv
 .venv/bin/python scripts/offline_demo.py --output runs/demo
 ```
 
-打开 `runs/demo/verification.json`，确认 `training` 和 `evaluation` 都是 `finished`，`external_model_requests` 为 `0`。再次运行时请指定新的空目录。演示只验证流程。要使用真实模型和自己的实例，继续看 [DH 快速开始](https://github.com/wq19901103wq/digital-human#快速开始)和[数据边界](https://github.com/wq19901103wq/digital-human/blob/main/docs/DATA_BOUNDARIES.md)。
+打开 `runs/demo/verification.json`，确认 `training` 和 `evaluation` 都是 `finished`，`external_model_requests` 为 `0`。再次运行时请指定新的空目录。演示只验证流程。要使用真实模型和自己的实例，继续看 [DH 实例配置](https://github.com/wq19901103wq/digital-human/blob/main/docs/OPERATIONS.md#连接一个实例)和[数据边界](https://github.com/wq19901103wq/digital-human/blob/main/docs/DATA_BOUNDARIES.md)。
 
 ## 源码依赖
 

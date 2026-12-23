@@ -4,11 +4,28 @@
 [![CodeQL](https://github.com/wq19901103wq/wechat-mac-rpa/actions/workflows/codeql.yml/badge.svg)](https://github.com/wq19901103wq/wechat-mac-rpa/actions/workflows/codeql.yml)
 [![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[中文](README.md) · **English** · [Architecture](#system-architecture) · [Guides](docs/INDEX.md) · [Troubleshooting](docs/04-troubleshooting/INDEX.md#symptoms)
+[中文](README.md) · **English** · [Quick start](#quick-start) · [Architecture](#system-architecture) · [Guides](docs/INDEX.md) · [Troubleshooting](docs/04-troubleshooting/INDEX.md#symptoms)
 
 Read WeChat conversations on macOS, preview a draft, or let the bot reply to selected chats. The bot checks the chat title before sending and looks for a new outgoing message bubble afterward to confirm the send in the WeChat window.
 
 **Want replies that sound like you?** [Digital Human (DH)](https://github.com/wq19901103wq/digital-human) can select examples from your own conversations and use them to draft replies. Its [offline demo](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#dh-demo) uses synthetic chats and simulated model responses. You can try it without a WeChat account, private data or API keys.
+
+## Overview of the five layers
+
+**Perception, reasoning and action** handle a single reply. **Memory** connects observations across polls. **Offline evaluation** lets developers replay a mistake and compare possible fixes.
+
+```mermaid
+flowchart LR
+    P["Perception<br/>Screenshot, OCR and layout"] -->|Messages and chat| R["Reasoning<br/>RPA selects, DH drafts and reviews"]
+    R -->|Approved draft| A["Action<br/>Check chat, paste and submit"]
+    A -->|Observe the result on a later poll| P
+    P -->|Merge messages and match new bubbles| M["Memory<br/>Chat history and reply state"]
+    M -->|Context and pending messages| R
+    M -.->|Select replay samples| D["Offline evaluation<br/>Replay and Gen or Judge comparisons"]
+    D -.->|Test and adopt a version| R
+```
+
+Suppose the bot presses Return but WeChat takes a few seconds to show the outgoing bubble. The reply stays pending until a later poll finds a matching new message from the sender. The screenshot, draft, reviews and submission log for that poll help trace where a reply stalled. The dashed lines show how offline experiments feed back into the selected version.
 
 ## Choose a mode
 
@@ -41,7 +58,7 @@ Sign in to WeChat for Mac and keep the desktop session active. In System Setting
 ### Configure the reader and DH
 
 1. Run `cp -n .env.example .env` from the RPA root. Set `DASHSCOPE_API_KEY` for screenshot recognition using the [example](.env.example). For collection alone, continue to the [reader commands](docs/wechat-reader.md#独立采集).
-2. For drafts and automatic replies, follow the [DH quick start](https://github.com/wq19901103wq/digital-human#快速开始). Install DH in its own environment, configure a model and prepare an instance with a production generator. The example uses a sibling checkout at `../digital-human`. The pinned submodule supplies shared tools. Your instance data stays separate.
+2. For drafts and automatic replies, [install DH dependencies](https://github.com/wq19901103wq/digital-human/blob/main/docs/OPERATIONS.md#先验证框架) in a sibling checkout at `../digital-human`, then [configure a model and connect an instance](https://github.com/wq19901103wq/digital-human/blob/main/docs/OPERATIONS.md#连接一个实例) with a production generator. The pinned submodule supplies shared tools. Your instance data stays separate.
 3. Run `cp -n config/digital_human.json.example config/digital_human.json`. Replace `YOUR_INSTANCE` and check the repository, instance root and DH environment file paths. Relative paths start at the RPA root. See the [configuration guide](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#本机配置).
 
 ### Preview a draft
@@ -68,7 +85,7 @@ Silent mode still reads the screen and marks skipped messages as handled. The bo
 
 ## System architecture
 
-The active chat can change while a model drafts a reply. [wechat-reader](https://github.com/wq19901103wq/wechat-reader) records the messages it sees, the [RPA loop](src/bot/wechat_bot.py) tracks which ones still need a reply, and DH drafts and reviews the text. A later screenshot provides the evidence that the reply appeared in the intended chat.
+Each [tick](src/bot/wechat_bot.py) starts with [wechat-reader](https://github.com/wq19901103wq/wechat-reader) reading the window. RPA merges messages and checks for the result of earlier sends before choosing which messages to pass to DH for drafting and review.
 
 ### How a reply reaches WeChat
 
@@ -99,7 +116,20 @@ The diagram shows the release conditions. With parallel and early review enabled
 
 [BotPerceptionPipeline](src/perception/bot_pipeline.py) uses the shared reader to detect screen changes. When cloud recognition is needed, local layout parsing and `qwen3.7-flash` process the same screenshot in parallel. A cloud failure stops actions for that poll. The next poll retries. Screenshot messages use the first observation time, which may be later than the original WeChat send time.
 
-Quiet screens are also checked periodically. The bot and standalone collector keep separate caches. The local wait for an unopened chat applies only to the collector. See [refresh rules and recognition costs](docs/wechat-reader.md#静止画面与云端识别用量).
+```mermaid
+flowchart TD
+    C[Screenshot] --> H[Compare image hashes and pixel changes in messages and the chat list]
+    H --> Q{First read, significant change or refresh due?}
+    Q -->|No| L[Reuse chat and list without reporting messages again]
+    Q -->|Yes| V[Local OCR and layout]
+    Q -->|Yes| W[Cloud recognition of chats and messages]
+    V --> B[Match results by chat name within the same frame]
+    W -->|Success| B
+    W -->|Failure| F[Keep the last successful frame and retry next poll]
+    B --> O[PerceptionResult · Messages, unread badges and coordinates]
+```
+
+The bot and standalone collector keep separate caches. The local wait for an unopened chat applies only to the collector. See [refresh rules and recognition costs](docs/wechat-reader.md#静止画面与云端识别用量).
 
 Cloud results can list chats in a different order from the screen. The bot takes click coordinates from the local layout, matches full names before names truncated with an ellipsis, and combines rows only when each side has a unique match. If cloud recognition misses an unread count, the bot keeps the badge from the current frame. It checks the full size of a red region to distinguish a small dot from a red avatar.
 
