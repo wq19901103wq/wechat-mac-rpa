@@ -225,6 +225,7 @@ def batch_review_fixture(batch, case_id):
     state = SimpleNamespace(
         review_prompt=(batch / "prompts/online_information_review.md").read_text(),
         people_material=strip_ids(data.get("people_background", [])),
+        self_profile_material=strip_ids(data.get("self_profile", [])), retry_information=None,
         speaker_identity=data.get("speaker_identity", {}),
         information_preparation=data["information_preparation"], information_reviews=[],
         policy={"web_enabled": data["web_enabled"]}, check=lambda: None,

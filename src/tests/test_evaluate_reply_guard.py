@@ -1,11 +1,29 @@
 import argparse
 import json
+import shutil
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from scripts import evaluate_reply_guard as evaluation
+from src.reply.dh_review import default_repository
+
+
+def test_review_is_loaded_as_one_package_per_checkout(tmp_path):
+    source = default_repository()
+    with pytest.raises(ImportError, match='src.review'):
+        evaluation.load_review(tmp_path)
+    for folder in ('src/review', 'prompts/review'):
+        shutil.copytree(source / folder, tmp_path / folder, ignore=shutil.ignore_patterns('__pycache__'))
+    copy = evaluation.load_review(tmp_path)
+    assert copy is evaluation.load_review(str(tmp_path))
+    assert copy is not evaluation.load_review(source)
+    assert Path(copy.information.__file__).parent == tmp_path.resolve() / 'src/review'
+    assert Path(copy.replies.__file__).parent == tmp_path.resolve() / 'src/review'
+    assert copy.INFORMATION_PROMPT.parent == tmp_path.resolve() / 'prompts/review'
+    assert copy.shared_review_prompt() == evaluation.load_review(source).shared_review_prompt()
 
 
 @pytest.fixture
@@ -30,7 +48,7 @@ def experiment(tmp_path):
                               primary_prompt=None, context_prompt=None, verify_prompt=None,
                               compare_context_prompt=context, case_id=None)
     args.output.mkdir()
-    cfg = dict(repository=tmp_path, settings_file=settings, instances_root=tmp_path / 'instances',
+    cfg = dict(repository=default_repository(), settings_file=settings, instances_root=tmp_path / 'instances',
                instance='test', review_client='group')
     verdict = dict(decision='allow', issues=[], seconds=3.0,
                    context_review=dict(seconds=1.0, raw='context'),
@@ -170,7 +188,7 @@ def test_prefix_comparison_changes_only_option_and_resumes_missing_arm(experimen
     snapshot = json.loads((args.output / 'config.json').read_text())
     assert snapshot['comparison'][option] == dict(baseline=False, candidate=True)
     if option == 'shared_prefix':
-        assert (args.output / 'reply_review_shared_candidate.md').read_text() == evaluation.shared_review_prompt()
+        assert (args.output / 'reply_review_shared_candidate.md').read_text() == evaluation.load_review(cfg['repository']).shared_review_prompt()
     path = args.output / 'results.jsonl'
     path.write_text('\n'.join(path.read_text().splitlines()[:3]) + '\n')
     runtime.call.reset_mock()

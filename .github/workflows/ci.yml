@@ -55,11 +55,9 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE/third_party/digital-human:$PYTHONPATH" python3 -m pytest src/tests -v \
             --ignore=src/tests/test_admin_reply_ab_plan.py \
             --ignore=src/tests/test_adversarial_stage2_holdout.py \
-            --ignore=src/tests/test_ai_exposure_guard.py \
             --ignore=src/tests/test_c0_factory.py \
             --ignore=src/tests/test_canonical_iteration.py \
             --ignore=src/tests/test_evaluate_few_shot_ranker.py \
-            --ignore=src/tests/test_evaluate_reply_guard.py \
             --ignore=src/tests/test_group_chat_judge_review.py \
             --ignore=src/tests/test_human_ai_judge.py \
             --ignore=src/tests/test_human_ai_judge_benchmark_v2_runner.py \

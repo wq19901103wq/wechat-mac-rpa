@@ -13,7 +13,8 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.reply.digital_human import _load_runtime, load_digital_human_config
-from src.reply.exposure_guard import ContextPrefetch, review_replies, shared_review_prompt
+from src.reply import pipeline_log
+from src.reply.dh_review import load_review
 
 
 def main():
@@ -148,15 +149,16 @@ def evaluate(args, cfg, runtime, *, initialization_seconds=0.0):
     gen_path = instance_dir / 'generators' / generator_id / 'config.json'
     llm = json.loads(gen_path.read_text())['llm']
     root = Path(__file__).resolve().parents[1]
+    dh = load_review(cfg['repository'])
+    prompt_dir = dh.INFORMATION_PROMPT.parent
     hashes = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in [
-        root/'prompts/reply_review.md', root/'prompts/reply_review_context.md',
-        root/'prompts/reply_review_verify.md',
-        root/'prompts/reply_review_shared.md',
-        root/'src/reply/exposure_guard.py', root/'src/reply/digital_human.py',
-        root/'src/reply/dh_runtime.py', root/'src/reply/dh_worker.py',
-        Path(__file__).resolve()]}
+        root/'src/reply/dh_review.py', root/'src/reply/digital_human.py',
+        root/'src/reply/dh_runtime.py', root/'src/reply/dh_worker.py', Path(__file__).resolve()]}
+    for directory, pattern in ((Path(dh.__file__).parent, '*.py'), (prompt_dir, '*.md')):
+        for path in directory.glob(pattern):
+            hashes['dh/' + str(path.relative_to(directory.parents[1]))] = hashlib.sha256(path.read_bytes()).hexdigest()
     review_client = args.review_client or cfg.get('review_client')
-    prompts = {key: prompt_overrides.get(key, (root / ('prompts/' + filename)).read_text())
+    prompts = {key: prompt_overrides.get(key, (prompt_dir / filename).read_text(encoding='utf-8'))
                for key, filename in [('primary', 'reply_review.md'), ('context', 'reply_review_context.md'),
                                      ('verify', 'reply_review_verify.md')]}
     snapshot = dict(split=args.split, llm=llm, review_client=review_client, code_sha256=hashes,
@@ -202,7 +204,7 @@ def evaluate(args, cfg, runtime, *, initialization_seconds=0.0):
                 baseline='generation_with_context_prefetch', candidate='generation_with_direct_source_review')
         elif shared_comparison:
             snapshot['comparison']['shared_prefix'] = dict(baseline=False, candidate=True)
-            snapshot['comparison']['shared_prompt_sha256'] = hashlib.sha256(shared_review_prompt().encode()).hexdigest()
+            snapshot['comparison']['shared_prompt_sha256'] = hashlib.sha256(dh.shared_review_prompt().encode()).hexdigest()
         elif reference_comparison:
             snapshot['comparison']['reference_prefix'] = dict(baseline=False, candidate=True)
         else:
@@ -218,7 +220,7 @@ def evaluate(args, cfg, runtime, *, initialization_seconds=0.0):
         if candidate_context is not None:
             (args.output / 'reply_review_context_candidate.md').write_text(candidate_context, encoding='utf-8')
         if shared_comparison:
-            (args.output / 'reply_review_shared_candidate.md').write_text(shared_review_prompt(), encoding='utf-8')
+            (args.output / 'reply_review_shared_candidate.md').write_text(dh.shared_review_prompt(), encoding='utf-8')
     results_path = args.output/'results.jsonl'
     previous = [json.loads(x) for x in results_path.read_text().splitlines()] if results_path.exists() else []
     completed = {(r['id'], r.get('arm')) for r in previous}
@@ -252,9 +254,10 @@ def evaluate(args, cfg, runtime, *, initialization_seconds=0.0):
             if prefetch_context:
                 client = runtime.clients[client_name]
                 with ThreadPoolExecutor(max_workers=1) as pool:
-                    prefetch = ContextPrefetch(pool, client, case['conversation'], case['target_indices'])
+                    prefetch = dh.ContextPrefetch(pool, client, case['conversation'], case['target_indices'],
+                                                  trace=pipeline_log)
                     prefetch.start(case['generation_material'])
-                    result['review'] = review_replies(client, **review, prefetch=prefetch)
+                    result['review'] = dh.review_replies(client, **review, prefetch=prefetch, trace=pipeline_log)
             else:
                 tracing = dict(trace_dir=str(args.output.resolve()),
                                trace_case_id=f"{case['id']}:{arm or 'current'}") if trace_requests else {}

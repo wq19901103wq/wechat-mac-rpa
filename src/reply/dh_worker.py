@@ -18,9 +18,8 @@ from dotenv import load_dotenv
 
 import dh_profile
 import pipeline_log
-from exposure_guard import ContextPrefetch, ReviewPrefetch, _RecordingClient, capture_generation, review_replies
+from exposure_guard import _RecordingClient, capture_generation
 from sent_ledger import SentReplyLedger
-from online_lookup import OnlineLookupBackground
 
 
 def emit(value):
@@ -143,6 +142,8 @@ def main():
         sys.path.insert(0, str(args.repository.resolve()))
         with redirect_stdout(sys.stderr):
             from src.generator.draft import DraftRuntime
+            from src.review import ContextPrefetch, ReviewPrefetch, review_replies
+            from online_lookup import OnlineLookupBackground
             options = {}
             if args.generator is not None:
                 options['generator_ref'] = args.generator
@@ -207,11 +208,11 @@ def main():
                                     and request["request"]["input"].get("kind") == "observed"
                                     and all(task.done() for task in outstanding)):
                                 candidate = ReviewPrefetch(pool, runtime.generator._llm[review["client"]],
-                                    request["request"]["input"], review["target_indices"])
+                                    request["request"]["input"], review["target_indices"], trace=pipeline_log)
                                 lookup.start_review = candidate.start
                         elif review is not None and (active is None or active.future is None or active.future.done()):
                             pending = active = ContextPrefetch(pool, runtime.generator._llm[review["client"]],
-                                request["request"]["input"], review["target_indices"])
+                                request["request"]["input"], review["target_indices"], trace=pipeline_log)
                         dh_profile.begin(request["request"]["request_id"])
                         try:
                             if lookup is not None and "draft_deadline" in request and not request.get("trace_dir"):
@@ -268,7 +269,8 @@ def main():
                         with request_trace(request.get("trace_dir"), runtime,
                                 dict(request_id=request.get("trace_case_id", request["id"]),
                                      review=request["review"]), kind="review") as trace_ref:
-                            result = review_replies(client, **request["review"], prefetch=prefetch, **review_options)
+                            result = review_replies(client, **request["review"], prefetch=prefetch,
+                                                    trace=pipeline_log, **review_options)
                         if trace_ref is not None:
                             result["trace_ref"] = trace_ref
                         if request.get("review_model_config") is not None:

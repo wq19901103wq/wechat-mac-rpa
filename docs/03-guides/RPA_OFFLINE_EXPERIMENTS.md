@@ -121,12 +121,14 @@ Luna 隐去版本、参考答案和另一方分数后盲评整稿。记录 judge
 <a id="review"></a>
 ## 审核与评分的调用边界
 
+[固定草稿审核回放](../../scripts/evaluate_reply_guard.py)与微信调用同一 DH 仓库的 `src.review` 和 `prompts/review/`。回放快照记录实际使用的源码和提示词摘要。历史任务的显式提示词覆盖继续生效，旧存档用原版本回放。
+
 [正式 A/B](../../data/reply-quality-20261124/rpa-g0245-formal/compare.py) 和[新建共享测速](../../scripts/rpa_speed/benchmark.py) 都在基线和实验两侧启用直评。非空草稿直接交给 Judge，跳过发送初审和复审。历史测速任务续跑从原目录的 `start.json` 读取 `direct_score`。
 
 | 日志字段或配置 | 作用与当前路径 |
 | --- | --- |
-| `review.primary`、`review.verify` | [发送初审和复审](../../src/reply/exposure_guard.py) 用于决定草稿能否发送。历史离线日志里的 `blocked` 可能出自这两个步骤，已有非空草稿可走正式补分入口。 |
-| `information_review` | [生成内的信息核对](../../src/reply/online_lookup.py) 判断草稿是否误用了已知信息、重复追问或只复述了上文，可以让生成器纠正草稿。适用的题目在生成阶段保留此步骤。审核按[用户确认的边界](reply-quality/REVIEW_BOUNDARIES.md#b01)处理，缺记录或来源本身应放行。 |
+| `review.primary`、`review.verify` | DH 的 `review_replies` 负责发送初审和复审，用于决定草稿能否发送。历史离线日志里的 `blocked` 可能出自这两个步骤，已有非空草稿可走正式补分入口。 |
+| `information_review` | [生成适配器](../../src/reply/online_lookup.py) 调用 DH 的 `review_information` 判断草稿是否误用了已知信息、重复追问或只复述了上文，可以让生成器纠正草稿。适用的题目在生成阶段保留此步骤。审核按[用户确认的边界](reply-quality/REVIEW_BOUNDARIES.md#b01)处理，缺记录或来源本身应放行。 |
 | `worker.score` | Judge 为最终草稿产出真人／AI 判定。脚本核对 Judge 版本、配置和返回值，只把有有效判定的题记为 `scored`。 |
 | `start.json`、`binding.json` | 续跑用样本、版本和原运行设置对应已保存结果，防止两版或不同评分路径的结果混用。 |
 
