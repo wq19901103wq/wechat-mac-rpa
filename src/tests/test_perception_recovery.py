@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 from PIL import Image, ImageDraw
+from wechat_reader.capture.window_capture import CaptureValidationError
 
 from src.layout.layout_parser import UILayout
 from src.layout.profile import PROFILE_WECHAT_MAC_1760X1280
@@ -38,6 +39,16 @@ def scene(tmp_path, monkeypatch):
     pipeline._run_local_pipeline = Mock(return_value=layout([row()]))
     pipeline._run_api_pipeline = Mock(return_value=response())
     return pipeline, capture, clock
+
+
+def test_invalid_capture_skips_cloud_and_forces_fresh_read_after_recovery(scene):
+    pipeline, capture, _ = scene
+    pipeline.capture.capture.side_effect = [capture, CaptureValidationError("blank"), capture]
+    assert pipeline.perceive() is not None
+    assert pipeline.perceive() is None
+    assert pipeline._run_api_pipeline.call_count == 1
+    assert pipeline.perceive() is not None
+    assert pipeline._run_api_pipeline.call_count == 2
 
 
 @pytest.mark.parametrize("local_unread,api_unread,expected", [

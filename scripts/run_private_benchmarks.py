@@ -10,6 +10,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from wechat_reader.perception import DEFAULT_OCR_MODEL  # noqa: E402
+
 from src.benchmarks.private_runner import (  # noqa: E402
     PRIVATE_ROOT,
     run_private_benchmarks,
@@ -80,7 +82,7 @@ def main() -> None:
         default="none",
         help="显式刷新指定 API 缓存；默认只读现有缓存",
     )
-    parser.add_argument("--ocr-model", default="qwen3.6-flash")
+    parser.add_argument("--ocr-model", default=DEFAULT_OCR_MODEL)
     parser.add_argument("--judge-runs", type=int, default=3)
     parser.add_argument("--candidate-limit", type=int, default=50)
     parser.add_argument(

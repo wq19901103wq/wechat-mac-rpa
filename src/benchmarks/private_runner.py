@@ -13,6 +13,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from wechat_reader.perception import DEFAULT_OCR_MODEL
+
 from src.benchmarks.ocr_quality import build_summary, load_cases, run_benchmark
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -55,7 +57,7 @@ def _git_state() -> dict[str, Any]:
         return {"commit": "", "dirty": None}
 
 
-def run_ocr(refresh: bool = False, model: str = "qwen3.6-flash") -> dict[str, Any]:
+def run_ocr(refresh: bool = False, model: str = DEFAULT_OCR_MODEL) -> dict[str, Any]:
     """运行 OCR 私有集，并自动归类失败原因。"""
     cases = load_cases()
     results, missing_cache = run_benchmark(
@@ -214,7 +216,7 @@ def mine_review_candidates(
 
 def run_private_benchmarks(
     refresh: str = "none",
-    ocr_model: str = "qwen3.6-flash",
+    ocr_model: str = DEFAULT_OCR_MODEL,
     judge_runs: int = 3,
     candidate_limit: int = 50,
     db_path: Path = DEFAULT_DB_PATH,
