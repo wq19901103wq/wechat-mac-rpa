@@ -2,17 +2,14 @@
 
 
 from datetime import datetime
-from pathlib import Path
-import sys
+from importlib import import_module
 
 import requests
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "third_party/digital-human"))
-from digital_human.tools import web as _web_tools
 
 from .tool_registry import get_registry
 
 
+_web_tools = import_module("third_party.digital-human.src.tools.web")
 _DIRECT_PROXIES = {"http": "", "https": ""}
 
 

@@ -82,7 +82,7 @@ for name, n in sorted(counts.items(), key=lambda x: -x[1]):
 
 ## Phase 3: 当时的本地模拟
 
-按[项目规则](../../AGENTS.md)在任务范围内执行模拟。
+按本机项目规则（`AGENTS.md`）在任务范围内执行模拟。
 
 ```bash
 python3 -c "

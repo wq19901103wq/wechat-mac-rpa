@@ -153,7 +153,7 @@ ORDER BY started_at;
 .venv/bin/python scripts/digital_human_draft.py --help
 ```
 
-也可通过 `--input-file` 提供结构化输入，通过 `--stream` 逐行输入并复用运行时。没有本机配置时，可显式传入 `--repository`、`--instance` 等参数。`--save-input` 保存的内容可能包含私人聊天，只应保存到被 Git 忽略的本地目录。
+手写文本可用 `--text`，需同时指定 `--chat-type`、`--chat-name` 和 `--source-chat-id`。也可通过 `--input-file` 提供结构化输入，通过 `--stream` 逐行输入并复用运行时。没有本机配置时，可显式传入 `--repository`、`--instance` 等参数。`--save-input` 保存的内容可能包含私人聊天，只应保存到被 Git 忽略的本地目录。
 
 自动回复入口为 `run_bot.py`。群聊默认关闭，启用需配置 `WECHAT_GROUP_REPLY_ENABLED=1`。启动前核对[配置来源和发送范围](AUTO_BOT_GUIDE.md#启动前核对发送范围)，尤其是已选配套存档的情况。
 
@@ -173,7 +173,7 @@ ORDER BY started_at;
 
 单次草稿 CLI 仅用于检查 DH 输出，不经过 Bot 的发送前审核流程；其输出不能视为审核放行结果。
 
-通用网页工具由 DH 的 `src/tools/web.py` 提供，复用原 RPA 的搜索解析、正文提取和页内缓存检索；RPA 通过 `third_party/digital-human` 的 `digital_human` 命名空间引用，不再由 worker 向 DH 反向注入 RPA 工具。该目录由 Git 以子模块指针记录。草稿运行的 DH checkout 由本机配置的 `repository` 指定。搜索抓取 360（`so.com`）结果页，不使用带 Key 的搜索 API；浏览抓取静态正文，不执行 JavaScript。DH 显式启用网页工具后自行装配 backend，HTTP 传输沿用公网地址、重定向、8 秒和 512 KiB 限制，Wiki 与网页工具仍共用每轮两次查询额度。工具实现摘要进入运行绑定和生成缓存；旧策略不会因此自动启用联网，历史评测仍禁止实时联网。线上是否加载应以当前启动记录和运行绑定为准。
+通用网页工具由 DH 的 `src/tools/web.py` 提供，复用原 RPA 的搜索解析、正文提取和页内缓存检索；RPA 回放从固定的 Git 子模块 `third_party/digital-human/src/tools/web.py` 加载工具。新检出可在仓库根目录用 `git submodule update --init --recursive` 获取该版本。草稿运行的 DH checkout 由本机配置的 `repository` 指定。搜索抓取 360（`so.com`）结果页，不使用带 Key 的搜索 API；浏览抓取静态正文，不执行 JavaScript。DH 显式启用网页工具后自行装配 backend，HTTP 传输沿用公网地址、重定向、8 秒和 512 KiB 限制，Wiki 与网页工具仍共用每轮两次查询额度。工具实现摘要进入运行绑定和生成缓存；旧策略不会因此自动启用联网，历史评测仍禁止实时联网。线上是否加载应以当前启动记录和运行绑定为准。
 
 ## 共用微信历史
 
@@ -190,6 +190,22 @@ ORDER BY started_at;
 `--history-account`、`--history-source` 提供账号和来源绑定。适配器只读同一份原始库，
 不复制消息。DH 输入使用 `observed` 格式，RPA 行号不作为 DH 冻结消息 ID。
 重新建立虚拟环境时需重新安装共用包，截图和原有结构化输入模式不依赖该包。
+
+## 导出微信历史到 DH
+
+如需向 DH 导出 RPA 数据库中的历史，可显式指定聊天 ID 映射（不按同名群或显示名推断）：
+
+```bash
+.venv/bin/python scripts/export_dh_history.py \
+  --database data/db/chat_history.db \
+  --source-chat-ids '{"local-room":"source-room"}' \
+  --self-account owner \
+  --output data/dh-history.jsonl \
+  --sent-replies-db data/reply_cases.db \
+  --sent-output data/dh-sent-replies.json
+```
+
+路径和账号须替换为本地实际值。两个发送记录参数须同时提供，也可同时省略。读取源数据库时使用只读连接，输出文件必须尚不存在。历史仅保留最后一个未知时间缺口之后的连续记录；图片等非文本内容只保留类型占位，不把 OCR 当作可靠原文。发送记录包括已确认发送和部分成功发送的文本，按聊天来源区分；原始聊天 ID 缺失时，仅用历史库中完全一致的消息定位。两个输出均包含私人数据，应留在被忽略的 `data/` 下。
 
 ## 历史离线案例的私有配置
 

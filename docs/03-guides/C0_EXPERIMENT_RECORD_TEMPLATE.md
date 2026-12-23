@@ -1,6 +1,6 @@
 # RPA C0 历史实验记录格式
 
-用下列字段阅读和补记旧 RPA C0 实验，产物留在原结果目录。新 Gen 迭代按 [Gen SOP](RPA_OFFLINE_EXPERIMENTS.md#gen-sop) 记录，Judge 按 [Judge SOP](RPA_OFFLINE_EXPERIMENTS.md#judge-sop) 记录。[历史账单](JUDGE_C0_CANONICAL_WORKFLOW.md#experiment-ledger)
+用下列字段阅读和补记旧 RPA C0 实验，产物留在原结果目录。新 Gen 迭代按 [Gen SOP](RPA_OFFLINE_EXPERIMENTS.md#gen-sop) 记录，Judge 按 [Judge SOP](RPA_OFFLINE_EXPERIMENTS.md#judge-sop) 记录。[历史账单](../INDEX.md#local-materials)
 
 ## 固定格式
 

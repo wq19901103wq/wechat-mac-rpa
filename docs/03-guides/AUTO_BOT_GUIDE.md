@@ -17,7 +17,7 @@
 | 只采集 | [独立采集器](../wechat-reader.md#独立采集) | 持续模式可能切聊并改变已读状态 |
 | 保存候选 | `./切换微信版本.command save <提交号> "说明"` | 保存本机配套文件，当前选择不变 |
 | 启动已选版本 | `.venv/bin/python run_bot.py` | 开始轮询，可能自动发送 |
-| 切换或回退 | [切换微信 Bot 版本](../../README.md#切换微信-bot-版本) | 菜单选择和 `previous` 都会启动目标版本，原来暂停也一样 |
+| 切换或回退 | [保存和回退版本](#保存和回退版本) | 菜单选择和 `previous` 都会启动目标版本，原来暂停也一样 |
 
 ## 确认配置从哪里来
 
@@ -35,6 +35,50 @@
 | `WECHAT_NO_REPLY_CHATS` | 免回复聊天，即使在静默白名单内也跳过。 |
 
 群聊开关、免回复列表和静默名单共同生效。静默模式仍会轮询和识别截图。静默名单外和免回复列表内被跳过的消息会被标记为已处理，之后修改开关不会补发。只想看草稿时用上表的草稿命令。
+
+## 保存和回退版本
+
+在运行 Bot 的 Mac 上双击 [切换微信版本.command](../../切换微信版本.command)，按序号选版本，直接回车退出。也可以在仓库根目录运行 `./切换微信版本.command status` 查看版本，或运行 `./切换微信版本.command previous` 切回上一版。再次执行可切回来。**选版本会启动 Bot，静默模式、白名单、群聊开关和审核选项随版本切换，可能实际发送消息。**
+
+切换器等当前轮次释放微信界面锁，再停止本项目的 Bot。初始化成功才保存选择，后续启动沿用该版。目标启动报错或超过 6 分钟时，切换器在确认目标进程退出后尝试恢复原版。启动日志在 `data/logs/bot-switch.log`。运行中才发现的问题可手动切回。
+
+首次接入版本管理时用 `./切换微信版本.command baseline <在用提交号> "原版"` 登记已知线上代码并设为当前版本。以后用 `./切换微信版本.command save <提交号> "说明"` 保存候选，再从菜单选择。只更新读取库、生成器或运行配置时也要保存，可沿用同一个提交号。配套内容变化时会得到独立版本号。保存和查看都不会启停 Bot。
+
+- **配套**保存指定提交的 `src/`、`scripts/` 和 `prompts/`，以及保存时本机的微信读取包、补充提示词、DH 生成与审核源码、提示词、生成器版本、设置和 Bot 运行选项。保存旧提交时，若该提交包含 `skills/`，也会归档当时跟踪的文件。切换时先核对存档，损坏时保留运行中的 Bot。运行选项清单在 [bot_bundle.py](../../bot_bundle.py) 的 `OPTIONS`，启动时显式传入的环境变量仍优先。
+- **旧存档**共用本机依赖。用 `./切换微信版本.command complete <旧存档完整提交号>` 补齐后标为**补录**。补录采用当下的本机材料，无法据提交号还原未保存的历史配置。原文件保留，运行中版本在下次启动时加载补录内容。
+- **共用内容**包括启动器、Python 环境、连接地址和密钥、聊天、记忆、发送及待确认记录。切回旧版不会倒退业务数据。带训练来源证明的生成器还依赖[原路径的版本材料](DIGITAL_HUMAN_DRAFT.md#源码依赖)。请保留这些材料和本机私有存档 `backups/bot-versions/`，不要上传。数据库结构和环境依赖的变更需另行安排回退。
+
+## 管理常驻进程
+
+使用 LaunchAgent 前先确认当前版本和发送范围。手动在前台启动 Bot 前，先停掉已有的 Bot 常驻进程。同一个项目只允许一个 Bot 实例。实际使用的 Python、架构和进程号记录在启动日志的 `Bot 启动环境` 中。
+
+| Bot 操作 | 仓库根目录下的命令 |
+| --- | --- |
+| 只生成或更新登录启动配置，不立即启动 | `scripts/install_bot_launchagent.sh install --no-start` |
+| 安装并立即启动，之后登录时自动运行 | `scripts/install_bot_launchagent.sh install` |
+| 检查服务 | `launchctl list \| grep com.wechat-mac-rpa.bot` |
+| 查看日志 | `tail -f data/logs/bot_launchd.out.log data/logs/bot_launchd.err.log` |
+| 停止并卸载 | `scripts/install_bot_launchagent.sh uninstall` |
+
+[Bot 启动项](../../scripts/install_bot_launchagent.sh)在进程异常退出时重启，正常退出后保持停止。
+
+## 管理后台
+
+在仓库根目录运行 `.venv/bin/python scripts/admin.py`，打开 [本机后台](http://127.0.0.1:8766/)。后台可查看运行记录、历史报告和人工复核页面。请将包含对话、截图或提示词的页面留在本机。
+
+仓库提供[后台启动脚本](../../scripts/admin_wrapper.sh)。以下命令仅适用于本机已另行配置 `~/Library/LaunchAgents/com.wechat-mac-rpa.admin.plist` 的情况。
+
+```sh
+# 加载和启动
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.wechat-mac-rpa.admin.plist
+launchctl enable gui/$(id -u)/com.wechat-mac-rpa.admin
+launchctl kickstart gui/$(id -u)/com.wechat-mac-rpa.admin
+```
+
+- 查看状态用 `launchctl list | grep com.wechat-mac-rpa.admin`。
+- 重新启动用 `launchctl kickstart -k gui/$(id -u)/com.wechat-mac-rpa.admin`。
+- 停止用 `launchctl bootout gui/$(id -u)/com.wechat-mac-rpa.admin`。
+- 配置了日志重定向时，可用 `tail -f logs/admin-launchd.log logs/admin.log` 查看。
 
 ## 从已有记录定位问题
 

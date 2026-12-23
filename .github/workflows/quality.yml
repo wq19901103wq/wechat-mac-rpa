@@ -79,7 +79,7 @@ jobs:
         run: |
           pip install -r requirements-dev.txt
       - run: |
-          pytest src/tests --cov=src --cov-report=xml --cov-report=term
+          python -m pytest src/tests --cov=src --cov-report=xml --cov-report=term
       - uses: actions/upload-artifact@v7
         if: always()
         with:
