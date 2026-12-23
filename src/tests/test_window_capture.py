@@ -3,8 +3,11 @@
 
 import os
 import sys
+import tempfile
 import unittest
 from unittest.mock import MagicMock, call, patch
+
+from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -86,7 +89,7 @@ class TestWindowCapture(unittest.TestCase):
             'kCGWindowNumber': window_id,
         }
 
-    def test_validate_skips_when_pytesseract_import_fails(self):
+    def test_white_screen_rejected_even_without_pytesseract(self):
         original_import = __import__
 
         def fail_pytesseract(name, *args, **kwargs):
@@ -94,8 +97,15 @@ class TestWindowCapture(unittest.TestCase):
                 raise ImportError("broken optional dependency")
             return original_import(name, *args, **kwargs)
 
-        with patch("builtins.__import__", side_effect=fail_pytesseract):
-            self.assertTrue(self.capture._validate_wechat_screenshot("unused.png"))
+        with tempfile.TemporaryDirectory() as directory, patch("builtins.__import__", side_effect=fail_pytesseract):
+            path = os.path.join(directory, "screen.png")
+            for mode in ("RGB", "RGBA"):
+                frame = Image.new(mode, (800, 600), "white")
+                frame.save(path)
+                self.assertFalse(self.capture._validate_wechat_screenshot(path))
+                frame.putpixel((799, 599), (254, 255, 255))
+                frame.save(path)
+                self.assertTrue(self.capture._validate_wechat_screenshot(path))
 
     def test_window_capture_failure_falls_back_to_region(self):
         rect = Rect(x=100, y=200, width=1200, height=900)

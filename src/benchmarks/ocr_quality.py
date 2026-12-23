@@ -9,6 +9,8 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
+from wechat_reader.perception import DEFAULT_OCR_MODEL
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 PRIVATE_ROOT = PROJECT_ROOT / "data" / "private_benchmarks" / "ocr"
 FIXTURE_DIR = PRIVATE_ROOT / "fixtures"
@@ -213,7 +215,7 @@ def _legacy_cache_path(case: OCRBenchmarkCase) -> Path:
 
 def run_benchmark(
     use_api: bool = False,
-    model: str = "qwen3.6-flash",
+    model: str = DEFAULT_OCR_MODEL,
     cases: list[OCRBenchmarkCase] | None = None,
 ) -> tuple[list[OCRBenchmarkResult], list[str]]:
     """运行私有 OCR benchmark，返回已评估结果和缺少缓存的 case 名。"""
@@ -262,12 +264,14 @@ def run_benchmark(
                     error=str(exc),
                 ))
                 continue
-        elif cache_path.exists() or _legacy_cache_path(case).exists():
-            readable_cache = cache_path if cache_path.exists() else _legacy_cache_path(case)
-            api_result = json.loads(readable_cache.read_text(encoding="utf-8"))
         else:
-            missing_cache.append(case.name)
-            continue
+            # 旧缓存没有模型标识，只允许原版评测复用。
+            if model == "qwen3.6-flash" and not cache_path.exists():
+                cache_path = _legacy_cache_path(case)
+            if not cache_path.exists():
+                missing_cache.append(case.name)
+                continue
+            api_result = json.loads(cache_path.read_text(encoding="utf-8"))
         results.append(evaluate_case(case, api_result))
     return results, missing_cache
 

@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from src.benchmarks import ocr_quality
 from src.benchmarks.ocr_quality import (
     OCRBenchmarkCase,
     build_summary,
@@ -23,6 +24,20 @@ def _case(name: str = "case", cohort: str = "representative") -> OCRBenchmarkCas
             ],
         },
     )
+
+
+def test_new_ocr_default_never_reads_unversioned_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(ocr_quality, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(ocr_quality, "FIXTURE_DIR", tmp_path)
+    case = _case()
+    case.screenshot_path = tmp_path / "sample.png"
+    case.screenshot_path.write_bytes(b"synthetic fixture")
+    old = ocr_quality._legacy_cache_path(case)
+    old.parent.mkdir()
+    old.write_text("{}")
+    assert ocr_quality.DEFAULT_OCR_MODEL == "qwen3.7-flash"
+    assert ocr_quality.run_benchmark(cases=[case]) == ([], [case.name])
+    assert ocr_quality.run_benchmark(model="qwen3.6-flash", cases=[case])[1] == []
 
 
 def test_perfect_case_passes_strict_rules():
