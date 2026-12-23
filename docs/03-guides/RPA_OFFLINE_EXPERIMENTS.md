@@ -7,35 +7,37 @@
 <a id="iteration-sop"></a>
 ## 现行 SOP 入口
 
-涉及 JEV 时按[命名约定](reply-quality/USER_REQUIREMENTS.md#u23)写明 `fsjev` 或 `judgejev`。选稿实验分别记录排序模型和评价依据。
+涉及 JEV 时按本机 `reply-quality/USER_REQUIREMENTS.md#u23` 的命名约定写明 `fsjev` 或 `judgejev`。选稿实验分别记录排序模型和评价依据。
 
-从本机 `config/digital_human.json` 的 `repository` 定位 Digital Human 工作区，打开该工作区的 `docs/`。表中快捷链接对应两个仓库相邻的布局。先查[历史迭代记录](../INDEX.md#iteration-history)，再从[实例指针和 Data 清单](#current-experiment-data)读取本轮版本和题集。依据 [RPA 项目规则](../../AGENTS.md)，在任务范围内可直接进行测试、回放、复核或评测。
+下表链接指向 [Digital Human（DH）](https://github.com/wq19901103wq/digital-human) 主分支。复现时从本机 `config/digital_human.json` 的 `repository` 定位 DH 工作区，使用当轮冻结版本。文中的个人材料、实例与回放记录仅在[本机私有目录](../INDEX.md#local-materials)可用。
 
-数字人代码和对应的测试统一在 DH 维护，包括离线试验中的选稿、检索、示例排序、场景规则、训练与评审。RPA 负责微信输入、调用适配、发送和本机案例回放记录。先查 [DH 实验入口](../../../digital-human/scripts/experiments/README.md) 和既有实现。小样保留、DH 代码合入、冻结候选、正式对照和生产采用分别记录。公开提交前分别按两仓的[隐私检查](DIGITAL_HUMAN_DRAFT.md#隐私检查)复核。
+先查[历史迭代记录](../INDEX.md#iteration-history)，再从[实例指针和 Data 清单](#current-experiment-data)读取本轮版本和题集。依据本机仓库根目录的 `AGENTS.md`，在任务范围内可直接进行测试、回放、复核或评测。
+
+数字人代码和对应的测试统一在 DH 维护，包括离线试验中的选稿、检索、示例排序、场景规则、训练与评审。RPA 负责微信输入、调用适配、发送和本机案例回放记录。先查 [DH 实验入口](https://github.com/wq19901103wq/digital-human/blob/main/scripts/experiments/README.md) 和既有实现。小样保留、DH 代码合入、冻结候选、正式对照和生产采用分别记录。公开提交前分别按两仓的[隐私检查](DIGITAL_HUMAN_DRAFT.md#隐私检查)复核。
 
 每轮迭代按四阶段拆分（获取 idea → 实现 idea → 实验流程 → 复盘）：
 
 1. **获取 idea**：idea 来源可结合——调研/抄库（上网搜、看别的数字人/群聊拟人实现怎么做的）、用户意见、历史迭代记录（上一轮结论与未采用方向）、数据分析（如 Judge 特征权重/增益）、case 检查（真人-草稿 diff、错例）。提出假设时写明与旧轮的区别；先查历史迭代记录确认没有同条件结果可复用
    Gen 选题时主动考虑生成模型和思考深度。换模型与调思考档分别立项，后一种固定模型。用现用草稿和真人回复的差异写明预期改善的行为。
-2. **实现 idea**：按 [Gen SOP](../../../digital-human/docs/SOP-GEN.md) / [Judge SOP](../../../digital-human/docs/SOP-JUDGE.md) 做单变量改动，冻结版本、配方与学习证据绑定
+2. **实现 idea**：按 [Gen SOP](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) / [Judge SOP](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) 做单变量改动，冻结版本、配方与学习证据绑定
 3. **实验流程**：配对生成并用冻结 Judge 评分（或按对应 SOP 评测）。开发试点按[试点验收](#pilot-acceptance)事先写清判据并保留逐题证据。
 4. **复盘**：开发试点先核对策略是否生效，再逐题解释双向胜负翻转。按[试点验收](#pilot-acceptance)和[记录规则](#iteration-records)留档结果、证据缺项及是否进入下一阶段的决定。
 
 | 要做什么 | 所属文档 |
 | --- | --- |
-| <a id="judge-sop"></a>迭代 Judge、定位错判、比较同一批回复、记录与采用 | [Judge SOP](../../../digital-human/docs/SOP-JUDGE.md) |
-| <a id="gen-sop"></a>迭代 Gen（C0）、配对生成、用冻结 Judge 评分 | [Gen SOP](../../../digital-human/docs/SOP-GEN.md) |
-| <a id="performance-sop"></a>查性能预算、profile 与续跑 | [性能 SOP](../../../digital-human/docs/SOP-PERFORMANCE.md) |
-| 查通用实验流程、冒烟和评测授权、采用的停止边界 | [共同 SOP](../../../digital-human/docs/SOP.md) · [授权边界](../../../digital-human/docs/SOP.md#verification-authorization) · [仅评测时如何停止](../../../digital-human/docs/SOP.md#evaluation-only) |
-| Digital Human 任务并发、独立 worker 限流后续接 | [调度操作](../../../digital-human/docs/ASYNC-ITERATION.md#提交和启用) · [暂停与恢复](../../../digital-human/docs/ASYNC-ITERATION.md#暂停与恢复) |
-| 查新旧 Data 的用途与隔离规则 | [共同 SOP 的版本与题集来源](../../../digital-human/docs/SOP.md#version-sources) · [本轮数据入口](#current-experiment-data) |
+| <a id="judge-sop"></a>迭代 Judge、定位错判、比较同一批回复、记录与采用 | [Judge SOP](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) |
+| <a id="gen-sop"></a>迭代 Gen（C0）、配对生成、用冻结 Judge 评分 | [Gen SOP](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) |
+| <a id="performance-sop"></a>查性能预算、profile 与续跑 | [性能 SOP](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-PERFORMANCE.md) |
+| 查通用实验流程、冒烟和评测授权、采用的停止边界 | [共同 SOP](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP.md) · [授权边界](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP.md#verification-authorization) · [仅评测时如何停止](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP.md#evaluation-only) |
+| Digital Human 任务并发、独立 worker 限流后续接 | [调度操作](https://github.com/wq19901103wq/digital-human/blob/main/docs/ASYNC-ITERATION.md#提交和启用) · [暂停与恢复](https://github.com/wq19901103wq/digital-human/blob/main/docs/ASYNC-ITERATION.md#暂停与恢复) |
+| 查新旧 Data 的用途与隔离规则 | [共同 SOP 的版本与题集来源](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP.md#version-sources) · [本轮数据入口](#current-experiment-data) |
 
 <a id="pilot-acceptance"></a>
 ### 开发试点验收
 
 群聊回复的单项改动按 [U26](reply-quality/USER_REQUIREMENTS.md#u26) 筛选一次。冻结 20 条，包含普通来话。每个候选只改一项，独立方向可共用原稿。未触发照计，同文记平。按预定主指标胜多于负就直接进完整开发对照，无需再扩一轮小样。叠加时用组合直接对原稿，不累加净胜。
 
-用户已授权从开发到推全时，逐分支提交 `--stage fixed_test --no-smoke --auto-adopt`，用 `run --branch` 限定本次候选。开发微正保留开发版，直接对生产达到冻结准入门槛后进入固定验收，通过后推全。未达标就停在对应阶段。同条件缺题续跑，已有结果复用。仅交办评测时沿用[共同 SOP 的停止点](../../../digital-human/docs/SOP.md#evaluation-only)。
+用户已授权从开发到推全时，逐分支提交 `--stage fixed_test --no-smoke --auto-adopt`，用 `run --branch` 限定本次候选。开发微正保留开发版，直接对生产达到冻结准入门槛后进入固定验收，通过后推全。未达标就停在对应阶段。同条件缺题续跑，已有结果复用。仅交办评测时沿用[共同 SOP 的停止点](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP.md#evaluation-only)。
 
 Luna 隐去版本、参考答案和另一方分数后盲评整稿。记录 judgejev 版本、同题两份单稿分及分差方向；正式链路若已含 Luna 特征，另取独立 judgejev 做双评并说明区别。所有不一致（含平、难）由主审回看上文、实发提示和示例，对照当时本人回复，逐条记取舍再揭盲。本人后续消息只供回看。保留原票，分开报告训练材料重合、适用题动作和整稿改善。[离线入口](../../scripts/experiments/README.md#单项筛选与组合回放)
 
@@ -49,15 +51,15 @@ Luna 隐去版本、参考答案和另一方分数后盲评整稿。记录 judge
 
 监督数据来源或评测隔离有误时，先在一次更新结束后保存旧任务的适配器、优化器和随机状态，核对哈希与退出状态。从同一原始底座独立初始化，训练与历史示例共用清洗后的池。按当前 Data 的来源、整聊留出、消息 ID 和时间窗口排除重合，跨版本再核对同聊同秒同文。示例须早于题目上文，验证题及相邻事件不得参与训练或选例。
 
-[clean_sft](../../../digital-human/scripts/experiments/clean_sft.py) 按 Data 的会话间隔筛选回复，仅剥离与结构化引用逐字相符的尾注。逐条用末轮解析器核对目标，屏蔽缺少真人依据的分析正文，分别记录格式和回复的权重。分群私记录训练和固定验证集 loss。更换监督范围或权重后，不跨配方直接比较 loss。实际回复效果用冻结输入从头生成核验。
+[clean_sft](https://github.com/wq19901103wq/digital-human/blob/main/scripts/experiments/clean_sft.py) 按 Data 的会话间隔筛选回复，仅剥离与结构化引用逐字相符的尾注。逐条用末轮解析器核对目标，屏蔽缺少真人依据的分析正文，分别记录格式和回复的权重。分群私记录训练和固定验证集 loss。更换监督范围或权重后，不跨配方直接比较 loss。实际回复效果用冻结输入从头生成核验。
 
-共享缓存限制在冻结层、同模式相同输入前缀以内。测速时先预热，再在同一批数据上交替执行，等待 GPU 完成，单列冷启动和稳定耗时。启用前核对目标、权重、隐藏状态、loss、梯度和实际更新，超过预设误差就保留原路径。启动后验证断点重载及各秩维度的参数变化。[回归测试](../../../digital-human/tests/experiments/test_clean_sft.py)覆盖会话、引用、监督掩码和缓存边界。
+共享缓存限制在冻结层、同模式相同输入前缀以内。测速时先预热，再在同一批数据上交替执行，等待 GPU 完成，单列冷启动和稳定耗时。启用前核对目标、权重、隐藏状态、loss、梯度和实际更新，超过预设误差就保留原路径。启动后验证断点重载及各秩维度的参数变化。[回归测试](https://github.com/wq19901103wq/digital-human/blob/main/tests/experiments/test_clean_sft.py)覆盖会话、引用、监督掩码和缓存边界。
 
 ### MLX LoRA 扩容续训
 
-固定缩放系数时，用 [expand_lora](../../../digital-human/scripts/experiments/expand_lora.py) 扩展 `x @ A @ B`。新增 A 列按输入维度随机初始化，新增 B 行置零。两侧都补零会让新增维度的梯度一直为零。保留原有权重、优化器状态、步数和随机状态，只给新增部分的 Adam 一阶和二阶矩补零。
+固定缩放系数时，用 [expand_lora](https://github.com/wq19901103wq/digital-human/blob/main/scripts/experiments/expand_lora.py) 扩展 `x @ A @ B`。新增 A 列按输入维度随机初始化，新增 B 行置零。两侧都补零会让新增维度的梯度一直为零。保留原有权重、优化器状态、步数和随机状态，只给新增部分的 Adam 一阶和二阶矩补零。
 
-恢复前核对各投影的 `A @ B` 与原断点一致。至少两次真实更新后，逐投影核对新增的 A 列、B 行相对初始化有变化，且对应的 Adam 状态已有非零值。检查失败时保留现场，从扩容前的断点修复，单独归档失效区间。[回归测试](../../../digital-human/tests/experiments/test_expand_lora.py)覆盖初始等价和新增维度的梯度。
+恢复前核对各投影的 `A @ B` 与原断点一致。至少两次真实更新后，逐投影核对新增的 A 列、B 行相对初始化有变化，且对应的 Adam 状态已有非零值。检查失败时保留现场，从扩容前的断点修复，单独归档失效区间。[回归测试](https://github.com/wq19901103wq/digital-human/blob/main/tests/experiments/test_expand_lora.py)覆盖初始等价和新增维度的梯度。
 
 <a id="digital-human-iteration-history"></a>
 ### Digital Human 迭代记录
@@ -102,14 +104,14 @@ Luna 隐去版本、参考答案和另一方分数后盲评整稿。记录 judge
 
 正式每次启动都从配置生成一份 `shared-index/<session>/start.json`，两版子进程读取同一份快照。正式 summary 的 `runtime_settings` 指向该文件。旧正式命令里的 `--workers-per-arm` 和旧测速脚本末尾的并发数字只作兼容。测速续跑直接从原结果目录的 `start.json` 读取并发、样本和缓存设置。[正式连续 A/B](../../data/reply-quality-20261124/rpa-g0245-formal/continuous.py) · [测速脚本](../../scripts/run_rpa_speed_benchmark.sh)
 
-配置通过共同来源传递，入口无需再比对重复选项。按[项目规则](../../AGENTS.md#karpathy-铁律)和任务需要设置前置校验。
+配置通过共同来源传递，入口无需再比对重复选项。按本机 `AGENTS.md` 和任务需要设置前置校验。
 
 | 要改什么 | 当前来源与需要联动的入口 |
 | --- | --- |
 | 默认并发 | 改 `workers_per_arm` 即可供正式连续 A/B 和新建共享测速共用。测速续跑从原快照取并发。底层测速运行器的 `shared2`、`shared16` 是可显式调用的历史诊断档位，数字为两版合计。[离线运行配置](../../config/rpa_offline.json) · [测速运行器](../../scripts/rpa_speed/benchmark.py) |
 | 公共索引、Judge / Wiki 缓存 | 两个入口都通过同一共享实现为两版提供一份公共索引。改缓存看 `reuse_judge`、`reuse_judge_seal`、`reuse_knowledge`、`reuse_delivery`。测速续跑从原快照取缓存开关。[离线运行配置](../../config/rpa_offline.json) · [共享 worker](../../scripts/rpa_speed/shared_workers.py) |
 | 审核与直评 | 正式 A/B 和新建共享测速共用[直评实现](../../scripts/rpa_speed/direct_score.py)，两版非空草稿直接进 Judge。共享测速可使用自己的生成内信息核对提示词副本。 |
-| Digital Human 分支与独立 worker 并发 | 按 [Digital Human 调度操作](../../../digital-human/docs/ASYNC-ITERATION.md#提交和启用) 设置每个任务的题目并发。RPA 的 `workers_per_arm` 供 RPA 正式连续 A/B 和共享测速读取。 |
+| Digital Human 分支与独立 worker 并发 | 按 [Digital Human 调度操作](https://github.com/wq19901103wq/digital-human/blob/main/docs/ASYNC-ITERATION.md#提交和启用) 设置每个任务的题目并发。RPA 的 `workers_per_arm` 供 RPA 正式连续 A/B 和共享测速读取。 |
 | C0、Judge、题集 | 按 [当前实验数据与版本](#current-experiment-data) 找来源。 |
 | 历史分批入口和单补基线 | 本机 `compare.py run` 的旧分批模式每版一路，也调用直评。[历史单补基线脚本](../../scripts/resume_formal_rpa_baseline.sh)传两路，走[历史基线脚本](../../data/reply-quality-20261124/formal-rpa-baseline/run.py)的生成、发送审核和评分路径，使用原磁盘索引缓存。当前正式 A/B 续跑和补分使用 `compare.py` 的连续入口。 |
 
@@ -179,4 +181,4 @@ Luna 隐去版本、参考答案和另一方分数后盲评整稿。记录 judge
 
 已保存的 [共享 16 路端到端结果](../../data/reply-quality-20261124/rpa-speed-20261201/dev-shared16-wiki/summary.json) 走旧审核路径，约 14 分 52 秒成功评分 15 次，即每小时约 60.5 次。草稿直评和 Wiki 交付缓存是在这批之后加入的。对应的 [两路记录](../../data/reply-quality-20261124/rpa-speed-20261201/dev-shared2-wiki/summary.json) 无成功评分，目前没有同口径的有效提速倍率。[评分资料准备记录](../../data/reply-quality-20261124/rpa-speed-20261201/judge-preparation-shared-records.json)显示，共享后 Wiki 扫描从 16 次降到 1 次，整段资料准备约从 1.47 秒降到 0.73 秒。
 
-这些本机目录与依赖受 Git 忽略。正式评测、补跑和验证的执行规则见 [项目规则](../../AGENTS.md)。
+这些本机目录与依赖受 Git 忽略。正式评测、补跑和验证的执行规则见本机 `AGENTS.md`。

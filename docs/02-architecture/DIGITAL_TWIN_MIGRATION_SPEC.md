@@ -1,5 +1,7 @@
 # Digital Twin 迁移 Spec — 模块级合并方案
 
+> **历史方案**　当前的生成、审核与评测由 [Digital Human（DH）](https://github.com/wq19901103wq/digital-human) 维护。接入微信请看 [RPA 接入指南](../03-guides/DIGITAL_HUMAN_DRAFT.md)。
+
 > 原则：冲突以 digital-twin 为准 | digital-twin 缺的从 wechat-mac-rpa 补 | 不改 RPA 感知/行动层
 
 ---

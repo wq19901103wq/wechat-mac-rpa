@@ -1,12 +1,27 @@
 # digital-human 接入
 
-本文说明 RPA 如何调用 Digital Human（DH）。先核对[实际使用的版本](AUTO_BOT_GUIDE.md)，再查[审核阶段](#review-stages)、[提示词来源](PROMPT_SPEC.md)和[调用记录](#私有数据库调用记录)。个人案例和审核口径仅保存在本机 `docs/03-guides/reply-quality/`。
+[Digital Human（DH）](https://github.com/wq19901103wq/digital-human) 可以独立运行。希望了解数字人如何生成、审核和评测回复，可以从 [DH 架构说明](https://github.com/wq19901103wq/digital-human/blob/main/docs/ARCHITECTURE.md) 开始。接入微信时，先核对[实际使用的版本](AUTO_BOT_GUIDE.md)，再查[审核阶段](#review-stages)、[提示词来源](PROMPT_SPEC.md)和[调用记录](#私有数据库调用记录)。个人案例和审核口径仅保存在本机 `docs/03-guides/reply-quality/`。
+
+<a id="dh-demo"></a>
+## 先用合成对话试跑 DH
+
+准备 Python 3.10 或更高版本，在空目录中执行以下命令。DH 的[离线演示](https://github.com/wq19901103wq/digital-human/blob/main/scripts/offline_demo.py)使用合成群聊、私聊和模拟模型响应，不读取微信窗口或个人聊天记录。
+
+```sh
+git clone https://github.com/wq19901103wq/digital-human.git
+cd digital-human
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python scripts/offline_demo.py --output runs/demo
+```
+
+打开 `runs/demo/verification.json`，确认 `training` 和 `evaluation` 都是 `finished`，`external_model_requests` 为 `0`。再次运行时请指定新的空目录。演示只验证流程。要使用真实模型和自己的实例，继续看 [DH 快速开始](https://github.com/wq19901103wq/digital-human#快速开始)和[数据边界](https://github.com/wq19901103wq/digital-human/blob/main/docs/DATA_BOUNDARIES.md)。
 
 ## 源码依赖
 
 工作区和独立草稿脚本直接调用配置指定的 DH checkout，默认目录为相邻的 `../digital-human`。常驻子进程隔离两个项目的 `src` 包和环境变量。已选择[配套存档](../../README.md#切换微信-bot-版本)的 Bot 从存档加载 DH 源码、提示词和设置。更新这些文件或切换 production 指针后，需另存新版本并选择它，普通重启沿用原选择。
 
-工作区 Bot 未指定 `generator_ref` 时，`DigitalHumanReplyGenerator` 在每轮起草前读取实例的 `production_gen`。版本变化时重建草稿客户端，整轮草稿和回复审查使用同一个版本。评分请求省略 `judge_ref` 时按当时的 `production_judge` 选择。显式指定的版本、配套存档和冻结实验保持固定。仅更改开发指针不会触发切换。生产回退流程见所配置 DH 仓库的 `docs/SOP.md`。
+工作区 Bot 未指定 `generator_ref` 时，`DigitalHumanReplyGenerator` 在每轮起草前读取实例的 `production_gen`。版本变化时重建草稿客户端，整轮草稿和回复审查使用同一个版本。评分请求省略 `judge_ref` 时按当时的 `production_judge` 选择。显式指定的版本、配套存档和冻结实验保持固定。仅更改开发指针不会触发切换。生产回退见 [DH 共同 SOP](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP.md#生产流程兼容与回退)。
 
 保存时将明确指定的 `generator_ref` 或当时的 `production_gen` 固定到存档配置，同时保留生成器和绑定的 Share 材料副本。带 `ranker/provenance.json` 的生成器要求训练材料保持原绝对路径。切换器先核对原目录中的生成器和 Share 内容与副本一致，DH 再从原实例目录按指定版本加载并核验来源。请保留该实例的历史版本、数据和训练证据。其他生成器直接读取副本，共用原数据目录。连接凭证继续从原 `env_file` 读取。
 

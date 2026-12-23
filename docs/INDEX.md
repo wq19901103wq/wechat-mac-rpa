@@ -4,6 +4,7 @@
 
 | 常见问题 | 直接入口 |
 | --- | --- |
+| 想单独试用数字人，研究选例、训练或评测 | [Digital Human 开源项目](https://github.com/wq19901103wq/digital-human) · [合成对话演示](03-guides/DIGITAL_HUMAN_DRAFT.md#dh-demo) · [DH 实验目录](https://github.com/wq19901103wq/digital-human/tree/main/scripts/experiments) |
 | Bot 是否在运行，改了配置为何没生效 | [查看状态和配置来源](03-guides/AUTO_BOT_GUIDE.md) · [版本切换与回退](../README.md#切换微信-bot-版本) |
 | 微信没有新消息，为什么还有识别费用 | [画面刷新条件](wechat-reader.md#静止画面与云端识别用量) · [独立采集器空闲条件](wechat-reader.md#独立采集) |
 | 要改信息核对、初审或复审，去哪找 | [提示词与源码](03-guides/PROMPT_SPEC.md) · [审核阶段及日志字段](03-guides/DIGITAL_HUMAN_DRAFT.md#review-stages) |

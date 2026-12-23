@@ -11,7 +11,17 @@
 
 **中文** | [English](README_EN.md)
 
-通过 macOS 微信界面读取消息、起草回复和发送文本。**微信读取库**负责截图识别与原始消息存储，**Digital Human（DH）**负责生成和内容审核，**RPA** 选择待回复消息、核对目标会话并确认发送结果。
+通过 macOS 微信界面读取消息、起草回复和发送文本。微信读取库负责截图识别和原始消息存储，RPA 选择待回复消息、核对目标会话并确认发送结果。
+
+## 数字人如何用你的口吻回复？
+
+**[Digital Human（DH）](https://github.com/wq19901103wq/digital-human)** 负责起草和审核微信回复。它会从历史聊天中找出你在相似场景下的回答，结合眼前的对话写出草稿。你也可以在 DH 里用同一组对话比较不同版本的回复，看看哪一版更像自己。
+
+**[试跑离线演示](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#dh-demo)** · [接入自己的模型](https://github.com/wq19901103wq/digital-human#快速开始) · [查看历史示例如何选取](https://github.com/wq19901103wq/digital-human/tree/main/src/generator/fewshot) · [查看审核规则](https://github.com/wq19901103wq/digital-human/tree/main/prompts/review)
+
+[演示脚本](https://github.com/wq19901103wq/digital-human/blob/main/scripts/offline_demo.py)用合成群聊、私聊和模拟模型响应跑通训练与评测。无需微信账号、个人聊天记录或 API 密钥。
+
+## 使用微信 RPA
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
@@ -27,7 +37,7 @@
 
 ## 快速开始
 
-- **源码依赖**　工作区的示例配置指向相邻的 `../digital-human`。DH 需要提供生成入口、`src/review/` 和 `prompts/review/`，并准备好实例材料。配套存档使用随包保存的源码和提示词。详见[版本与依赖](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#源码依赖)。
+- **源码依赖**　工作区示例配置指向相邻的 [`../digital-human`](https://github.com/wq19901103wq/digital-human)。DH 需要提供生成入口、`src/review/` 和 `prompts/review/`，并准备好实例材料。配套存档使用随包保存的源码和提示词。详见[版本与依赖](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#源码依赖)。
 - **环境和权限**　macOS 12+、Python 3.10+、微信 Mac 版。为实际启动应用授予[所需权限](#权限说明)。
 - **安装**　运行 `python3 -m venv .venv`，再运行 `.venv/bin/python -m pip install -r requirements.txt`。依赖包括固定提交的[微信读取库](docs/wechat-reader.md)。
 - **配置**　按 [.env.example](.env.example) 和 [DH 配置示例](config/digital_human.json.example) 创建本机 `.env` 和 `config/digital_human.json`。填写 API 密钥、DH 仓库路径和实例，详见[本机配置](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#本机配置)。
@@ -133,7 +143,7 @@ flowchart TD
 
 ### 回复与审核
 
-群聊和私聊共用 [DH 桥接](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。RPA 保留原始记录，排除系统通知后把待回复消息和上下文交给 DH。审核规则和提示词在 [DH Review](docs/03-guides/PROMPT_SPEC.md) 维护。离线 Judge 负责评分，不参与微信发送决策。
+群聊和私聊共用 [DH 桥接](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。RPA 保留原始记录，排除系统通知后把待回复消息和上下文交给 DH。[DH Review](https://github.com/wq19901103wq/digital-human/tree/main/src/review) 负责信息核对和发送双审。要确认实际加载的提示词，见[调用来源](docs/03-guides/PROMPT_SPEC.md)。离线 Judge 负责评分，不参与微信发送决策。
 
 ---
 
@@ -185,10 +195,9 @@ graph TB
 
 ---
 
-### 数据飞轮设计
+### 数字人开发与评测
 
-Judge 和生成器各自沿用[现行 SOP](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop)。从[历史迭代记录](docs/INDEX.md#iteration-history)查已有结论、冻结评测材料和采用决定。
-
+在 DH 中，[Gen](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) 负责生成候选回复，[Judge](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) 负责盲测区分真人与模型回复。对比生成方案时固定 Judge，对比评分方案时固定生成器。进入 [DH 实验目录](https://github.com/wq19901103wq/digital-human/tree/main/scripts/experiments) 查看样本清理、训练和对照实验，或从 [RPA 回放记录](docs/INDEX.md#iteration-history) 追溯已做过的对照。
 
 ---
 

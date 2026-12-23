@@ -14,6 +14,8 @@
 
 ## 按阶段找提示词
 
+公开实现见 [DH 生成器](https://github.com/wq19901103wq/digital-human/tree/main/src/generator)、[Review 源码](https://github.com/wq19901103wq/digital-human/tree/main/src/review)和[默认审核提示词](https://github.com/wq19901103wq/digital-human/tree/main/prompts/review)。排查历史回复时，以当轮实际加载的版本为准。
+
 | 用途 | 维护位置 |
 | --- | --- |
 | 在线查询、信息准备 | RPA 的 [online_lookup.md](../../prompts/online_lookup.md) 和 [online_information_prepare.md](../../prompts/online_information_prepare.md)，由 [online_lookup.py](../../src/reply/online_lookup.py) 加载 |

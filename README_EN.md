@@ -11,7 +11,15 @@
 
 [中文文档](README.md) | **English**
 
-WeChat Mac RPA reads the WeChat interface through screenshots and OCR, generates group and direct-message replies through Digital Human, and interacts with the interface through macOS automation.
+WeChat Mac RPA reads the WeChat interface through screenshots and OCR. It selects messages, checks the active conversation and confirms outgoing messages through macOS automation.
+
+## Build a digital human
+
+**[Digital Human (DH)](https://github.com/wq19901103wq/digital-human)** drafts and reviews replies for this bot. It finds examples of how you responded in similar situations and uses them to draft a reply for the current conversation. You can also compare versions on the same set of chats to see which one sounds more like you.
+
+**[Run the offline demo](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#dh-demo)** · [Connect your own model](https://github.com/wq19901103wq/digital-human#快速开始) · [Explore example selection](https://github.com/wq19901103wq/digital-human/tree/main/src/generator/fewshot) · [Read the review prompts](https://github.com/wq19901103wq/digital-human/tree/main/prompts/review)
+
+The [demo script](https://github.com/wq19901103wq/digital-human/blob/main/scripts/offline_demo.py) runs training and evaluation on synthetic group chats and direct messages with simulated model responses. No WeChat account, personal chat history or API key is required.
 
 Use the [documentation index](docs/INDEX.md) to find guides, source files, and logs by task or symptom.
 
@@ -39,7 +47,7 @@ Persistent chat history and memory indexes are stored locally. Configured infere
 
 ### 5. Offline Judge and Generator Iteration
 
-Use the [current SOP](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop) for offline experiments and adoption decisions. The [iteration history](docs/INDEX.md#iteration-history) links to saved evaluation packages and results.
+See the [DH generator workflow](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) and [Judge workflow](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) to compare versions. The [RPA replay guide](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop) covers WeChat integration and local experiment records.
 
 See the [archive](docs/archive/README.md#historical-benchmarks) for the early benchmark scores.
 
