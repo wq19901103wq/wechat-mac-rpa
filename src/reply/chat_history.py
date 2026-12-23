@@ -42,7 +42,8 @@ class ChatHistorySearch:
             score = ' + '.join("(4*(instr(lower(c.display_name),?)>0) + "
                                "3*(instr(lower(coalesce(m.sender_display_name,'')),?)>0) + "
                                "2*(instr(lower(m.content),?)>0))" for _ in terms)
-            rows = connection.execute(f'SELECT {_COLUMNS},({score}) AS score FROM messages m '
+            # Only fixed SQL fragments and placeholder counts vary. All search values are bound.
+            rows = connection.execute(f'SELECT {_COLUMNS},({score}) AS score FROM messages m '  # nosec B608
                 f'JOIN chatrooms c ON m.chatroom_id=c.id WHERE {_VISIBLE} AND {conditions} '
                 'ORDER BY score DESC,m.create_time DESC,m.id DESC LIMIT ?',
                 [*[term for term in terms for _ in range(3)], lower, cutoff, cutoff, *terms, top_k * 5]).fetchall()
@@ -50,12 +51,12 @@ class ChatHistorySearch:
             if not rows and len(terms) > 1:
                 name_match = "(instr(lower(c.display_name),?)>0 OR instr(lower(coalesce(m.sender_display_name,'')),?)>0)"
                 anchors = [term for term in terms if connection.execute(
-                    f'SELECT 1 FROM messages m JOIN chatrooms c ON m.chatroom_id=c.id '
+                    f'SELECT 1 FROM messages m JOIN chatrooms c ON m.chatroom_id=c.id '  # nosec B608
                     f'WHERE {_VISIBLE} AND {name_match} LIMIT 1',
                     (lower, cutoff, cutoff, term, term)).fetchone()]
                 if len(anchors) == 1:
                     anchor = anchors[0]
-                    rows = connection.execute(f'SELECT {_COLUMNS},({score}) AS score FROM messages m '
+                    rows = connection.execute(f'SELECT {_COLUMNS},({score}) AS score FROM messages m '  # nosec B608
                         f'JOIN chatrooms c ON m.chatroom_id=c.id WHERE {_VISIBLE} AND {name_match} '
                         'ORDER BY score DESC,m.create_time DESC,m.id DESC LIMIT ?',
                         [*[term for term in terms for _ in range(3)], lower, cutoff, cutoff,
@@ -66,12 +67,12 @@ class ChatHistorySearch:
             for row in rows:
                 if row['id'] in included:
                     continue
-                before = connection.execute(f'SELECT {_COLUMNS} FROM messages m JOIN chatrooms c '
+                before = connection.execute(f'SELECT {_COLUMNS} FROM messages m JOIN chatrooms c '  # nosec B608
                     f'ON m.chatroom_id=c.id WHERE {_VISIBLE} AND m.chatroom_id=? '
                     'AND (m.create_time,m.id)<(?,?) ORDER BY m.create_time DESC,m.id DESC LIMIT 1',
                     (max(lower, row['create_time'] - 600), cutoff, cutoff,
                      row['chatroom_id'], row['create_time'], row['id'])).fetchall()
-                after = connection.execute(f'SELECT {_COLUMNS} FROM messages m JOIN chatrooms c '
+                after = connection.execute(f'SELECT {_COLUMNS} FROM messages m JOIN chatrooms c '  # nosec B608
                     f'ON m.chatroom_id=c.id WHERE {_VISIBLE} AND m.chatroom_id=? '
                     'AND (m.create_time,m.id)>(?,?) ORDER BY m.create_time,m.id LIMIT 1',
                     (lower, min(cutoff, row['create_time'] + 600), cutoff,

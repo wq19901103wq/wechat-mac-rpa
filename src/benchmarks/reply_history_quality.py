@@ -195,6 +195,7 @@ def _unique_messages(ticks: Iterable[ReplyTick]) -> dict[str, list[Message]]:
 
 def _text_style_profile(texts: list[str]) -> dict[str, Any]:
     lengths = [len(text) for text in texts]
+    p90 = _percentile(lengths, 0.9)
     count = len(texts)
     seen: set[str] = set()
     repeated = 0
@@ -210,7 +211,7 @@ def _text_style_profile(texts: list[str]) -> dict[str, Any]:
     return {
         "messages": count,
         "median_chars": median(lengths) if lengths else None,
-        "p90_chars": round(_percentile(lengths, 0.9), 2) if lengths else None,
+        "p90_chars": round(p90, 2) if p90 is not None else None,
         "short_message_rate": round(sum(len(t) <= 8 for t in texts) / count, 4) if count else None,
         "question_rate": round(sum(bool(re.search(r"[？?]", t)) for t in texts) / count, 4) if count else None,
         "emoji_rate": round(sum(bool(EMOJI_HINT.search(t)) for t in texts) / count, 4) if count else None,

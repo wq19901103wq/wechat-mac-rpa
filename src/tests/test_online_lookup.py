@@ -33,6 +33,16 @@ def history(tmp_path):
     return path, add
 
 
+def test_history_search_binds_terms_as_literal_text(history):
+    path, add = history
+    add("unrelated", 850)
+    add("O'Brien 100%_ready", 901, room=2)
+    reader = ChatHistorySearch(path, history_days=7)
+    result = reader.search("O'Brien 100%_ready", cutoff=1000)
+    assert [match['source_chat_id'] for match in result['matches']] == ['group']
+    assert reader.search("100%_absent", cutoff=1000)['matches'] == []
+
+
 def test_search_finds_answer_via_chat_name_and_surrounding_turns(history):
     path, add = history
     add('你要去哪里', 890, is_self=1)

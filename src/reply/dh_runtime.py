@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import queue
 import signal
-import subprocess
+import subprocess  # nosec B404
 import sys
 import time
 from threading import Lock, Thread
@@ -56,7 +56,8 @@ class WorkerRuntime:
             sent_replies_history_db=str(sent_replies_history_db) if sent_replies_history_db is not None else None,
             source_chat_ids=source_chat_ids, online_lookup=online_lookup, review_client=review_client)
         try:
-            self._process = subprocess.Popen(command, cwd=repository, stdin=subprocess.PIPE,
+            # The configured interpreter launches our bundled worker without a shell. Messages use stdin.
+            self._process = subprocess.Popen(command, cwd=repository, stdin=subprocess.PIPE,  # nosec B603
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
             Thread(target=self._read, args=(self._process.stdout,), daemon=True).start()
             Thread(target=self._logs, args=(self._process.stderr,), daemon=True).start()

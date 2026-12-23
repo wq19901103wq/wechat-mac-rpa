@@ -13,7 +13,7 @@ from dataclasses import asdict, is_dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, NoReturn, Optional, Union
 from urllib.parse import urlsplit, urlunsplit
 
 
@@ -21,7 +21,7 @@ SCHEMA_VERSION = "production-single-step-v2"
 
 
 def _jsonable(value: Any) -> Any:
-    if is_dataclass(value):
+    if is_dataclass(value) and not isinstance(value, type):
         return _jsonable(asdict(value))
     if isinstance(value, Enum):
         return value.value
@@ -416,7 +416,7 @@ class ReplaySideEffectSink:
         self.output_path = Path(output_path)
         self.output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    def block(self, kind: str, payload: Dict[str, Any]) -> None:
+    def block(self, kind: str, payload: Dict[str, Any]) -> NoReturn:
         record = {"kind": kind, "payload": _jsonable(payload)}
         with self.output_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -438,7 +438,7 @@ class ReplaySender:
             raise AttributeError(name)
         return getattr(self.wrapped, name)
 
-    def send(self, text: str, chat_name: str = "") -> None:
+    def send(self, text: str, chat_name: str = "", *, reference=None) -> NoReturn:
         self.sink.block("send_text", {"text": text, "chat_name": chat_name})
 
     def send_file(self, path: str, chat_name: str = "") -> None:

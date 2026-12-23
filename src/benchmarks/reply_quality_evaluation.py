@@ -47,7 +47,7 @@ def evaluate_judge_calibration(
     bad_true_positive = 0
     human_critical = 0
     critical_detected = 0
-    disagreements = Counter()
+    disagreements: Counter[str] = Counter()
 
     for case_id in matched_ids:
         review = gold[case_id]["human_review"]

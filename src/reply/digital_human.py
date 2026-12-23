@@ -238,17 +238,17 @@ class DigitalHumanReplyGenerator:
         pointers = Path(instances_root or repository / "instances") / instance / "pointers.json"
         self._production_pointers = pointers if generator_ref is None and pointers.is_file() else None
         self.last_generation_failed = False
-        self.last_exposure_block = None
+        self.last_exposure_block: dict | None = None
         # 同一消息被审查连续拦截的计数，用于识别无限误拦并给出告警出口
         self._exposure_block_streaks: dict = {}
         self.last_user_prompt = ""
         self.last_raw_response = ""
-        self.last_generation_trace = []
+        self.last_generation_trace: list[dict] = []
         self.last_active_llm = "digital-human"
-        self._client = None
+        self._client: DigitalHumanDraftClient | None = None
         self._ensure_client()
 
-    def _ensure_client(self):
+    def _ensure_client(self) -> DigitalHumanDraftClient:
         options = self.runtime_config
         if self._production_pointers is not None:
             try:
@@ -265,6 +265,7 @@ class DigitalHumanReplyGenerator:
             if "generator_ref" in options and self._client.binding["generator"] != options["generator_ref"]:
                 self.close()
                 raise DigitalHumanError("DH 生成器与指定版本不符")
+        return self._client
 
     def generate(self, messages: list[ChatMessage], context: list[ChatMessage], *, is_group: bool = False,
                  tick_id: int = 0) -> list[str]:
@@ -279,9 +280,9 @@ class DigitalHumanReplyGenerator:
             if not messages:
                 raise DigitalHumanError("缺少待回复消息")
             history = context or messages
-            target_positions = [next((i for i, row in enumerate(history) if row is target), None)
+            target_positions = [next((i for i, row in enumerate(history) if row is target), -1)
                                 for target in messages]
-            if any(position is None for position in target_positions):
+            if -1 in target_positions:
                 raise DigitalHumanError("待回复消息不在当前上下文中")
             observed = any(row.observed_at is not None for row in history[-200:])
             if not observed:
@@ -312,12 +313,12 @@ class DigitalHumanReplyGenerator:
             online_input["context"] = [online_input["context"][index] for index in retained]
             target_indices = [retained.index(index) for index in target_indices]
             self.last_user_prompt = json.dumps(online_input, ensure_ascii=False)
-            self._ensure_client()
+            client = self._ensure_client()
             if observed:
-                options = {"target_indices": target_indices} if getattr(self._client, "overlap_review", False) is True else {}
-                response = self._client.draft(online_input, keep_worker_on_request_error=True, **options)
+                options = {"target_indices": target_indices} if getattr(client, "overlap_review", False) is True else {}
+                response = client.draft(online_input, keep_worker_on_request_error=True, **options)
             else:
-                response = self._client.draft(online_input)
+                response = client.draft(online_input)
             self.last_raw_response = json.dumps(response, ensure_ascii=False)
             binding = response["binding"]
             self.last_active_llm = f"digital-human:{binding['instance']}/{binding['generator']}/{binding['data']}"
@@ -326,7 +327,7 @@ class DigitalHumanReplyGenerator:
             if response["replies"]:
                 started = time.perf_counter()
                 try:
-                    review = self._client.review(response["replies"], online_input, target_indices)
+                    review = client.review(response["replies"], online_input, target_indices)
                     self.last_generation_trace.append({"type": "reply_review", "tick_id": tick_id, **review,
                         "latency_ms": (time.perf_counter() - started) * 1000})
                     if review["decision"] == "block":
@@ -347,7 +348,7 @@ class DigitalHumanReplyGenerator:
                 except Exception as exc:
                     self.last_generation_trace.append({"type": "reply_review_error", "tick_id": tick_id,
                         "error": str(exc), "latency_ms": (time.perf_counter() - started) * 1000})
-                    if self._client.closed:
+                    if client.closed:
                         self.close()
                     _logger.exception("大模型回复审查失败，本轮不发送，保留未读等待重试")
                     return []

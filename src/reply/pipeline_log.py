@@ -77,8 +77,8 @@ def _write(sql, parameters):
         if connection is not None:
             try:
                 connection.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger(__name__).warning("回复步骤数据库关闭失败：%s", type(exc).__name__)
 
 
 def context():
