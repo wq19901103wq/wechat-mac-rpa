@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     strategy:
       matrix:
         python-version: ["3.10"]
