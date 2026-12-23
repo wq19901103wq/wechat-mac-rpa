@@ -10,10 +10,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "third_party/digital-human"))
 from digital_human.tools import web as _web_tools
 
-from .print_3d_tools import register_print3d_tools
-from .stock_tools import stock_query
 from .tool_registry import get_registry
-from .tuya_tools import register_tuya_tools
 
 
 _DIRECT_PROXIES = {"http": "", "https": ""}
@@ -96,25 +93,3 @@ def register_builtin_tools(registry=None):
     for schema in _web_tools.WEB_SCHEMAS:
         definition = schema['function']
         registry.register(**definition, func=functions[definition['name']])
-
-    registry.register(
-        name="stock_query",
-        description="查询股票实时行情。支持A股（sh600519/sz000001）、港股（hk00700）、美股（AAPL）。多个代码用逗号分隔。",
-        parameters={
-            "type": "object",
-            "properties": {
-                "stock_code": {
-                    "type": "string",
-                    "description": "股票代码，如 sh600519、sz000001、hk00700、AAPL。多个用逗号分隔。",
-                },
-            },
-            "required": ["stock_code"],
-        },
-        func=stock_query,
-    )
-
-    # 注册 Tuya 智能家居工具
-    register_tuya_tools(registry)
-
-    # 注册 3D 打印工具
-    register_print3d_tools(registry)

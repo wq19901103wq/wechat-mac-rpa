@@ -53,8 +53,11 @@ def save(ref, label, *, reconstruct=False):
         package.mkdir(mode=0o700)
         tree = package / "bundle"
         archive = Path(tmp) / "code.zip"
+        paths = ["src", "scripts", "prompts"]
+        if subprocess.check_output(["git", "ls-tree", "--name-only", commit, "--", "skills"], cwd=ROOT):
+            paths.append("skills")
         subprocess.run(["git", "archive", "--format=zip", "-o", str(archive), commit,
-                        "src", "scripts", "prompts", "skills"], cwd=ROOT, check=True)
+                        *paths], cwd=ROOT, check=True)
         with ZipFile(archive) as files:
             files.extractall(tree)
         tree.chmod(0o700)

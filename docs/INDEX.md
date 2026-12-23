@@ -93,6 +93,7 @@
 - 查 Digital Human 的评测包、实验记录和采用决定。[实例迭代记录入口](03-guides/RPA_OFFLINE_EXPERIMENTS.md#digital-human-iteration-history)
 - 查 Judge 的训练指标、特征使用情况与历次内部对照。[本人话题延续迭代](03-guides/RPA_OFFLINE_EXPERIMENTS.md#judge-self-continuation)
 - 查 Data 的版本和题集用途、目标群乙补充题及其适用范围。[现行 Data 入口](03-guides/RPA_OFFLINE_EXPERIMENTS.md#current-experiment-data) · [目标群乙补充题记录](03-guides/RPA_OFFLINE_EXPERIMENTS.md#group_b-data-history)
+- 取回旧生成器、Skill、工具和冻结配置。见[历史源码与复现方法](archive/README.md#rpa-c0)。
 - 查 RPA 每轮的改动、评测口径与结论。见[本机历史实验账单](#local-materials)。
 - 查 RPA 正式对照、逐题产物和测速。[结果与日志](03-guides/RPA_OFFLINE_EXPERIMENTS.md#results)
 - 按回复问题找过去的案例和实验证据。见[本机案例索引](#local-materials)。

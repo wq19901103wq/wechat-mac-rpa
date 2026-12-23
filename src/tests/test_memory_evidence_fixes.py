@@ -1,19 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for memory evidence hygiene & fact-check evidence policy.
-
-Covers, with **synthetic entity names** (never real-name query routing):
-
-1. Authoritative entity-correction precedence in get_user_memory / search / update context.
-2. Bot/self-role messages excluded from the wiki evidence transcript.
-3. Assistant-history lines removed from self-refinement fact-check evidence.
-4. Untrusted ``[待验证]`` derived lines excluded from runtime retrieval.
-5. Generic fact-check issue policy: ``unknown`` blocks like ``contradicted``,
-   ``nonfactual`` never blocks, and every ``entailed`` claim is forwarded to the
-   independent verifier (no directional keyword gate).
-6. Contradictory facts are not merged — corrections stay a distinct authoritative block.
-
-These are bounded unit tests; no LLM/API is called.
-"""
+"""Regression tests for memory evidence hygiene using synthetic entities."""
 
 import json
 
@@ -27,8 +13,6 @@ from src.memory.evidence import (
 from src.memory.engine import MemoryEngine
 from src.memory.wiki_prompts import BATCH_UPDATE_GROUP_PROMPT, RUNTIME_UPDATE_GROUP_PROMPT
 from src.models.base import ChatMessage, SenderType
-from src.reply.evidence_utils import strip_assistant_history_lines
-from src.reply.generator import _collect_fact_issues
 
 
 # ── fixtures ──────────────────────────────────────────────────────────────
@@ -203,56 +187,7 @@ class TestBotRoleExclusion:
         assert "无法归因到真人成员的明确发言，必须删除" in prompt
 
 
-# ── 3. assistant-history evidence exclusion (self-refine) ────────────────
-
-class TestAssistantHistoryExclusion:
-    def test_strip_assistant_history_lines(self):
-        evidence = (
-            "<session>\n聊天：测试群\n</session>\n\n"
-            "<history>\nAlice：你好\n我（09:01）：我是Bot历史回复\n我：另一条Bot回复\nBob：在吗\n</history>\n\n"
-            "<tool_results>\n我：工具结果不是对话行\n</tool_results>"
-        )
-        cleaned = strip_assistant_history_lines(evidence)
-
-        # <history> 内的 我： 行被剔除
-        assert "我是Bot历史回复" not in cleaned
-        assert "另一条Bot回复" not in cleaned
-        # 其他角色的历史行保留
-        assert "Alice：你好" in cleaned
-        assert "Bob：在吗" in cleaned
-        # 非 history 区块（tool_results / session）保留
-        assert "<tool_results>" in cleaned
-        assert "工具结果不是对话行" in cleaned
-        assert "<session>" in cleaned
-
-    def test_no_history_block_unchanged(self):
-        ev = "<context>\n<other_info>一些记忆</other_info>\n</context>"
-        assert strip_assistant_history_lines(ev) == ev
-
-    def test_unread_and_context_preserved(self):
-        evidence = (
-            "<context>\n<group_info>群记忆内容</group_info>\n</context>\n\n"
-            "<unread>\n1. Alice：新消息\n</unread>"
-        )
-        cleaned = strip_assistant_history_lines(evidence)
-        assert "群记忆内容" in cleaned
-        assert "Alice：新消息" in cleaned
-
-    def test_structured_self_message_is_removed_from_history(self):
-        evidence = (
-            '<history>\n<message role="other">Alice：你好</message>\n'
-            '<message role="self">我：Bot历史回复</message>\n</history>\n'
-            '<unread><message role="other">Alice：在吗</message></unread>'
-        )
-
-        cleaned = strip_assistant_history_lines(evidence)
-
-        assert "Bot历史回复" not in cleaned
-        assert "Alice：你好" in cleaned
-        assert "Alice：在吗" in cleaned
-
-
-# ── 4. untrusted [待验证] line exclusion from runtime retrieval ──────────
+# ── 3. untrusted [待验证] line exclusion from runtime retrieval ──────────
 
 class TestUntrustedLineExclusion:
     def test_strip_unverified_lines_removes_every_marked_line(self):
@@ -295,74 +230,7 @@ class TestUntrustedLineExclusion:
         assert "城市：甲城" in result
 
 
-# ── 5. generic fact-check issue policy (no regex semantic parser) ────────
-
-class TestGenericFactIssuePolicy:
-    """通用证据策略：unknown 与 contradicted 均阻塞；nonfactual 永不阻塞；
-    entailed 全部进入独立复核（不做方向性关键词过滤）。"""
-
-    def test_contradicted_blocks(self):
-        claims = [
-            {"claim": "某商品在甲城更便宜", "verdict": "contradicted", "reason": "证据相反"},
-        ]
-        issues, verify = _collect_fact_issues(claims)
-        assert issues == ["事实矛盾：某商品在甲城更便宜；证据相反"]
-        assert verify == []
-
-    def test_unknown_blocks_like_contradicted(self):
-        claims = [
-            {"claim": "某人在乙城某机构工作", "verdict": "unknown", "reason": "无直接证据"},
-        ]
-        issues, verify = _collect_fact_issues(claims)
-        assert issues == ["事实无依据：某人在乙城某机构工作；无直接证据"]
-        assert verify == []
-
-    def test_unknown_without_reason_still_blocks(self):
-        claims = [{"claim": "某人是用户中学同学", "verdict": "unknown"}]
-        issues, verify = _collect_fact_issues(claims)
-        assert issues == ["事实无依据：某人是用户中学同学"]
-        assert verify == []
-
-    def test_nonfactual_is_not_blocking(self):
-        claims = [{"claim": "某人会飞", "verdict": "nonfactual", "reason": "荒诞夸张"}]
-        issues, verify = _collect_fact_issues(claims)
-        assert issues == []
-        assert verify == []
-
-    def test_every_entailed_claim_goes_to_verifier(self):
-        # 所有 entailed 命题都进入独立复核候选，不做方向性关键词过滤。
-        claims = [
-            {"claim": "某人在甲城某机构工作", "verdict": "entailed", "reason": "直接说明"},
-            {"claim": "某人是用户老朋友", "verdict": "entailed", "reason": "直接说明"},
-        ]
-        issues, verify = _collect_fact_issues(claims)
-        assert issues == []
-        assert verify == ["某人在甲城某机构工作", "某人是用户老朋友"]
-
-    def test_mixed_claims(self):
-        claims = [
-            {"claim": "A", "verdict": "contradicted", "reason": "r1"},
-            {"claim": "B", "verdict": "unknown", "reason": "r2"},
-            {"claim": "C", "verdict": "nonfactual", "reason": "r3"},
-            {"claim": "D", "verdict": "entailed", "reason": "r4"},
-        ]
-        issues, verify = _collect_fact_issues(claims)
-        assert issues == ["事实矛盾：A；r1", "事实无依据：B；r2"]
-        assert verify == ["D"]
-
-    def test_malformed_claims_ignored(self):
-        claims = [{"claim": "无verdict"}, "not-a-dict", None, 123]
-        issues, verify = _collect_fact_issues(claims)
-        assert issues == []
-        assert verify == []
-
-    def test_empty_and_non_list_inputs(self):
-        assert _collect_fact_issues([]) == ([], [])
-        assert _collect_fact_issues(None) == ([], [])
-        assert _collect_fact_issues("not-a-list") == ([], [])
-
-
-# ── 6. no merging of contradictory facts ─────────────────────────────────
+# ── 4. no merging of contradictory facts ─────────────────────────────────
 
 class TestNoMergingOfContradictoryFacts:
     def test_correction_is_distinct_authoritative_block(self, engine):

@@ -102,6 +102,24 @@ def test_dashboard_renders_bot_status_and_last_tick():
     assert "2026-12-11 15:00:00" in body
 
 
+def test_experiment_detail_reads_archived_results_without_experiment_scripts(tmp_path, monkeypatch):
+    cases = CaseDB(tmp_path / "cases.db")
+    monkeypatch.setattr(admin, "get_db", lambda: cases)
+    with sqlite3.connect(cases.db_path) as db:
+        db.execute("INSERT INTO experiments(id, name, control_avg_score, exp_avg_score) VALUES (1, 'no_time', 5, 6)")
+        db.execute("INSERT INTO experiment_results(experiment_id, tick_id, config_name, bot_reply) "
+                   "VALUES (1, 1, 'no_time', 'sample reply')")
+    body = admin.experiment_detail(1).body.decode()
+    assert "历史 CONTROL" in body and "关闭时间感知和时间戳" in body and "sample reply" in body
+    with sqlite3.connect(cases.db_path) as db:
+        db.execute("ALTER TABLE experiment_results ADD COLUMN system_prompt TEXT")
+        db.execute("ALTER TABLE experiment_results ADD COLUMN user_prompt TEXT")
+        db.execute("UPDATE experiment_results SET user_prompt='stored input'")
+        db.execute("UPDATE experiments SET name='other'")
+    body = admin.experiment_detail(1).body.decode()
+    assert "未找到对应的历史预设" in body and "stored input" in body
+
+
 def test_tick_send_results_show_each_attempt_and_escape_text(tmp_path, monkeypatch):
     cases = CaseDB(tmp_path / "cases.db")
     monkeypatch.setattr(admin, "get_db", lambda: cases)

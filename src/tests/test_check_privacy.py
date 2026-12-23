@@ -62,7 +62,8 @@ def test_git_remote_does_not_hide_email_or_secret(repository, name):
 
 @pytest.mark.parametrize('name', [
     '.env', 'config/digital_human.json', 'data/chat.txt', 'private/hints.json',
-    'skills/personal-chat-scenes/SKILL.md', 'docs/03-guides/reply-quality/skill-proposals/a.md',
+    'skills/personal-chat-scenes/SKILL.md', 'skills/example/SKILL.md',
+    'docs/03-guides/reply-quality/skill-proposals/a.md',
     'docs/03-guides/JUDGE_C0_CANONICAL_WORKFLOW.json', 'scripts/replay_c0_guardrail_ab_v4.py',
 ])
 def test_private_paths_are_rejected_without_recognizable_secrets(repository, name):

@@ -56,7 +56,7 @@
 
 首次接入用 `./切换微信版本.command baseline <在用提交号> "原版"` 登记已知线上代码。以后用 `./切换微信版本.command save <提交号> "说明"` 保存候选，再从菜单选择。只更新读取库、生成器或运行配置时也要保存，可沿用同一个提交号。配套内容变化时会得到独立版本号。保存和查看都不会启停 Bot。
 
-- **配套**保存指定提交的 `src/`、`scripts/`、`prompts/` 和 `skills/`，以及保存时本机的微信读取包、补充提示词、DH 生成与审核源码、提示词、生成器版本、设置和 Bot 运行选项。切换时先核对存档，损坏时保留运行中的 Bot。运行选项清单在 [bot_bundle.py](bot_bundle.py) 的 `OPTIONS`，启动时显式传入的环境变量仍优先。
+- **配套**保存指定提交的 `src/`、`scripts/` 和 `prompts/`，以及保存时本机的微信读取包、补充提示词、DH 生成与审核源码、提示词、生成器版本、设置和 Bot 运行选项。保存旧提交时，若该提交包含 `skills/`，也会归档当时跟踪的文件。切换时先核对存档，损坏时保留运行中的 Bot。运行选项清单在 [bot_bundle.py](bot_bundle.py) 的 `OPTIONS`，启动时显式传入的环境变量仍优先。
 - **旧存档**共用本机依赖。用 `./切换微信版本.command complete <旧存档完整提交号>` 补齐后标为**补录**。补录采用当下的本机材料，无法据提交号还原未保存的历史配置。原文件保留，运行中版本在下次启动时加载补录内容。
 - **共用内容**包括启动器、Python 环境、连接地址和密钥、聊天、记忆、发送及待确认记录。切回旧版不会倒退业务数据。带训练来源证明的生成器还依赖[原路径的版本材料](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#源码依赖)。请保留这些材料和本机私有存档 `backups/bot-versions/`，不要上传。数据库结构和环境依赖的变更需另行安排回退。
 
@@ -197,7 +197,7 @@ graph TB
 
 ### 数字人开发与评测
 
-在 DH 中，[Gen](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) 负责生成候选回复，[Judge](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) 负责盲测区分真人与模型回复。对比生成方案时固定 Judge，对比评分方案时固定生成器。进入 [DH 实验目录](https://github.com/wq19901103wq/digital-human/tree/main/scripts/experiments) 查看样本清理、训练和对照实验，或从 [RPA 回放记录](docs/INDEX.md#iteration-history) 追溯已做过的对照。
+在 DH 中，[Gen](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-GEN.md) 负责生成候选回复，[Judge](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP-JUDGE.md) 负责盲测区分真人与模型回复。对比生成方案时固定 Judge，对比评分方案时固定生成器。进入 [DH 实验目录](https://github.com/wq19901103wq/digital-human/tree/main/scripts/experiments) 查看样本清理、训练和对照实验，或从 [RPA 回放记录](docs/INDEX.md#iteration-history) 追溯已做过的对照。旧版 C0、Skill 和配套工具见[历史源码与复现方法](docs/archive/README.md#rpa-c0)。
 
 ---
 
@@ -233,13 +233,13 @@ wechat-mac-rpa/
 │   ├── ocr/               # L2: macOS Vision 文字识别
 │   ├── models/            # L1: 领域模型
 │   ├── db/                # L1: SQLite 兼容导出与资料仓库
-│   ├── llm/               # LLM 客户端（Kimi 本地代理 / DashScope API）
+│   ├── llm/               # OpenClaw 兼容客户端
 │   ├── logging/           # 结构化日志与全链路追踪
 │   ├── utils/             # L1-L5 共享工具
 │   ├── badcase/           # 旧版评测与人工复核工具
 │   └── tests/             # 单元与接入测试
 ├── tests_integration/     # 集成测试（真实截图 + 端到端）
-├── scripts/               # 后台 / Dashboard 生成 / 实验框架 / 数据迁移
+├── scripts/               # 后台 / 回放与测速 / 数据迁移
 │   └── db/                # 数据库迁移、备份、去重脚本
 ├── docs/                  # 完整文档体系
 │   ├── 01-quickstart/
@@ -257,7 +257,6 @@ wechat-mac-rpa/
 │   ├── experiments/       # 实验结果归档
 │   └── cases.db           # Badcase 核心数据库
 ├── prompts/               # RPA 侧检索和信息准备等模板
-├── skills/                # 可插拔 Skill（Markdown）
 ├── models/                # 模型配置与缓存
 └── run_bot.py             # 生产环境入口
 ```
@@ -282,7 +281,6 @@ wechat-mac-rpa/
 | **GlobalStore** | 跟踪会话回复状态并接入共用消息存储 |
 | **Review** | DH 的信息核对、发送初审与复审，决定草稿能否进入发送环节 |
 | **Judge** | 离线评分组件，迭代和采用按现行 Judge SOP |
-| **Skill** | Markdown 格式的可插拔知识卡片，可被工具动态加载 |
 
 ## 文档索引
 

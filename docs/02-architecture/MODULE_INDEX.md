@@ -113,14 +113,7 @@
 - [online_lookup.py](../../src/reply/online_lookup.py) 编排查询和信息准备。信息核对与发送双审的实现均在 DH 的 `src/review/`，提示词在 `prompts/review/`。见[各阶段入口](../03-guides/PROMPT_SPEC.md)。
 - [dh_review.py](../../src/reply/dh_review.py) 在宿主加载指定的审核包，[exposure_guard.py](../../src/reply/exposure_guard.py) 保留调用兼容和生成材料采集。记录见[私有数据库调用记录](../03-guides/DIGITAL_HUMAN_DRAFT.md#私有数据库调用记录)。
 
-### `src/reply/generator.py`
-- 旧 C0 生成器仍供[离线实验](../../scripts/run_experiment.py)和历史对比脚本使用。微信自动回复不会调用它，DH 失败时也不会切换到该生成器。
-- [旧生成器设计](specs/REPLY_SPEC.md)
-
-### `src/reply/session_memory.py`
-- **定位**: L4 会话缓存
-- **改什么**: 工具缓存 TTL、缓存 key 生成规则
-- **不改什么**: 工具实现本身
+- 旧生成器及其工具缓存见[历史源码](../archive/README.md#rpa-c0)。当前聊天检索结果的跨轮复用由 [online_lookup.py](../../src/reply/online_lookup.py) 管理。
 
 ### `src/action/message_sender.py`
 - **定位**: L4 执行
@@ -175,8 +168,8 @@
 - [记忆检索实现与参数入口](../03-guides/MEMORY_SEARCH_SPEC.md) · [记忆模块设计](specs/MEMORY_SPEC.md)
 
 ### `src/tools/tool_registry.py`
-- **定位**: L4 工具注册
-- **改什么**: 新增工具、工具参数 schema、内置工具实现
+- **定位**: 回放工具注册与网页查询适配
+- **改什么**: 工具参数 schema、内置工具实现
 - **不改什么**: LLM 调用逻辑
 - **Spec**: [specs/TOOLS_SPEC.md](specs/TOOLS_SPEC.md)
 

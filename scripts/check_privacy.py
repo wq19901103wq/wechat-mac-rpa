@@ -12,7 +12,7 @@ from pathlib import Path
 
 PRIVATE_PATHS = re.compile(
     r"(^|/)(\.env$|config/digital_human\.json$|persona\.md$|data/|backups?/|chat_exports?/|wechat_exports?/|"
-    r"conversation_dumps?/|private_few_?shots?/|private/|skills/personal-chat-scenes/|"
+    r"conversation_dumps?/|private_few_?shots?/|private/|^skills/|skills/personal-chat-scenes/|"
     r"docs/03-guides/(?:reply-quality/|JUDGE_C0_CANONICAL_WORKFLOW\.(?:md|json)$|REPLY_QUALITY_ISSUES\.md$)|"
     r"docs/05-meta/(?:EXPERIMENTS|SESSION_20261210_REPLY_QUALITY|contextual_reply_flow_v2)\.md$|"
     r"scripts/(?:assemble_group_chat_transfer_check|build_clean_human_c0_iteration_report|"

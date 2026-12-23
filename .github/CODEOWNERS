@@ -5,7 +5,6 @@
 src/reply/ @wq19901103wq
 src/bot/ @wq19901103wq
 prompts/ @wq19901103wq
-skills/ @wq19901103wq
 
 # CI/CD 配置修改需要仓库所有者审查
 .github/ @wq19901103wq

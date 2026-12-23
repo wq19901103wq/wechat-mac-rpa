@@ -54,21 +54,8 @@ jobs:
         run: |
           PYTHONPATH="$GITHUB_WORKSPACE/third_party/digital-human:$PYTHONPATH" python3 -m pytest src/tests -v \
             --ignore=src/tests/test_admin_reply_ab_plan.py \
-            --ignore=src/tests/test_adversarial_stage2_holdout.py \
-            --ignore=src/tests/test_c0_factory.py \
-            --ignore=src/tests/test_canonical_iteration.py \
-            --ignore=src/tests/test_evaluate_few_shot_ranker.py \
             --ignore=src/tests/test_group_chat_judge_review.py \
-            --ignore=src/tests/test_human_ai_judge.py \
-            --ignore=src/tests/test_human_ai_judge_benchmark_v2_runner.py \
-            --ignore=src/tests/test_judge_config.py \
-            --ignore=src/tests/test_judge_feature_classifier_experiment.py \
-            --ignore=src/tests/test_label_few_shot_ranker_samples.py \
             --ignore=src/tests/test_perception_recovery.py \
-            --ignore=src/tests/test_persona_few_shot.py \
-            --ignore=src/tests/test_reply.py \
-            --ignore=src/tests/test_seal_group_b_stage2_quota.py \
-            --ignore=src/tests/test_strict_historical_judge_acceptance.py \
             --ignore=src/tests/test_unread_badge.py \
             --ignore=src/tests/test_group_b_identity_review.py
 

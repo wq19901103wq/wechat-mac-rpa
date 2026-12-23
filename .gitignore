@@ -105,9 +105,6 @@ src/tests/test_memory_search_regression.py
 # 内部提示词与纪律守则
 AGENTS.md
 prompts/*
-!prompts/persona.md.example
-!prompts/fact_check.md
-!prompts/fact_verify.md
 !prompts/online_lookup.md
 !prompts/online_rules.json
 !prompts/online_information_prepare.md
@@ -120,7 +117,7 @@ bandit-report.json
 # 私人聊天、个人规则及固定案例原件仅保留在本机
 /private/
 /docs/03-guides/reply-quality/
-/skills/personal-chat-scenes/
+/skills/
 /docs/03-guides/JUDGE_C0_CANONICAL_WORKFLOW.md
 /docs/03-guides/JUDGE_C0_CANONICAL_WORKFLOW.json
 /docs/05-meta/EXPERIMENTS.md
