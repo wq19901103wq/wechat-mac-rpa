@@ -101,6 +101,18 @@ def test_baseline_review_uses_frozen_background_despite_plain_text_retry(tmp_pat
     assert state.people_material == people and state.speaker_identity == preparation["speaker_identity"]
     assert state.information_preparation == "frozen analysis" and state.information_reviews == []
     assert state.tool_results() == generation["tool_results"] and state.policy == {"web_enabled": False}
+    from src.reply.online_lookup import OnlineLookupBackground
+
+    def chat(turns, json_mode):
+        assert json_mode and turns[0]["content"].startswith("frozen review\n")
+        payload = json.loads(turns[1]["content"])
+        assert payload["people_background"][0]["source_id"] == "background:0"
+        assert payload["available_tools"] == ["search_chat_history", "search_wiki"]
+        return json.dumps(dict(checks=[dict(reply="ok", analysis="ack", decision="accept", reason="",
+                                            evidence=[dict(source="context:0", quote="last message")])]))
+
+    assert OnlineLookupBackground.review_information(
+        state, case, ["ok"], SimpleNamespace(chat=chat), lambda: None, remaining)["decision"] == "accept"
 
 
 def test_selector_context_tail_preserves_complete_examples_and_other_fields():

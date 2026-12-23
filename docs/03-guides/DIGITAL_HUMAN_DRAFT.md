@@ -18,8 +18,11 @@
 |---|---|
 | RPA Bot 与 `DigitalHumanDraftClient` | 准备当前聊天输入、核验实例与版本绑定、请求草稿和审核；发送及发送确认仍归 RPA |
 | `WorkerRuntime` | 管理子进程、超时和 JSONL 协议；提供 `draft(request, review=...)` 与 `review(client, ...)`，诊断代码可用 `clients` 调用远端客户端 |
-| `dh_worker.py` | 集中适配 DH 内部对象，装配本机历史查询与发送账本，捕获生成材料并执行审核；宿主不再模拟或访问 DH 的 `generator._llm` |
+| `dh_worker.py` | 装配本机历史查询和发送账本，捕获生成材料，调用同一 DH 仓库的草稿与审核接口，记录各阶段结果 |
 | DH `DraftRuntime` | 加载选定实例、背景和本人示例并生成草稿；不发送微信消息 |
+| DH `src.review` | `review_information` 核对信息和引文，`revision_messages` 给出纠正反馈，`review_replies` 执行初审和复审 |
+
+新版本需要配置的 DH 仓库同时包含 `src/review/` 和 `prompts/review/`。微信与[离线审核回放](../../scripts/evaluate_reply_guard.py)共用这套实现和默认提示词。审核改动在 DH 维护，回放可显式指定冻结提示词。缺少审核组件时应更新配套版本，不能跳过审核。旧存档保留随包保存的实现。
 
 微信系统通知保留在原始记录中。RPA 按发送者角色或消息类型识别系统通知，排除出待回复列表。在最近 200 条记录内，RPA 过滤系统通知后重新定位待回复消息，生成和审核共用过滤后的上下文。仅有系统通知时无需调用 DH。
 
@@ -81,7 +84,7 @@ worker 启动后，第一条 JSONL 消息为 `initialize`，携带协议版本�
 
 信息准备负责查询和场景示例选择。当前 `OnlineLookupBackground` 将 `information_preparation` 提供给生成和信息核对，发送审核也会随 `generation_messages` 读到它。摘要只供理解，事实以聊天原文、工具结果和既有资料为准。
 
-线上非空草稿另经一次生成内信息核对，读取原话、工具结果、草稿和已有退回理由。需要补查询时可用剩余额度查询和纠正一次。再次未通过或核对格式连续错误时报错。内部说明在返回草稿前剥离。每份线上输入至少有一次信息准备调用，非空草稿另有一次核对，工具续接、纠正和重试另计。`information_reviews` 保存核对记录，`generation_messages` 保存实际生成材料。发送审核仍由 Bot 执行。冻结的离线实验按[离线审核与直评说明](RPA_OFFLINE_EXPERIMENTS.md#review)运行。
+线上非空草稿另经一次生成内信息核对，读取原话、工具结果、草稿和已有退回理由。需要补查询时可用剩余额度查询和纠正一次。再次未通过或核对格式连续错误时报错。内部说明在返回草稿前剥离。每份线上输入至少有一次信息准备调用，非空草稿另有一次核对，工具续接、纠正和重试另计。`information_reviews` 保存核对记录，`generation_messages` 保存实际生成材料。DH 执行发送审核，Bot 根据结果决定是否提交微信。冻结的离线实验按[离线审核与直评说明](RPA_OFFLINE_EXPERIMENTS.md#review)运行。
 
 发送账本在 worker 启动时初始化，每次生成前增量更新。历史关联索引构建时跳过已结束且无发送内容的旧轮次。增量读取时，明确无需回复且没有任何发送明细的旧空行不再进入待确认集合。仍重读最新回合、待确认和部分成功的记录，防止遗漏延迟回写。切换版本时保留本机账本和近期历史。启动日志中的 `sent_replies` 仅记录摘要与计数，可用来核对实际加载和示例排除数量。
 
@@ -123,7 +126,7 @@ FROM reply_steps WHERE trace_id = :trace_id ORDER BY started_at;
 
 微信截图生成时，信息准备和信息核对遇到模型明确报告输出截断或思考用满额度，两阶段合计最多补试一次。补试保留原模型、原文和既有要求，在本次草稿截止时间内完成，不追加网络重试。记录见 `information.truncation_retry`。未通过核对的草稿仍不能发送，发送双审的补审预算独立计算。
 
-对 `direct_context` 的微信截图输入，若 DH 明确报告审核输出被截断或思考用满输出额度，Bot 丢弃残缺结果。每份草稿最多补审一次，只重试被截断的那道审核，沿用原模型、完整材料和审核规则，另提示简明输出完整 JSON。并行时须另一道已通过，串行时仍须完成后续审核。补审沿用原审核截止时间，预留 2 秒返回结果，不叠加网络重试。调用记录中 `review.truncation_retry` 标明补审阶段。入口见 `WorkerRuntime.review`、`dh_worker.truncated_review_client` 和 `exposure_guard.review_replies`。
+对 `direct_context` 的微信截图输入，若 DH 明确报告审核输出被截断或思考用满输出额度，Bot 丢弃残缺结果。每份草稿最多补审一次，只重试被截断的那道审核，沿用原模型、完整材料和审核规则，另提示简明输出完整 JSON。并行时须另一道已通过，串行时仍须完成后续审核。补审沿用原审核截止时间，预留 2 秒返回结果，不叠加网络重试。调用记录中 `review.truncation_retry` 标明补审阶段。入口见 `WorkerRuntime.review`、`dh_worker.truncated_review_client` 和 DH 的 `src.review.review_replies`。
 
 发送审核请求最终失败时，Bot 保留待回复消息，记录 `reply_review_error`，不发送本轮草稿。若审核等待超时导致桥接关闭或子进程已退出，立即丢弃失效客户端。下一次需要生成时按原配置重建，读取最新上下文，重新生成并完成两道审核。若只有模型请求报错且子进程仍正常，则继续复用该进程。重建需要重新加载资料，进程内的跨轮查询缓存也会重新建立。
 

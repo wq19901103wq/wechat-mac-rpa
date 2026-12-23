@@ -19,6 +19,7 @@ from src.reply.digital_human import (
     load_digital_human_config, messages_input,
 )
 from src.reply.exposure_guard import review_replies
+from src.reply.dh_review import default_repository
 
 def input_digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -583,6 +584,7 @@ def worker_repository(tmp_path):
     package = tmp_path / 'src/generator'
     package.mkdir(parents=True)
     (tmp_path / 'src/__init__.py').write_text('')
+    (tmp_path / 'src/review').symlink_to(default_repository() / 'src/review', target_is_directory=True)
     (package / '__init__.py').write_text('')
     (tmp_path / 'src/llm.py').write_text('class LLMError(RuntimeError): pass\n')
     (tmp_path / '.env').write_text('DH_SETTINGS_FILE=worker-settings\n')
