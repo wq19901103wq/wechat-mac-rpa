@@ -229,7 +229,7 @@ def build_candidates(
                 },
                 "bot_send": (
                     {**nearest, "delta_seconds": round(delta, 3)}
-                    if nearest is not None and abs(delta) <= collision_seconds
+                    if nearest is not None and delta is not None and abs(delta) <= collision_seconds
                     else None
                 ),
                 "event_context": context,
@@ -259,9 +259,9 @@ def build_pending_confirmation_candidates(
     for server_id in server_ids:
         if server_id in config['user_confirmed_human_server_ids']:
             continue
-        message = message_by_server_id.get(server_id)
-        if message is None:
+        if server_id not in message_by_server_id:
             raise RuntimeError(f"pending confirmation message is missing: {server_id}")
+        message = message_by_server_id[server_id]
         event = event_by_key[_message_key(message)]
         context = []
         for item in event:

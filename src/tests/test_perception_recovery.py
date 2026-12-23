@@ -9,6 +9,7 @@ from wechat_reader.capture.window_capture import CaptureValidationError
 from src.layout.layout_parser import UILayout
 from src.layout.profile import PROFILE_WECHAT_MAC_1760X1280
 from src.models.base import ChatListItem, Rect
+from src.perception.bot_pipeline import BotPerceptionPipeline
 from src.perception.smart_pipeline import SmartPerceptionPipeline
 
 
@@ -31,13 +32,13 @@ def scene(tmp_path, monkeypatch):
     Image.new("RGB", (1000, 800), "white").save(path)
     clock = SimpleNamespace(now=100.0)
     monkeypatch.setattr("src.perception.smart_pipeline.time.monotonic", lambda: clock.now)
-    pipeline = SmartPerceptionPipeline(PROFILE_WECHAT_MAC_1760X1280)
+    pipeline = BotPerceptionPipeline(PROFILE_WECHAT_MAC_1760X1280)
     capture = SimpleNamespace(image_path=str(path), window_rect=Rect(0, 0, 1000, 800),
                               scale_factor=1.0)
     pipeline.capture = Mock()
     pipeline.capture.capture.return_value = capture
     pipeline._run_local_pipeline = Mock(return_value=layout([row()]))
-    pipeline._run_api_pipeline = Mock(return_value=response())
+    monkeypatch.setattr(SmartPerceptionPipeline, "_run_api_pipeline", Mock(return_value=response()))
     return pipeline, capture, clock
 
 
@@ -46,9 +47,9 @@ def test_invalid_capture_skips_cloud_and_forces_fresh_read_after_recovery(scene)
     pipeline.capture.capture.side_effect = [capture, CaptureValidationError("blank"), capture]
     assert pipeline.perceive() is not None
     assert pipeline.perceive() is None
-    assert pipeline._run_api_pipeline.call_count == 1
+    assert SmartPerceptionPipeline._run_api_pipeline.call_count == 1
     assert pipeline.perceive() is not None
-    assert pipeline._run_api_pipeline.call_count == 2
+    assert SmartPerceptionPipeline._run_api_pipeline.call_count == 2
 
 
 @pytest.mark.parametrize("local_unread,api_unread,expected", [
@@ -58,7 +59,7 @@ def test_invalid_capture_skips_cloud_and_forces_fresh_read_after_recovery(scene)
 def test_current_local_unread_survives_api_omission(scene, local_unread, api_unread, expected):
     pipeline, _, _ = scene
     pipeline._run_local_pipeline.return_value = layout([row(unread=local_unread)])
-    pipeline._run_api_pipeline.return_value = response(unread=api_unread)
+    SmartPerceptionPipeline._run_api_pipeline.return_value = response(unread=api_unread)
 
     result = pipeline.perceive()
 
@@ -69,7 +70,7 @@ def test_current_local_unread_survives_api_omission(scene, local_unread, api_unr
 def test_unchanged_screenshot_eventually_refreshes(scene, incomplete):
     pipeline, _, clock = scene
     if incomplete == "blank":
-        pipeline._run_api_pipeline.return_value = response(name="", text="")
+        SmartPerceptionPipeline._run_api_pipeline.return_value = response(name="", text="")
     elif incomplete == "local_failure":
         pipeline._run_local_pipeline.side_effect = RuntimeError("OCR failed")
     elif incomplete == "local_empty":
@@ -78,22 +79,22 @@ def test_unchanged_screenshot_eventually_refreshes(scene, incomplete):
     assert first is not None
     pipeline._run_local_pipeline.side_effect = None
     pipeline._run_local_pipeline.return_value = layout([row(unread="1")])
-    pipeline._run_api_pipeline.return_value = response(text="new message")
+    SmartPerceptionPipeline._run_api_pipeline.return_value = response(text="new message")
 
     refresh = 130 if incomplete == "blank" else 700
     clock.now = refresh - 1
     assert pipeline.perceive().messages == []
-    assert pipeline._run_api_pipeline.call_count == 1
+    assert SmartPerceptionPipeline._run_api_pipeline.call_count == 1
     clock.now = refresh
     recovered = pipeline.perceive()
 
-    assert pipeline._run_api_pipeline.call_count == 2
+    assert SmartPerceptionPipeline._run_api_pipeline.call_count == 2
     assert recovered.chat_name == "项目群"
     assert [message.text for message in recovered.messages] == ["new message"]
     assert recovered.chat_list_items[0].unread_count == "1"
     clock.now = refresh + 1
     assert pipeline.perceive().messages == []
-    assert pipeline._run_api_pipeline.call_count == 2
+    assert SmartPerceptionPipeline._run_api_pipeline.call_count == 2
 
 
 def test_new_snapshot_clears_a_consumed_unread(scene):
@@ -120,7 +121,7 @@ def test_small_changes_accumulate_from_last_recognized_snapshot(scene, tmp_path)
         if index < 2:
             assert result.messages == []
 
-    assert pipeline._run_api_pipeline.call_count == 2
+    assert SmartPerceptionPipeline._run_api_pipeline.call_count == 2
     assert pipeline._last_screenshot == tmp_path / "update-2.png"
 
 
@@ -136,15 +137,15 @@ def test_api_failure_does_not_reuse_click_coordinates_and_retries(scene, tmp_pat
         path = tmp_path / "reordered.png"
         Image.new("RGB", (1000, 800), "black").save(path)
         capture.image_path = str(path)
-    pipeline._run_api_pipeline.return_value = None
+    SmartPerceptionPipeline._run_api_pipeline.return_value = None
 
     assert pipeline.perceive() is None
     assert pipeline._last_screenshot == baseline
     assert pipeline._last_perception is previous
-    pipeline._run_api_pipeline.return_value = response()
+    SmartPerceptionPipeline._run_api_pipeline.return_value = response()
     pipeline._run_local_pipeline.return_value = layout([row(unread="2", y=300)])
     result = pipeline.perceive()
 
-    assert pipeline._run_api_pipeline.call_count == 3
+    assert SmartPerceptionPipeline._run_api_pipeline.call_count == 3
     assert result.chat_list_items[0].rect.y == 300
     assert pipeline._last_screenshot == Path(capture.image_path)

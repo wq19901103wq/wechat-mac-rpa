@@ -23,6 +23,7 @@ from src.bot.wechat_bot import WeChatBot
 from wechat_reader import capture_lease
 
 root, phase = Path(sys.argv[1]), sys.argv[2]
+(root / 'imports_done').touch()
 capture_lease.Path = lambda _: root
 flock = capture_lease.fcntl.flock
 
@@ -69,10 +70,15 @@ run_bot.main()
         )
         try:
             ready = tmp_path / ('waiting' if phase == 'lock' else 'tick_started')
-            deadline = time.monotonic() + 10
-            while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
-                time.sleep(0.01)
-            assert ready.exists(), '离线子进程未进入待停止阶段'
+            for marker, timeout in ((tmp_path / 'imports_done', 60), (ready, 10)):
+                deadline = time.monotonic() + timeout
+                while not marker.exists():
+                    if process.poll() is not None:
+                        _, stderr = process.communicate()
+                        pytest.fail(f'子进程在 {marker.name} 前退出，返回码 {process.returncode}，{stderr.decode(errors="replace")}')
+                    if time.monotonic() >= deadline:
+                        pytest.fail(f'等待子进程 {marker.name} 超过 {timeout} 秒')
+                    time.sleep(0.01)
             process.send_signal(stop_signal)
             try:
                 stdout, stderr = process.communicate(timeout=3)

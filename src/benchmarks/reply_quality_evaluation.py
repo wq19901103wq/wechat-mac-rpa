@@ -1,4 +1,4 @@
-"""Metrics and hard gates for the reply-quality data flywheel.
+"""Metrics and hard gates for offline reply-quality evaluation.
 
 This module never calls a model.  It evaluates already collected human Gold,
 Judge predictions, and anonymous pairwise A/B decisions.
@@ -47,7 +47,7 @@ def evaluate_judge_calibration(
     bad_true_positive = 0
     human_critical = 0
     critical_detected = 0
-    disagreements = Counter()
+    disagreements: Counter[str] = Counter()
 
     for case_id in matched_ids:
         review = gold[case_id]["human_review"]

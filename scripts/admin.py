@@ -928,7 +928,7 @@ def _historical_judge_audit_html() -> str:
         }
         if actual in {"A", "B"} and lengths["A"] != lengths["B"]:
             shorter_total += 1
-            shorter_hits += min(lengths, key=lengths.get) == actual
+            shorter_hits += min(lengths, key=lengths.__getitem__) == actual
     event_cards = []
     for index, event in enumerate(events, start=1):
         event_cards.append(

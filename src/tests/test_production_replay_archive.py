@@ -52,7 +52,7 @@ def test_side_effect_sink_records_and_never_calls_external_action(tmp_path: Path
     sink = ReplaySideEffectSink(tmp_path / "effects.jsonl")
     sender = ReplaySender(sink)
     with pytest.raises(DecisionPointCutoff):
-        sender.send("候选回复", chat_name="示例交流群")
+        sender.send("候选回复", chat_name="示例交流群", reference=object())
     record = json.loads((tmp_path / "effects.jsonl").read_text(encoding="utf-8"))
     assert record["kind"] == "send_text"
     assert record["payload"]["text"] == "候选回复"

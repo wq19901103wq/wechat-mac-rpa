@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     strategy:
       matrix:
         python-version: ["3.10"]
@@ -34,11 +34,7 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Run unit tests
-        # These two reader suites also run in Quality against the pinned public dependency.
-        run: |
-          python -m pytest src/tests -v \
-            --ignore=src/tests/test_perception_recovery.py \
-            --ignore=src/tests/test_unread_badge.py
+        run: python -m pytest src/tests -v
 
       - name: Check Python syntax
         run: |

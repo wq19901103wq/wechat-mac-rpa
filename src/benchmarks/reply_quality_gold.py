@@ -24,7 +24,7 @@ def build_human_gold_packet(
         raise ValueError("sample_size must be positive")
 
     strata: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-    excluded = Counter()
+    excluded: Counter[str] = Counter()
     for case in scenario_packet.get("cases", []):
         action = _candidate_action(case)
         if action is None:
@@ -37,7 +37,7 @@ def build_human_gold_packet(
         key: deque(sorted(cases, key=lambda case: case["case_id"]))
         for key, cases in sorted(strata.items())
     }
-    selected = []
+    selected: list[dict[str, Any]] = []
     while queues and len(selected) < sample_size:
         for key in list(queues):
             if queues[key]:

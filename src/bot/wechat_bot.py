@@ -102,7 +102,8 @@ class WeChatBot:
         self.logger.info("digital-human 初始化完成，耗时 %.2f 秒；使用 production；群聊回复%s；并行审核%s；禁止回退原 C0",
                          time.monotonic() - startup_started, "已开启" if self.group_reply_enabled else "已关闭",
                          "已开启" if parallel_review else "已关闭")
-        self.sender = WeChatMessageSender(silent_mode=os.environ.get("WECHAT_SILENT_MODE") == "1")
+        self.sender: WeChatMessageSender | ReplaySender = WeChatMessageSender(
+            silent_mode=os.environ.get("WECHAT_SILENT_MODE") == "1")
 
         self._login_handler = WeChatLoginHandler()
         self.on_message = on_message

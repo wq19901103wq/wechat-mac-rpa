@@ -9,7 +9,7 @@ on:
 jobs:
   ruff-critical:
     name: Ruff Critical Checks
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.0
       - uses: actions/setup-python@v6
@@ -21,7 +21,7 @@ jobs:
 
   ruff-style:
     name: Ruff Style / Import Checks
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.0
       - uses: actions/setup-python@v6
@@ -34,7 +34,7 @@ jobs:
 
   mypy:
     name: Mypy Type Check
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.0
       - uses: actions/setup-python@v6
@@ -47,7 +47,7 @@ jobs:
 
   bandit:
     name: Bandit Security Scan
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.0
       - uses: actions/setup-python@v6
@@ -66,7 +66,7 @@ jobs:
 
   coverage:
     name: Test Coverage
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7.0.0
         with:

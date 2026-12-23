@@ -3,6 +3,13 @@ import re
 import sys
 import unicodedata
 from importlib import import_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from wechat_reader.utils.chat_utils import _is_group_chat_name as _is_group_chat_name
+    from wechat_reader.utils.chat_utils import _normalize_chat_name as _normalize_chat_name
+    from wechat_reader.utils.chat_utils import _safe_filename as _safe_filename
+
 
 _chat_utils = import_module("wechat_reader.utils.chat_utils")
 
@@ -32,7 +39,7 @@ except AttributeError:
                     return True
         return False
 
-    _chat_utils._chat_name_key = _chat_name_key
-    _chat_utils._chat_names_match = _chat_names_match
+    setattr(_chat_utils, "_chat_name_key", _chat_name_key)
+    setattr(_chat_utils, "_chat_names_match", _chat_names_match)
 
 sys.modules[__name__] = _chat_utils

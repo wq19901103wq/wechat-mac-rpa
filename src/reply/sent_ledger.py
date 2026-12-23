@@ -66,8 +66,9 @@ def _extend_history(index, database, sources):
     try:
         wanted = set()
         columns = {row[1] for row in connection.execute("PRAGMA table_info(tick_log)")}
+        # _no_send_sql selects one of two constant predicates for the local schema.
         for (raw,) in connection.execute(
-                "SELECT session_input_messages_json FROM tick_log "
+                "SELECT session_input_messages_json FROM tick_log "  # nosec B608
                 f"WHERE NOT COALESCE({_no_send_sql(columns)}, 0) "
                 "AND (send_success IS NULL OR replies_sent_json != '[]' "
                 "OR id = (SELECT MAX(id) FROM tick_log))"):
@@ -173,8 +174,9 @@ class SentReplyLedger:
             pending = sorted(self._pending)
             marks = ",".join("?" * len(pending))
             include_pending = f" OR id IN ({marks})" if pending else ""
+            # Schema fragments are fixed above. Pending IDs use placeholders.
             rows = connection.execute(
-                "SELECT id, created_at, "
+                "SELECT id, created_at, "  # nosec B608
                 "CASE WHEN replies_sent_json != '[]' THEN session_input_messages_json END, "
                 "replies_sent_json, send_success, "
                 f"{detail}, {no_send_sql} FROM tick_log "
