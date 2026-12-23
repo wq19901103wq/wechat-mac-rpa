@@ -1,6 +1,6 @@
 # 管理后台历史故障
 
-页面结构和入口见[管理后台开发](../../.claude/rules/frontend.md)。
+页面结构和入口见本机 `.claude/rules/frontend.md`。
 
 ## 历史教训
 

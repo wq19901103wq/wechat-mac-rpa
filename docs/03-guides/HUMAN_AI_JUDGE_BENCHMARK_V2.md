@@ -1,6 +1,6 @@
 # Human / AI Judge Benchmark V2
 
-> **历史口径。** 本文保留 dev 50 / validation 30 / final 100 的旧协议。[历史流程与实验账单](JUDGE_C0_CANONICAL_WORKFLOW.md) 记录后续变迁。现行规则见 [本机 AGENTS.md](../../AGENTS.md#c0--judge-迭代流程)，批跑入口见 [RPA 离线实验](RPA_OFFLINE_EXPERIMENTS.md)。
+> **历史口径。** 本文保留 dev 50 / validation 30 / final 100 的旧协议。[历史流程与实验账单](../INDEX.md#local-materials) 记录后续变迁。现行规则见本机 `AGENTS.md` 的「C0 / Judge 迭代流程」，批跑入口见 [RPA 离线实验](RPA_OFFLINE_EXPERIMENTS.md)。
 
 ## Scope
 

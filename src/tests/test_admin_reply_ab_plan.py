@@ -1,4 +1,12 @@
+import pytest
+
 import scripts.admin as admin
+
+
+requires_holdout = pytest.mark.skipif(
+    not (admin.ADVERSARIAL_GROUP_B_PUBLIC_SUMMARY.is_file() and admin.ADVERSARIAL_STAGE2_PUBLIC_SUMMARY.is_file()),
+    reason="Requires local holdout summaries",
+)
 
 
 class _EmptyConnection:
@@ -52,6 +60,7 @@ def test_experiments_page_keeps_plan_when_no_experiment(monkeypatch):
     assert body.count('class="card"') > 0
 
 
+@requires_holdout
 def test_adversarial_plan_is_mobile_readable_and_non_executing():
     body = admin._adversarial_plan_html()
 
@@ -121,6 +130,7 @@ def test_adversarial_plan_is_mobile_readable_and_non_executing():
     assert "case_ids" not in body
 
 
+@requires_holdout
 def test_adversarial_sample_plan_hides_case_content_and_ids():
     body = admin._adversarial_plan_html()
 
@@ -207,6 +217,7 @@ def test_reply_production_alignment_route_uses_admin_shell():
     assert body.count('class="card') > 0
 
 
+@pytest.mark.skipif(not admin.CURRENT_C0_HISTORICAL_AB.is_file(), reason="Requires local C0 report")
 def test_current_c0_route_uses_formal_240_report():
     response = admin.benchmark_current_c0_historical_ab()
     body = response.body.decode("utf-8")

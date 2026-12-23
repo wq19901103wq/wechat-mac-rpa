@@ -1,6 +1,6 @@
 # 代码审计后台与历史记录
 
-从[管理后台](../../README.md#admin-service)进入 `/code-audit`。修复与授权规则统一见 [AGENTS.md](../../AGENTS.md)。
+从[管理后台](AUTO_BOT_GUIDE.md#管理后台)进入 `/code-audit`。修复与授权规则见本机仓库根目录的 `AGENTS.md`。
 
 ## 字段说明
 

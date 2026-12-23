@@ -18,7 +18,8 @@ def test_rpa_reuses_dh_schemas_and_namespace():
     assert Path(shared.__file__).resolve() == (
         Path(__file__).resolve().parents[2] / 'third_party/digital-human/src/tools/web.py')
     assert sys.modules['src'] is original_src
-    assert shared.__name__ == 'digital_human.tools.web'
+    assert shared.__name__ == 'third_party.digital-human.src.tools.web'
+    assert str(Path(shared.__file__).resolve().parents[2]) not in sys.path
     for schema in shared.WEB_SCHEMAS:
         assert registry.get(schema['function']['name']).to_openai_schema() == schema
 

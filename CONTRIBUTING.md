@@ -15,7 +15,7 @@ See the [documentation index](docs/INDEX.md#maintenance) for the project workflo
 ## Getting Started
 
 1. **Fork** the repository
-2. **Clone** your fork: `git clone https://github.com/<your-username>/wechat-mac-rpa.git`
+2. **Clone** your fork: `git clone --recurse-submodules https://github.com/<your-username>/wechat-mac-rpa.git`
 3. **Create a branch**: `git checkout -b feature/your-feature-name`
 4. **Make your changes**
 5. **Commit** with a clear, descriptive message
@@ -23,22 +23,21 @@ See the [documentation index](docs/INDEX.md#maintenance) for the project workflo
 
 ## Development Setup
 
-```bash
-# Clone the repo
-git clone https://github.com/wq19901103wq/wechat-mac-rpa.git
-cd wechat-mac-rpa
+Use Python 3.10 on macOS to match CI. Run these commands from a fresh checkout. The public tests use synthetic inputs and run without API credentials. Tests that require local reports skip when those files are missing.
 
-# Create virtual environment
-python3 -m venv venv
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements-dev.txt
-
-# Copy config template
-cp .env.example .env
-# Edit .env with your API keys
+```sh
+git submodule update --init --recursive
+python3.10 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pytest src/tests \
+  --ignore=src/tests/test_perception_recovery.py \
+  --ignore=src/tests/test_unread_badge.py
 ```
+
+This matches [required CI](.github/workflows/ci.yml). [Quality](.github/workflows/quality.yml) runs all public tests, including the two reader suites. To check them separately, run `.venv/bin/python -m pytest src/tests/test_perception_recovery.py src/tests/test_unread_badge.py`. The pinned reader has known differences in unread detection, merging and recovery after cloud errors. The bot's own [perception adapter](src/perception/bot_pipeline.py) suppresses stale results on cloud failures.
+
+Review your staged changes and run `.venv/bin/python scripts/check_privacy.py --staged` before committing. Use the [setup guide](README_EN.md#quick-start) for real WeChat access.
 
 ## Code Style
 

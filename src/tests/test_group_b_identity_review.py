@@ -1,7 +1,9 @@
 import json
 
+import pytest
+
 from scripts import build_group_b_identity_review as review
-from scripts.private_case_config import load_private_case_config
+from scripts.private_case_config import PRIVATE_CASE_CONFIG, load_private_case_config
 
 
 def _message(server_id, timestamp, sender, content, *, is_send=0):
@@ -147,6 +149,10 @@ def test_write_outputs_does_not_touch_existing_stage2_manifest(
     assert old_manifest.read_text(encoding="utf-8") == "do-not-change"
 
 
+@pytest.mark.skipif(
+    not (PRIVATE_CASE_CONFIG.is_file() and review.MEMBERS_PATH.is_file()),
+    reason="Requires local identity review data",
+)
 def test_real_confirmation_rule_has_hidden_independent_events():
     candidates = review.build_candidates(
         review.load_messages(), review.load_successful_sends(), review.load_members()
