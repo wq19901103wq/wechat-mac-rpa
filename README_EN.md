@@ -8,19 +8,18 @@
 
 Read WeChat conversations on macOS, preview a draft, or let the bot reply to selected chats. The bot checks the chat title before sending and looks for a new outgoing message bubble afterward to confirm the send in the WeChat window.
 
-**Want replies that sound like you?** [Digital Human (DH)](https://github.com/wq19901103wq/digital-human) can select examples from your own conversations and use them to draft replies. Its [offline demo](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#dh-demo) uses synthetic chats and simulated model responses. You can try it without a WeChat account, private data or API keys.
+**How does the bot remember a friend and sound like you?** [Digital Human (DH)](https://github.com/wq19901103wq/digital-human) can look up names, relationships and past events, then use your replies in similar situations as examples. Read the [memory example](#dh-memory) or try the [offline demo](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#dh-demo) with synthetic chats and simulated responses. No WeChat account, private data or API keys are needed.
 
 ## Four-layer architecture
 
-**Perception** reads messages from the WeChat window. **Reasoning** decides whether and how to reply. **Action** submits text in the intended chat. **Memory** connects observations across polls, tracking new messages, pending replies and submissions awaiting confirmation.
+**RPA handles perception and action. DH manages the digital human’s memory.** They share the reasoning step. RPA selects messages that need a response. DH uses the conversation, memory and historical examples to draft and review a reply. RPA checks the destination, submits the text and confirms the result.
 
 ```mermaid
 flowchart LR
-    P["Perception<br/>Screenshot, OCR and layout"] -->|Messages and chat| R["Reasoning<br/>RPA selects, DH drafts and reviews"]
-    R -->|Approved draft| A["Action<br/>Check chat, paste and submit"]
+    P["Perception · RPA<br/>Screenshot, OCR and layout"] -->|Messages and chat| R["Reasoning<br/>RPA selects, DH drafts and reviews"]
+    M["Memory · DH<br/>Profiles, Wiki and chat history"] -->|Background as needed| R
+    R -->|Approved draft| A["Action · RPA<br/>Check chat, paste and submit"]
     A -->|Observe the result on a later poll| P
-    P -->|Merge messages and match new bubbles| M["Memory<br/>Chat history and reply state"]
-    M -->|Context and pending messages| R
 ```
 
 Suppose the bot presses Return but WeChat takes a few seconds to show the outgoing bubble. The reply stays pending until a later poll finds a matching outgoing message. The screenshot, draft, reviews and submission log for that poll help trace where a reply stalled.
@@ -135,11 +134,19 @@ Cloud results can list chats in a different order from the screen. The bot takes
 
 Group and direct messages use the shared [DH bridge](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界). RPA retains raw records and sends eligible messages and context to DH after removing system notices. [DH Review](https://github.com/wq19901103wq/digital-human/tree/main/src/review) handles fact checking and the two send reviews. See [prompt call sources](docs/03-guides/PROMPT_SPEC.md) to identify the prompts actually loaded. The offline Judge scores candidates and does not decide whether WeChat sends them.
 
-### Memory and chat history
+<a id="memory-and-chat-history"></a>
+<a id="dh-memory"></a>
+### How DH remembers people and past conversations
 
-The [shared WeChat component](docs/wechat-reader.md) provides history access and storage. See [DH integration](docs/03-guides/DIGITAL_HUMAN_DRAFT.md) for how generation uses recent chats, Wiki and person profiles, and the [memory retrieval guide](docs/03-guides/MEMORY_SEARCH_SPEC.md) for RPA-local retrieval and index maintenance. Early designs are listed in the [archive index](docs/archive/README.md).
+Imagine a friend asks, “What was that noodle place we went to last time?” An earlier message saying “Just got to Qinghe Noodles” gives DH a source for the name. Your past replies to similar questions can guide the phrasing of “Oh, Qinghe Noodles!”
 
-A message may appear in several screenshots. The reader deduplicates observations, while the [reply state](src/session/global_store.py) tracks pending messages. When [exporting history to DH](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#导出微信历史到-dh), map chat IDs explicitly to keep conversations with identical display names separate. Sent-message records can exclude reliably matched bot replies from future examples.
+| Question | What DH uses |
+| --- | --- |
+| What are we talking about? | The [RPA bridge](src/reply/digital_human.py) filters system notices from the latest 200 records in this chat. Context before the first pending message goes back at most 24 hours. |
+| Who is this person? What have we done together? | DH [Wiki](https://github.com/wq19901103wq/digital-human/tree/main/src/share/wiki) organizes names, relationships and events with their sources. [Memory](https://github.com/wq19901103wq/digital-human/tree/main/src/share/memory) filters read-only queries by account, source and time. With [`online_lookup`](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#本机配置) enabled, the bot can also search recent local messages. |
+| How would I usually respond? | DH [few-shot selection](https://github.com/wq19901103wq/digital-human#一道题如何选出历史示例) retrieves eligible conversations from before the current turn. These examples guide wording. A detail from someone else’s conversation cannot establish what happened here. |
+
+RPA separately tracks [pending replies](src/session/global_store.py) and sends awaiting confirmation. The [WeChat reader](docs/wechat-reader.md) stores and deduplicates raw messages. When [exporting history to DH](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#导出微信历史到-dh), map chat IDs explicitly to keep conversations with identical display names separate. A configured send ledger can exclude reliably matched bot replies from personal examples.
 
 ### Action layer: turning text into UI operations
 

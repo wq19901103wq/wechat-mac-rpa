@@ -8,19 +8,18 @@
 
 在 Mac 上通过微信窗口读取消息、生成草稿，并按你设置的范围自动回复。RPA 发送前核对聊天名称，发送后通过新出现的本人消息气泡确认结果。
 
-**想让回复更像你？** [Digital Human（DH）](https://github.com/wq19901103wq/digital-human) 可以从你提供的历史对话里选出相似场景，参考当时的接话方式起草回复。先用[合成对话演示](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#dh-demo)看完整流程，无需登录微信、提供私人记录或填写 API 密钥。演示使用模拟模型响应。
+**数字人怎么记住一个人，又怎么学会你的口吻？** [Digital Human（DH）](https://github.com/wq19901103wq/digital-human) 按需查找称呼、关系和过去聊过的事，再参考你在相似场景里的真实回复。可以先看[记忆层的例子](#dh-memory)，或用[合成对话和模拟模型试跑](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#dh-demo)，无需微信账号、私人记录或 API 密钥。
 
 ## 四层架构总览
 
-**感知**从微信窗口读出消息，**推理**决定是否回复、回复什么，**行动**负责在正确的会话里提交文本。**记忆**把多轮观察连起来，区分新消息、待回复消息和还在等发送确认的草稿。
+**感知和行动在 RPA，数字人的记忆在 DH。** 推理时，RPA 先选出需要回应的消息，DH 结合当前对话、记忆和历史示例起草并审核回复。RPA 拿到通过审核的文本后，核对会话、提交并确认发送结果。
 
 ```mermaid
 flowchart LR
-    P["感知层<br/>截图、OCR 与布局"] -->|消息和会话| R["推理层<br/>RPA 决策、DH 生成与审核"]
-    R -->|获准发送的草稿| A["行动层<br/>核对会话、输入与提交"]
+    P["感知层 · RPA<br/>截图、OCR 与布局"] -->|会话与消息| R["推理层<br/>RPA 选消息，DH 生成与审核"]
+    M["记忆层 · DH<br/>人物资料、Wiki 与历史原文"] -->|按需提供背景| R
+    R -->|获准发送的草稿| A["行动层 · RPA<br/>核对会话、输入与提交"]
     A -->|下一轮观察发送结果| P
-    P -->|合并消息、确认新气泡| M["记忆层<br/>聊天历史与回复状态"]
-    M -->|上文和待回复消息| R
 ```
 
 例如，按下回车后微信迟迟没有显示新气泡。Bot 先记录「待确认」，后续轮询看到匹配的本人新消息才确认发出。排查时可以沿着同一轮的截图、草稿、审核和提交记录，定位回复停在哪一步。
@@ -138,11 +137,19 @@ Bot 与独立采集器各有缓存，未打开聊天时的本地等待仅适用�
 
 群聊和私聊共用 [DH 桥接](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。RPA 保留原始记录，排除系统通知后把待回复消息和上下文交给 DH。[DH Review](https://github.com/wq19901103wq/digital-human/tree/main/src/review) 负责信息核对和发送双审。要确认实际加载的提示词，见[调用来源](docs/03-guides/PROMPT_SPEC.md)。离线 Judge 负责评分，不参与微信发送决策。
 
-### 记忆与历史消息
+<a id="记忆与历史消息"></a>
+<a id="dh-memory"></a>
+### 记忆层：DH 怎么知道在和谁聊、以前聊过什么
 
-历史消息的读取与存储由[共用微信组件](docs/wechat-reader.md)提供。当前生成如何使用近期聊天、Wiki 和人物资料，见 [Digital Human 接入](docs/03-guides/DIGITAL_HUMAN_DRAFT.md)。RPA 本地记忆检索和索引维护见[记忆检索说明](docs/03-guides/MEMORY_SEARCH_SPEC.md)。早期设计见[历史文档索引](docs/archive/README.md)。
+举个合成例子。朋友问「上次咱俩吃面那家叫啥来着？」如果当时的聊天里写着「到青禾面馆了」，DH 就有依据回「青禾面馆啊」。店名来自这两个人的历史记录，句尾的「啊」可以借鉴本人过去回答类似问题时的口吻。
 
-同一条消息会出现在多次截图里。读取库负责去重，[回复状态](src/session/global_store.py) 负责区分哪些消息仍需处理。[导出历史到 DH](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#导出微信历史到-dh)时显式映射聊天 ID，避免同名会话串在一起。发送记录可用于从历史示例中排除能可靠匹配的机器人回复。
+| 生成时要解决的问题 | 材料如何到达 DH |
+| --- | --- |
+| 眼下在说什么？ | [RPA 桥接](src/reply/digital_human.py)从当前会话最近 200 条记录中筛选消息，过滤系统通知。首条待回复消息之前的上文最多回看 24 小时。 |
+| 对方是谁？一起经历过什么？ | DH 的 [Wiki](https://github.com/wq19901103wq/digital-human/tree/main/src/share/wiki) 整理有来源的称呼、关系和事件，[Memory](https://github.com/wq19901103wq/digital-human/tree/main/src/share/memory) 按账号、来源和时间只读查询。开启 [`online_lookup`](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#本机配置) 后，还可以按需查本机近期聊天原文。 |
+| 本人通常怎么接这句话？ | DH 的 [Few-shot](https://github.com/wq19901103wq/digital-human#一道题如何选出历史示例) 从当前时间点之前的合格历史中选择相似对话，供生成器参考措辞。示例里别人的经历不能当作这次对话的事实。 |
+
+RPA 另存[会话处理状态](src/session/global_store.py)，跟踪哪些消息待回复、哪些发送待确认。[微信读取库](docs/wechat-reader.md)负责原始消息存储和去重。[导出历史到 DH](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#导出微信历史到-dh)时显式映射聊天 ID，避免同名会话混在一起。配置发送账本后，可从本人示例中排除能可靠匹配的机器人回复。
 
 ### 行动层：把文本变成界面操作
 
