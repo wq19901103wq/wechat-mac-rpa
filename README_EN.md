@@ -101,6 +101,8 @@ The diagram shows the release conditions. With parallel and early review enabled
 
 Quiet screens are also checked periodically. The bot and standalone collector keep separate caches. The local wait for an unopened chat applies only to the collector. See [refresh rules and recognition costs](docs/wechat-reader.md#静止画面与云端识别用量).
 
+Cloud results can list chats in a different order from the screen. The bot takes click coordinates from the local layout, matches full names before names truncated with an ellipsis, and combines rows only when each side has a unique match. If cloud recognition misses an unread count, the bot keeps the badge from the current frame. It checks the full size of a red region to distinguish a small dot from a red avatar.
+
 ### Drafting and review
 
 Group and direct messages use the shared [DH bridge](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界). RPA retains raw records and sends eligible messages and context to DH after removing system notices. [DH Review](https://github.com/wq19901103wq/digital-human/tree/main/src/review) handles fact checking and the two send reviews. See [prompt call sources](docs/03-guides/PROMPT_SPEC.md) to identify the prompts actually loaded. The offline Judge scores candidates and does not decide whether WeChat sends them.

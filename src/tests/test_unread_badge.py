@@ -1,10 +1,9 @@
 from PIL import Image, ImageDraw
 import pytest
 
-from src.layout.layout_parser import LayoutParser
 from src.layout.profile import PROFILE_WECHAT_MAC_1760X1280
 from src.models.base import OCRTextElement, Point, Rect
-from src.perception.smart_pipeline import SmartPerceptionPipeline
+from src.perception.bot_pipeline import BotPerceptionPipeline
 
 
 @pytest.mark.parametrize("scale", [1.0, 1.25, 2.0])
@@ -34,10 +33,10 @@ def test_avatar_color_does_not_create_unread(tmp_path, scale, avatar, badge, exp
         elements.append(OCRTextElement("7", rect,
                                        Point(rect.x + rect.width // 2, rect.y + rect.height // 2), 1.0))
 
-    layout = LayoutParser(PROFILE_WECHAT_MAC_1760X1280).parse(elements, str(path))
+    pipeline = BotPerceptionPipeline(PROFILE_WECHAT_MAC_1760X1280)
+    layout = pipeline.layout.parse(elements, str(path))
 
     assert [(row.nickname, row.unread_count) for row in layout.chat_list_items] == [("示例群", expected)]
-    pipeline = object.__new__(SmartPerceptionPipeline)
     merged = pipeline._merge_chat_list(
         layout.chat_list_items, [{"nickname": "示例群", "unread_count": ""}],
     )

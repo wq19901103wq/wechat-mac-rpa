@@ -102,6 +102,8 @@ flowchart TD
 
 静止画面也有定时复查。Bot 与独立采集器各有缓存，未打开聊天时的本地等待仅适用于独立采集器。刷新条件和成本排查见[截图识别用量](docs/wechat-reader.md#静止画面与云端识别用量)。
 
+聊天列表里，云端返回的顺序可能与屏幕不同。Bot 用本地布局确定点击坐标，先匹配完整会话名，再匹配带省略号的名称。只有两边都能唯一对应时才合并。云端漏报未读数时保留当前画面的本地角标，识别红点时检查整块红色区域的大小，避免把红色头像当成未读。
+
 ### 回复与审核
 
 群聊和私聊共用 [DH 桥接](docs/03-guides/DIGITAL_HUMAN_DRAFT.md#rpa-与-dh-的调用边界)。RPA 保留原始记录，排除系统通知后把待回复消息和上下文交给 DH。[DH Review](https://github.com/wq19901103wq/digital-human/tree/main/src/review) 负责信息核对和发送双审。要确认实际加载的提示词，见[调用来源](docs/03-guides/PROMPT_SPEC.md)。离线 Judge 负责评分，不参与微信发送决策。
@@ -146,7 +148,6 @@ graph LR
 ## 离线评测
 
 从[现行实验 SOP](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#iteration-sop)了解流程和数据口径，从[评测结果与日志](docs/03-guides/RPA_OFFLINE_EXPERIMENTS.md#results)查看已保存结果。早期 Benchmark 成绩见[历史归档](docs/archive/README.md#historical-benchmarks)。
-
 
 ## 切换微信 Bot 版本
 
