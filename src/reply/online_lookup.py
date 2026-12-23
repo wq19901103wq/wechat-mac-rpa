@@ -6,9 +6,10 @@ import math
 from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 import uuid
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from . import pipeline_log
     from .dh_review import default_repository, load_review
     from .chat_history import ChatHistorySearch, valid_arguments
