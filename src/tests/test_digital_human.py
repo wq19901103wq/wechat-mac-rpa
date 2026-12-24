@@ -1196,9 +1196,13 @@ class Client:
         info = 'previous_checks' in body
         stage = 'info' if info else 'verify' if '独立质检员' in prompt else 'primary'
         self.calls.append((stage, text))
-        if self.mode != 'disabled' and text == 'first' and self._max_retries:
+        if self.barrier and text == 'first' and self._max_retries and not (info and len(messages) > 2):
             self.barrier.wait(timeout=3)
         if info:
+            if self.mode == 'empty_history':
+                assert body['tool_results'][0]['status'] == 'no_matches'
+                return json.dumps(dict(checks=[dict(reply=text, analysis='test', decision='accept',
+                    reason='', evidence=[dict(source='tool:0', quote='"matches": []')])]))
             if self.mode == 'network':
                 raise LLMError('synthetic transport error')
             if self.mode in ('cut_info', 'cut_twice', 'cut_both', 'cut_block'):
@@ -1233,10 +1237,16 @@ class DraftRuntime:
     def draft(self, request):
         case = OnlineCase(request['input'])
         client = self.client
+        # Previous checks may still be finishing, so retry can run its checks sequentially.
+        retry = getattr(client, 'mode', None) == 'empty_history'
         client.mode,client.calls = case['context'][0]['text'], []
-        client.corrected,client.barrier = False, Barrier(3)
+        client.corrected = False
+        client.barrier = None if retry or client.mode == 'disabled' else Barrier(3)
         lookup = self.generator._background
         messages = [dict(role='system',content='draft'),lookup.message(case,client)]
+        if client.mode == 'empty_history':
+            lookup.calls.append(dict(name='search_chat_history', arguments=dict(query='station'),
+                                     result=dict(matches=[])))
         result = lookup.generate(case,messages,self.generator._llm['private'],False,lambda:None)
         return dict(request_id=request['request_id'],binding=self.binding,draft_only=True,
                     sent=False,status='draft',replies=result['replies'])
@@ -1274,6 +1284,30 @@ def test_early_review_requires_all_checks_for_the_final_version(early_worker, mo
             result = generator.last_generation_trace[-1]
             assert result.get('started_early', False) == (mode in ('allow', 'truncate'))
             assert [r['decision'] for r in result['reviews']] == ['allow', 'allow']
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize('next_mode', ['allow', 'verify'])
+def test_empty_history_rejection_keeps_worker_and_rechecks_next_draft(early_worker, monkeypatch, next_mode):
+    monkeypatch.setenv('WECHAT_OVERLAP_REVIEW', '1')
+    generator = DigitalHumanReplyGenerator(**early_worker)
+    try:
+        client = generator._client
+        process = client._runtime._process
+        target = message(text='empty_history', observed_at=150)
+        assert generator.generate([target], [target], tick_id=1) == []
+        assert generator.last_generation_failed and generator._client is client
+        calls = json.loads(client._runtime.clients['group'].chat([dict(content='inspect')]))
+        assert calls.count(['info', 'first']) == 2
+        latest = message(text=next_mode, observed_at=151)
+        replies = generator.generate([latest], [latest], tick_id=2)
+        assert replies == (['first'] if next_mode == 'allow' else [])
+        assert not generator.last_generation_failed
+        assert bool(generator.last_exposure_block) == (next_mode == 'verify')
+        assert generator._client._runtime._process is process and process.poll() is None
+        calls = json.loads(client._runtime.clients['group'].chat([dict(content='inspect')]))
+        assert sorted(calls) == [['info', 'first'], ['primary', 'first'], ['verify', 'first']]
     finally:
         generator.close()
 
