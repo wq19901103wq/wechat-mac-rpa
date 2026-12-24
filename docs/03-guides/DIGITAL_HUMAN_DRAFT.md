@@ -76,6 +76,10 @@ worker 启动后，第一条 JSONL 消息为 `initialize`，携带协议版本�
 
 `online_lookup` 可配置为 `{"history_days":7,"max_calls":3,"web_enabled":true}`：先读当前上下文，缺少相关个人近况时只读检索此前的本机聊天，公开事实需要核实时使用 DH 网页工具。`history_days` 为 1–30，`max_calls` 为 1–4，聊天、Wiki 与网页共用此调用额度；原生成器必须已启用 Wiki 工具背景。检索保留聊天与说话人身份，不按同名合并人物，也不纳入回复截止时间之后才观察或导入的消息。历史回放须设置 `web_enabled:false`，运行时也会拒绝网页调用。检索结果随生成材料进入现有两轮回复审核，草稿响应中的 `lookup_calls` 可核对实际查询与来源。
 
+可用 `online_lookup.group_history_file` 绑定一个群的私有背景清单。路径相对 RPA 根目录，清单仅放在本机被忽略的 `data/` 下。`local_chat_id` 和 `source_chat_id` 必须与 `source_chat_ids` 的一对一映射一致。`history_days` 为 1–30 天，按当轮最后一条消息的时间回看。`messages` 将原库行号的十进制字符串映射到 [history_digest](../../src/reply/chat_history.py) 对发言人标识、显示名、原文、消息时间、观察时间和入库时间计算的摘要。清单只收来源经过核对的群成员文字，不凭显示名推断身份。新增记录要另行核对，更新清单后重新加载 worker。
+
+当原始群 ID 匹配时，`search_chat_history` 只查清单中的其他成员文字，关键词、名称回退和相邻消息共用过滤条件。撤回、内容变更、当时尚未入库或来自本人账号的消息均排除，不跨轮复用该搜索结果。其他会话沿用原时间范围并排除此群。清单只用于背景搜索，不写入 Wiki、示例池或训练数据。移除该配置项并重新加载可恢复原检索策略。已选存档仍沿用存档配置。
+
 生成前先独立准备必要信息：读取当前对话和背景，区分可查事实与真正未知，必要时实际查询。尚未表达的主观看法、偏好和新计划可以留给自然提问，情绪应和与收尾不要求额外查无关细节。准备和生成共享工具额度；准备总结仅供理解，事实仍以原话和工具结果为准，不向聊天对象展示。
 
 `online_lookup.people_background_file` 可指向本机已有的 `data/memory/overrides/facts.json`（相对 RPA 根目录）。仅加载 `users` 下显式带 `chat_context` 的 fact：保留原 `relation/value/note`，`chat_context` 必须包含 `source_chat_ids`、`names` 和补入时间 `known_at`。只有对应原始群 ID、相关称呼出现在上下文、且回复时间不早于补入时间时，才自动提供这条背景；Wiki 查询也可按相关称呼命中。准备、生成、信息核对和发送审核均能读到，信息核对可引用 `background:N`。其余旧人物资料不会全量注入，昵称梗也不必每次复述。资料 hash 进入运行绑定，修改后需重新加载 worker；旧案例回放不得把事后补入的背景称作当时已知。

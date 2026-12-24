@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.reply.chat_history import ChatHistorySearch
+from src.reply.chat_history import ChatHistorySearch, history_digest
 from src.reply import pipeline_log
 from src.reply.online_lookup import OnlineLookupBackground
 from src.reply.scene_fewshots import SceneFewshots
@@ -179,6 +179,61 @@ def lookup(history):
     background = OnlineLookupBackground(base, path, dict(history_days=7, max_calls=3), web=web)
     background.is_online = lambda case: True
     return background, base, web
+
+
+def test_scoped_history_limits_hits_neighbors_fallback_and_recall(history, lookup, tmp_path):
+    path, add = history
+    _, base, web = lookup
+    now = 40 * 86400
+    old = now - 10 * 86400
+    add('过期', 1, room=2)
+    add('前文', old - 10, room=2)
+    add('账号发言', old - 1, room=2, is_self=1)
+    hit = add('约看展览', old, room=2)
+    omitted = add('未审核', old + 1, room=2)
+    add('回复', old + 2, room=2)
+    add('延迟入库', old + 3, room=2, known=now + 1)
+    add('撤回', old + 4, room=2, revoked=1)
+    add('其他聊天', now - 1)
+    add('将来', now + 1, room=2)
+    add('只在群内', now - 2, room=2)
+    changed = add('原文', now - 3, room=2)
+    with sqlite3.connect(path) as db:
+        messages = {str(row[0]): history_digest(*row[1:]) for row in db.execute(
+            'SELECT id,wxid,sender_display_name,content,create_time,observed_at,created_at FROM messages')
+            if row[0] != omitted}
+        db.execute('UPDATE messages SET content=? WHERE id=?', ('改写', changed))
+    manifest = tmp_path / 'approved.json'
+    manifest.write_text(json.dumps(dict(local_chat_id='group', source_chat_id='room-a',
+                                        history_days=30, messages=messages)))
+    policy = dict(history_days=7, max_calls=3, group_history_file=str(manifest))
+    bg = OnlineLookupBackground(base, path, policy, web=web, source_chat_ids={'group': 'room-a'})
+    bg.is_online = lambda case: True
+    case = dict(chat_type='group', source_chat_id='room-a', context=[dict(timestamp=now, text='在哪里')])
+
+    def search(query, request=case):
+        return bg.lookup(request, dict(name='search_chat_history', arguments=dict(query=query, top_k=5)))['result']
+
+    assert '30 天' in bg.message(case, None)['content']
+    match, = search('展览')['matches']
+    assert match['matched_message_id'] == hit
+    assert [item['text'] for item in match['messages']] == ['前文', '约看展览', '回复']
+    for term in ('过期', '账号发言', '未审核', '延迟入库', '撤回', '将来', '其他聊天', '改写'):
+        assert search(term)['matches'] == []
+    assert search('小胖 不存在')['fallback']['query'] == '小胖'
+    assert not bg._recent[bg._active_chat]['calls']
+    for fields in (dict(source_chat_id='room-b'), dict(chat_type='private'),
+                   dict(source_chat_id=None, chat_name='room-a')):
+        other = {**case, **fields}
+        assert '7 天' in bg.message(other, None)['content']
+        assert search('只在群内', other)['matches'] == []
+        assert search('其他聊天', other)['matches']
+    for mapping in ({}, {'group': 'room-b'}, {'group': 'room-a', 'other': 'room-a'}):
+        with pytest.raises(ValueError, match='来源映射'):
+            OnlineLookupBackground(base, path, policy, web=web, source_chat_ids=mapping)
+    manifest.write_text('{}')
+    with pytest.raises(RuntimeError, match='群聊背景'):
+        bg.check()
 
 
 def information_check(decision, reason=''):
