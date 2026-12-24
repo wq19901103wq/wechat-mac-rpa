@@ -43,6 +43,7 @@
 | 新一轮选题前，查以前做过什么、结果如何、为何采用或淘汰 | [查历史迭代记录](#iteration-history) |
 | Judge 怎样定位错判、做同批回复对照、记结论和采用决定 | [Judge SOP](03-guides/RPA_OFFLINE_EXPERIMENTS.md#judge-sop) |
 | C0 怎样冻结 Judge、做生成 A/B、记录结果 | [Gen SOP](03-guides/RPA_OFFLINE_EXPERIMENTS.md#gen-sop) |
+| 小范围预览发现错误，如何判断与本轮改动的关系 | [逐题对照与归因](03-guides/RPA_OFFLINE_EXPERIMENTS.md#pilot-preview) |
 | Judge 或 Gen 整轮变慢，怎么按 profile 找瓶颈 | [性能 SOP](03-guides/RPA_OFFLINE_EXPERIMENTS.md#performance-sop) |
 
 <a id="reply"></a>
