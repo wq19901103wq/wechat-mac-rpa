@@ -1288,6 +1288,52 @@ def test_early_review_requires_all_checks_for_the_final_version(early_worker, mo
         generator.close()
 
 
+@pytest.mark.parametrize('mode,expected', [
+    ('revise', ['final']), ('revise_block', []), ('fallback', ['first']), ('reject', []),
+])
+def test_production_review_routes_only_the_final_checked_draft(early_worker, monkeypatch, mode, expected):
+    monkeypatch.setenv('WECHAT_OVERLAP_REVIEW', '1')
+    root = early_worker['repository']
+    instance = root / 'instances/test'
+    instance.mkdir(parents=True, exist_ok=True)
+    (instance / 'pointers.json').write_text(json.dumps({'production_gen': 'g-test'}))
+    with (root / 'src/generator/draft.py').open('a') as f:
+        f.write('''
+import sys
+class LocalReview:
+    def review(self, online_input, replies, *, trace):
+        mode = online_input['context'][0]['text']
+        if mode == 'fallback':
+            return None
+        assert replies == ['final']
+        blocked = mode == 'revise_block'
+        return dict(policy='pointwise', decision='block' if blocked else 'allow',
+                    issues=[dict(category='other_ai_trait')] if blocked else [])
+
+sys.modules['src.review.pointwise'] = SimpleNamespace(select=lambda trace: LocalReview())
+class DraftRuntime(DraftRuntime):
+    def __init__(self, instance, generator_ref):
+        assert generator_ref == 'g-test'
+        super().__init__(instance)
+        self.client.mode = 'empty_history'
+''')
+    generator = DigitalHumanReplyGenerator(**early_worker)
+    try:
+        target = message(text=mode, observed_at=150)
+        assert generator.generate([target], [target], tick_id=1) == expected
+        assert generator.last_generation_failed == (mode == 'reject')
+        assert bool(generator.last_exposure_block) == (mode == 'revise_block')
+        calls = json.loads(generator._client._runtime.clients['group'].chat([dict(content='inspect')]))
+        if mode == 'fallback':
+            assert sorted(calls) == [['info', 'first'], ['primary', 'first'], ['verify', 'first']]
+        else:
+            assert calls == [['info', 'first'], ['info', 'final']]
+            if mode != 'reject':
+                assert generator.last_generation_trace[-1]['policy'] == 'pointwise'
+    finally:
+        generator.close()
+
+
 @pytest.mark.parametrize('next_mode', ['allow', 'verify'])
 def test_empty_history_rejection_keeps_worker_and_rechecks_next_draft(early_worker, monkeypatch, next_mode):
     monkeypatch.setenv('WECHAT_OVERLAP_REVIEW', '1')
