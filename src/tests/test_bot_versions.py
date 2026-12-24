@@ -231,9 +231,47 @@ def CaptureLease(blocking):
             try:
                 wait_for(lambda: selected()["pid"] == restart.pid)
                 assert selected()["current"] == commits["new"]
+                assert "正在运行" in run(*controller, "select-base", success=False)
             finally:
                 restart.terminate()
                 restart.wait(timeout=5)
+        write("config/digital_human.json", json.dumps(dict(repository="../dh", instance="test", generator_ref="old")))
+        assert "generator_ref" in run(*controller, "select-base", success=False)
+        assert selected()["current"] == commits["new"]
+        write("config/digital_human.json", json.dumps(dict(repository="../dh", instance="test")))
+        write("../dh/instances/test/pointers.json", json.dumps(dict(production_gen="g-live", iteration_gen="g-dev")))
+        write("wechat_reader/__init__.py", "")
+        write("src/bot/wechat_bot.py", """
+import os, signal
+from pathlib import Path
+from types import SimpleNamespace
+
+class WeChatBot:
+    def __init__(self, **kwargs):
+        self.generator = SimpleNamespace(close=lambda: None)
+        Path("data/started").write_text(os.environ["SILENT_WHITELIST"])
+    def run_auto(self, interval):
+        signal.pause()
+    def save_sessions(self):
+        pass
+""")
+        assert "g-live" in run(*controller, "select-base")
+        run(*controller, "select-base")
+        assert stopped() and selected()["current"] == "base" and selected()["previous"] == commits["new"]
+        write("../dh/instances/test/pointers.json", json.dumps(dict(production_gen="g-next")))
+        assert "g-next" in run(*controller, "status")
+        with subprocess.Popen(entry, cwd=root, env=env) as daily:
+            try:
+                wait_for(lambda: selected()["pid"] == daily.pid)
+                assert (root / "data/started").read_text() == "other"
+                run(*controller, "previous")
+            finally:
+                daily.terminate()
+                daily.wait(timeout=5)
+            assert selected()["current"] == commits["new"] and selected()["previous"] == "base"
+            assert (root / "data/started").read_text() == "new"
+            run(*controller, "previous")
+            assert selected()["current"] == "base" and (root / "data/started").read_text() == "other"
     finally:
         if pid_file.exists() and pid_file.read_text() == str(selected()["pid"]):
             os.kill(selected()["pid"], signal.SIGTERM)
