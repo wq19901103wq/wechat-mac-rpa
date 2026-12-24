@@ -119,10 +119,13 @@ worker 启动后，第一条 JSONL 消息为 `initialize`，携带协议版本�
 | 看哪条记录 | 何时执行 | 如何判断 |
 | --- | --- | --- |
 | `information_review` | 开启 `online_lookup` 的线上输入生成非空草稿后 | `parsed.decision=accept` 表示通过。若为 `revise`，可用剩余查询额度纠正一次并重新核对。再次退回结束本次生成。 |
-| `review.primary` | Bot 对非空草稿做初审 | `block` 拦截整份草稿，`issues` 给出问题及引用。串行模式只有初审通过才调用复审。 |
+| `review.pointwise` | 工作区生产 Base 启用单稿审核，信息核对通过且最终稿匹配 | 查 `model`、`score` 和 `threshold`。整稿分数低于本版本阈值拦截，其余放行。 |
+| `review.primary` | 默认双审或单稿审核回退时的初审 | `block` 拦截整份草稿，`issues` 给出问题及引用。串行模式只有初审通过才调用复审。 |
 | `review.verify` | 对同一份草稿独立复审 | 两审都为 `allow` 才能放行。并行模式下两者都可能已经执行。 |
 | `bridge.review` | Bot 取回此次发送审核的最终结果 | 看 `result_json.decision`，提前审核或改稿时尤其要核对最终版本。 |
 | `send` | RPA 尝试提交单条文本 | 以 [`tick_log` 逐条确认结果](../04-troubleshooting/TROUBLESHOOTING.md#no-send) 判断是否发出。 |
+
+工作区 Bot 跟随生产 Base、使用线上检索和直接上下文并行预审时，可在 DH 实例私有目录配置 `send-review.json`。以生产 Judge 版本号为键，值包含该版 `config.json` 的 `config_sha256` 与经回放确认的 `threshold`。每轮起草前由 DH 选择。匹配时省去发送双审预取，按润色后的整稿执行本机单稿审核。信息核对、改稿和发送确认不变。新 Judge 缺少对应配置、材料不兼容或评分失败时回退双审，排查 `review.pointwise_fallback`。移走该文件可从下一轮恢复双审。固定版本和离线回放继续走原有审核。
 
 Bot 把主动空回复和明确的发送审核拦截标为已处理。生成或审核请求失败时保留待回复状态。判断误拦先核对草稿、目标消息与审核引用。离线 Judge 负责评分，是否执行发送双审取决于[实验协议](RPA_OFFLINE_EXPERIMENTS.md#review)。
 

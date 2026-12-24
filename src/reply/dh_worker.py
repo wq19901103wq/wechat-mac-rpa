@@ -110,6 +110,7 @@ def main():
     pool = ThreadPoolExecutor(max_workers=2)
     pending = active = None
     pending_review = None
+    pending_local = None
     outstanding = ()
     try:
         line = sys.stdin.buffer.readline(16 * 1024 * 1024 + 1)
@@ -191,6 +192,7 @@ def main():
                     raise ValueError("DH worker 输入超过协议限制")
                 request = json.loads(line)
                 early_review, pending_review = pending_review, None
+                local_review, pending_local = pending_local, None
                 with pipeline_log.bind(request.get("pipeline_context")), \
                         pipeline_log.step("worker." + request["operation"],
                                           dict(request=request, binding=runtime.binding)) as record, \
@@ -203,13 +205,22 @@ def main():
                         pending = None
                         review = request.get("review")
                         candidate = None
+                        reviewer = None
                         if review is not None and review.get("overlap"):
                             if (lookup is not None and not request.get("trace_dir")
                                     and request["request"]["input"].get("kind") == "observed"
                                     and all(task.done() for task in outstanding)):
-                                candidate = ReviewPrefetch(pool, runtime.generator._llm[review["client"]],
-                                    request["request"]["input"], review["target_indices"], trace=pipeline_log)
-                                lookup.start_review = candidate.start
+                                if review.get("production_review"):
+                                    try:
+                                        from src.review.pointwise import select
+                                    except ImportError:
+                                        logging.warning("DH 单稿审核不可用，沿用双审")
+                                    else:
+                                        reviewer = select(trace=pipeline_log)
+                                if reviewer is None:
+                                    candidate = ReviewPrefetch(pool, runtime.generator._llm[review["client"]],
+                                        request["request"]["input"], review["target_indices"], trace=pipeline_log)
+                                    lookup.start_review = candidate.start
                         elif review is not None and (active is None or active.future is None or active.future.done()):
                             pending = active = ContextPrefetch(pool, runtime.generator._llm[review["client"]],
                                 request["request"]["input"], review["target_indices"], trace=pipeline_log)
@@ -231,6 +242,9 @@ def main():
                                 result["recalled_lookup_calls"] = lookup.recalled_calls
                                 result["information_reviews"] = lookup.information_reviews
                                 result["selected_reply_scene"] = lookup.selected_reply_scene
+                                if (reviewer is not None and lookup.information_reviews
+                                        and lookup.information_reviews[-1]["decision"] == "accept"):
+                                    pending_local = (reviewer, request["request"]["input"], result["replies"])
                                 if (candidate is not None and candidate.started is not None
                                         and len(lookup.information_reviews) == 1
                                         and lookup.information_reviews[0]["decision"] == "accept"
@@ -269,8 +283,16 @@ def main():
                         with request_trace(request.get("trace_dir"), runtime,
                                 dict(request_id=request.get("trace_case_id", request["id"]),
                                      review=request["review"]), kind="review") as trace_ref:
-                            result = review_replies(client, **request["review"], prefetch=prefetch,
-                                                    trace=pipeline_log, **review_options)
+                            body = request["review"]
+                            result = None
+                            if (local_review is not None and trace_ref is None and body.get("direct_context")
+                                    and body.get("parallel") and body.get("generation_messages")
+                                    and not body.get("prompt_overrides")
+                                    and local_review[1:] == (body["online_input"], body["replies"])):
+                                result = local_review[0].review(body["online_input"], body["replies"], trace=pipeline_log)
+                            if result is None:
+                                result = review_replies(client, **body, prefetch=prefetch,
+                                                        trace=pipeline_log, **review_options)
                         if trace_ref is not None:
                             result["trace_ref"] = trace_ref
                         if request.get("review_model_config") is not None:

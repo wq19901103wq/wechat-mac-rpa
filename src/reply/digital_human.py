@@ -151,7 +151,8 @@ class DigitalHumanDraftClient:
             self.close()
             raise
 
-    def draft(self, online_input: dict, *, target_indices=None, keep_worker_on_request_error=False) -> dict:
+    def draft(self, online_input: dict, *, target_indices=None, keep_worker_on_request_error=False,
+              production_review=False) -> dict:
         started = time.perf_counter()
         self._review_messages = []
         self._review_started = None
@@ -162,7 +163,7 @@ class DigitalHumanDraftClient:
             request = {"request_id": request_id, "input": online_input}
             if self.overlap_review and target_indices is not None and online_input.get("kind") == "observed":
                 response = self._runtime.draft(request, review=dict(client=self.review_client or online_input["chat_type"],
-                    target_indices=target_indices, overlap=True))
+                    target_indices=target_indices, overlap=True, production_review=production_review))
                 self._review_started = response.pop("review_started", None)
             elif target_indices is not None and not self.direct_context:
                 response = self._runtime.draft(request, review=dict(
@@ -316,6 +317,8 @@ class DigitalHumanReplyGenerator:
             client = self._ensure_client()
             if observed:
                 options = {"target_indices": target_indices} if getattr(client, "overlap_review", False) is True else {}
+                if options and self._production_pointers is not None:
+                    options["production_review"] = True
                 response = client.draft(online_input, keep_worker_on_request_error=True, **options)
             else:
                 response = client.draft(online_input)
