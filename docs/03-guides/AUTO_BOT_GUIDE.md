@@ -16,12 +16,14 @@
 | 查看当前聊天的草稿 | `.venv/bin/python scripts/digital_human_draft.py --screenshot` | 截图并生成，可能产生费用，不执行发送双审或发送 |
 | 只采集 | [独立采集器](../wechat-reader.md#独立采集) | 持续模式可能切聊并改变已读状态 |
 | 保存候选 | `./切换微信版本.command save <提交号> "说明"` | 保存本机配套文件，当前选择不变 |
+| 暂停时选生产 Base | `./切换微信版本.command select-base` | 只改下次启动的选择，运行中拒绝更改 |
 | 启动已选版本 | `.venv/bin/python run_bot.py` | 开始轮询，可能自动发送 |
 | 切换或回退 | [保存和回退版本](#保存和回退版本) | 菜单选择和 `previous` 都会启动目标版本，原来暂停也一样 |
 
 ## 确认配置从哪里来
 
 - **工作区**　首次安装见[快速开始](../../README.md#快速开始)。Bot 从 `config/digital_human.json` 读取 DH 路径和实例。未固定 `generator_ref` 时，起草前读取 `production_gen`。
+- **日常跟随生产 Base**　菜单第 0 项或 `./切换微信版本.command base` 会启动工作区 Bot，使用工作区的发送设置与检索配置。要求未固定 `generator_ref`，且能读取生产指针。状态页显示当前指针值，推全或回退后下一轮起草重新绑定，开发指针变更不影响日常版。切到固定存档后，可用 `previous` 返回日常版。只想预选时用上表的 `select-base`。
 - **配套存档**　Bot 使用 `backups/bot-versions/<版本号>/bundle/` 内的配置、读取库、DH 源码、生成器和提示词。只改工作区或重启不会更新存档。改审核提示词后也要另存并选用新版本。密钥、历史与发送记录仍共用，详见[源码依赖](DIGITAL_HUMAN_DRAFT.md#源码依赖)。
 - **环境变量**　进程显式传入的值优先。其余选项按 [bot_bundle.py](../../bot_bundle.py) 的 `OPTIONS` 读取，配套选项取自保存时的环境文件。独立草稿脚本读取工作区配置，不跟随 Bot 菜单的选择。
 

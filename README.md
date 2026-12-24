@@ -187,6 +187,8 @@ RPA 提供[离线回放记录](docs/INDEX.md#iteration-history)。生成与评�
 
 ## 切换微信 Bot 版本
 
+日常跟随 DH 生产版本时，可在 Bot 暂停期间执行 `./切换微信版本.command select-base`。该命令只设置下次启动使用工作区和生产指针，保留固定存档。菜单第 0 项会直接启动日常版。
+
 `./切换微信版本.command status` 只查看状态。双击[切换微信版本.command](切换微信版本.command)选择存档或执行 `previous` 回退都会启动 Bot，即使原来处于暂停状态。已选存档保留保存时的代码、生成器、提示词和运行选项。修改工作区后需要另外保存并选用新版本。详见[保存、切换和回退](docs/03-guides/AUTO_BOT_GUIDE.md#保存和回退版本)。
 
 <a id="bot-service"></a>

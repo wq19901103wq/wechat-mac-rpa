@@ -19,7 +19,7 @@ python3 -m venv .venv
 
 ## 源码依赖
 
-工作区和独立草稿脚本直接调用配置指定的 DH checkout，默认目录为相邻的 `../digital-human`。常驻子进程隔离两个项目的 `src` 包和环境变量。已选择[配套存档](../../README.md#切换微信-bot-版本)的 Bot 从存档加载 DH 源码、提示词和设置。更新这些文件或切换 production 指针后，需另存新版本并选择它，普通重启沿用原选择。
+工作区和独立草稿脚本直接调用配置指定的 DH checkout，默认目录为相邻的 `../digital-human`。常驻子进程隔离两个项目的 `src` 包和环境变量。已选择[配套存档](../../README.md#切换微信-bot-版本)的 Bot 从存档加载 DH 源码、提示词和设置，普通重启沿用原选择。要跟随生产指针，可在暂停时用 `./切换微信版本.command select-base` 预选工作区。需要固定新版本时另存配套存档。
 
 工作区 Bot 未指定 `generator_ref` 时，`DigitalHumanReplyGenerator` 在每轮起草前读取实例的 `production_gen`。版本变化时重建草稿客户端，整轮草稿和回复审查使用同一个版本。评分请求省略 `judge_ref` 时按当时的 `production_judge` 选择。显式指定的版本、配套存档和冻结实验保持固定。仅更改开发指针不会触发切换。生产回退见 [DH 共同 SOP](https://github.com/wq19901103wq/digital-human/blob/main/docs/SOP.md#生产流程兼容与回退)。
 

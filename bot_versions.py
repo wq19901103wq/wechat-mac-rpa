@@ -16,6 +16,7 @@ import bot_bundle
 ROOT = Path(__file__).resolve().parent
 STORE = ROOT / "backups/bot-versions"
 START_TIMEOUT = 360
+BASE = "base"
 
 
 def state():
@@ -32,7 +33,23 @@ def record(version, pid, *, bundled=False):
     tmp.replace(STORE / "selected.json")
 
 
+def production_base():
+    try:
+        config = json.loads((ROOT / "config/digital_human.json").read_text())
+        if config.get("generator_ref") is not None:
+            raise ValueError("工作区已固定 generator_ref")
+        repository = ROOT / config["repository"]
+        instances = ROOT / Path(config.get("instances_root") or repository / "instances").expanduser()
+        pointers = instances / config["instance"] / "pointers.json"
+        return bot_bundle._name(json.loads(pointers.read_text())["production_gen"])
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise ValueError(f"无法跟随 DH 生产 Base，{exc}") from exc
+
+
 def release(version):
+    if version == BASE:
+        production_base()
+        return ROOT
     if not re.fullmatch("[0-9a-f]{40}", version or ""):
         raise SystemExit("无效版本号")
     directory = STORE / version
@@ -171,12 +188,12 @@ def switch(target):
     if pid and target == old and active.get("pid") == pid:
         print("已在运行该版本")
         return
-    path = release(target)
-    if path.name == "bundle":
-        try:
+    try:
+        path = release(target)
+        if path.name == "bundle":
             bot_bundle.ensure_intact(path)
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise SystemExit(f"未切换，目标存档不可用，请选择其他版本。{exc}") from exc
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise SystemExit(f"未切换，目标版本不可用。{exc}") from exc
     if pid:
         current = STORE / old / "bundle"
         if (current / "wechat_reader/capture_lease.py").is_file():
@@ -188,6 +205,15 @@ def switch(target):
         raise SystemExit("启动未成功，请检查日志和进程状态")
 
 
+def sending_scope(tree):
+    options = bot_bundle.env_file(tree / ".env")
+    sending = "可自动发送"
+    if os.environ.get("WECHAT_SILENT_MODE", options.get("WECHAT_SILENT_MODE")) == "1":
+        whitelist = os.environ.get("SILENT_WHITELIST", options.get("SILENT_WHITELIST", ""))
+        sending = "仅白名单可发" if any(name.strip() for name in whitelist.split(",")) else "静默"
+    return sending
+
+
 def describe_release(path):
     label = (path / "label").read_text()
     bundle = path / "bundle"
@@ -195,12 +221,7 @@ def describe_release(path):
         return f"{label}  旧存档 · 共用依赖"
     info = json.loads((bundle / "bundle.json").read_text())
     mode = "补录" if info["reconstructed"] else "配套"
-    options = bot_bundle.env_file(bundle / ".env")
-    sending = "可自动发送"
-    if os.environ.get("WECHAT_SILENT_MODE", options.get("WECHAT_SILENT_MODE")) == "1":
-        whitelist = os.environ.get("SILENT_WHITELIST", options.get("SILENT_WHITELIST", ""))
-        sending = "仅白名单可发" if any(name.strip() for name in whitelist.split(",")) else "静默"
-    return f"{label}  {mode} RPA {info['rpa'][:7]} · 生成器 {info['generator']} · {sending}"
+    return f"{label}  {mode} RPA {info['rpa'][:7]} · 生成器 {info['generator']} · {sending_scope(bundle)}"
 
 
 def menu(args):
@@ -210,6 +231,14 @@ def menu(args):
         print(f"Bot PID {pid or '未运行'} · 已选版本 {(selected.get('current') or '工作区')[:10]}")
         if pid and selected and pid != selected.get("pid"):
             print("进程尚未报告初始化完成")
+        if selected:
+            tag = "当前" if selected.get("current") == BASE else (
+                "上一版" if selected.get("previous") == BASE else "")
+            try:
+                detail = f"工作区 · 跟随 DH 生产 Base {production_base()} · {sending_scope(ROOT)}"
+            except ValueError as exc:
+                detail = str(exc)
+            print(f"  0  {BASE}  {tag}  {detail}")
         versions = sorted((p for p in STORE.glob("*") if re.fullmatch("[0-9a-f]{40}", p.name)),
                           key=lambda p: p.stat().st_mtime, reverse=True)
         for i, path in enumerate(versions, 1):
@@ -222,14 +251,14 @@ def menu(args):
             except (OSError, ValueError, KeyError, TypeError):
                 detail = "存档信息损坏，请选择其他版本"
             print(f"  {i}  {path.name[:10]}  {tag}  {detail}")
-        if args or not versions:
+        if args or not (versions or selected):
             return
         choice = input("输入版本序号切换，直接回车退出 > ").strip()
         if not choice:
             return
-        if not choice.isdecimal() or not 1 <= int(choice) <= len(versions):
+        if not choice.isdecimal() or not (0 if selected else 1) <= int(choice) <= len(versions):
             raise SystemExit("无效序号")
-        args = [versions[int(choice) - 1].name]
+        args = [BASE if int(choice) == 0 else versions[int(choice) - 1].name]
 
     STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (STORE / "switch.lock").open("a") as lock:
@@ -237,6 +266,16 @@ def menu(args):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise SystemExit("已有版本切换在进行")
+        if args == ["select-base"]:
+            if running_pid():
+                raise SystemExit("Bot 正在运行，未更改下次启动版本")
+            try:
+                generator = production_base()
+            except ValueError as exc:
+                raise SystemExit(str(exc)) from exc
+            record(BASE, None)
+            print(f"下次启动跟随 DH 生产 Base（当前 {generator}），未启动 Bot")
+            return
         if len(args) == 2 and args[0] == "complete":
             if not re.fullmatch("[0-9a-f]{40}", args[1]):
                 raise SystemExit("请指定旧存档的完整提交号")
@@ -252,6 +291,9 @@ def menu(args):
         if len(args) != 1 or not state():
             raise SystemExit("请先用 baseline 登记现用版本，再用 save 保存候选版本")
         prefix = state().get("previous") if args[0] == "previous" else args[0]
+        if prefix == BASE:
+            switch(BASE)
+            return
         if not re.fullmatch("[0-9a-f]{7,40}", prefix or ""):
             raise SystemExit("请指定已保存的版本号或 previous")
         matches = [p.name for p in STORE.glob(prefix + "*") if len(p.name) == 40]
