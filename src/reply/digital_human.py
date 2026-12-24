@@ -316,7 +316,8 @@ class DigitalHumanReplyGenerator:
             self.last_user_prompt = json.dumps(online_input, ensure_ascii=False)
             client = self._ensure_client()
             if observed:
-                options = {"target_indices": target_indices} if getattr(client, "overlap_review", False) is True else {}
+                options: dict[str, list[int] | bool] = (
+                    {"target_indices": target_indices} if getattr(client, "overlap_review", False) is True else {})
                 if options and self._production_pointers is not None:
                     options["production_review"] = True
                 response = client.draft(online_input, keep_worker_on_request_error=True, **options)
