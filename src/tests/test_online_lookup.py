@@ -1216,3 +1216,42 @@ def test_recall_evicts_old_chats_and_never_uses_same_name_as_identity(lookup):
         dict(timestamp=1000, text='他去哪了'), dict(timestamp=1010, text='然后呢')]), None)
     assert background.recalled_calls == []
     assert len(background._recent) == 32
+
+
+def test_history_days_zero_unlimited_and_compatible_with_explicit_scope(history, lookup):
+    path, add = history
+    _, base, web = lookup
+    now = 100 * 86400
+    add('联合检索词 old-room1', now - 40 * 86400, room=1)
+    add('联合检索词 old-room2', now - 40 * 86400, room=2)
+    add('联合检索词 self-room2', now - 2 * 86400, room=2, is_self=1)
+    add('联合检索词 recent-room1', now - 100, room=1)
+    add('联合检索词 after-cutoff', now + 10, room=1)
+    add('联合检索词 zero-time', 0, room=1)
+
+    unlimited = ChatHistorySearch(path, history_days=0).search('联合检索词', cutoff=now, top_k=5)
+    assert unlimited['history_days'] == 0 and 'error' not in unlimited
+    stamps = [m['timestamp'] for match in unlimited['matches'] for m in match['messages']]
+    texts = [m['text'] for match in unlimited['matches'] for m in match['messages']]
+    assert '联合检索词 after-cutoff' not in texts and '联合检索词 zero-time' not in texts
+    assert '联合检索词 self-room2' in texts and '联合检索词 recent-room1' in texts
+    assert any('old-room2' in x for x in texts)
+
+    legacy = ChatHistorySearch(path, history_days=7).search('联合检索词', cutoff=now, top_k=5)
+    legacy_texts = [m['text'] for match in legacy['matches'] for m in match['messages']]
+    assert '联合检索词 recent-room1' in legacy_texts
+    assert not any('old-room1' in x or 'old-room2' in x for x in legacy_texts)
+
+    bg = OnlineLookupBackground(base, path, dict(history_days=0, max_calls=3), web=web)
+    bg.is_online = lambda case: True
+    msg = bg.message(dict(chat_type='group', source_chat_id='group',
+                         context=[dict(timestamp=now, text='在吗')]), None)
+    assert '聊天检索范围为全部已入库历史。' in msg['content']
+    bg7 = OnlineLookupBackground(base, path, dict(history_days=7, max_calls=3), web=web)
+    bg7.is_online = lambda case: True
+    msg7 = bg7.message(dict(chat_type='group', source_chat_id='group',
+                            context=[dict(timestamp=now, text='在吗')]), None)
+    assert '聊天检索范围为此前 7 天。' in msg7['content']
+    for bad in (-1, 31):
+        with pytest.raises(ValueError):
+            OnlineLookupBackground(base, path, dict(history_days=bad, max_calls=3), web=web)

@@ -40,7 +40,7 @@ class OnlineLookupBackground:
         if (not isinstance(policy, dict) or not {'history_days', 'max_calls'} <= set(policy)
                 or set(policy) - {'history_days', 'max_calls', 'web_enabled', 'people_background_file',
                                   'reply_scenes_file', 'self_profile_file', 'group_history_file'}
-                or type(policy['history_days']) is not int or not 1 <= policy['history_days'] <= 30
+                or type(policy['history_days']) is not int or not 0 <= policy['history_days'] <= 30
                 or type(policy['max_calls']) is not int or not 1 <= policy['max_calls'] <= 4
                 or type(policy.get('web_enabled', True)) is not bool):
             raise ValueError('线上检索配置无效')
@@ -247,8 +247,9 @@ class OnlineLookupBackground:
                            '\n聊天搜索仅含本群其他成员的部分历史发言。昵称只代表当时群内显示名，发言不代表本人观点或最新状态。')
         self.background_material = message['content']
         self.request_token = uuid.uuid4().hex
+        days_range = '全部已入库历史' if not days else f'此前 {days} 天'
         return dict(message, content=message['content'] + '\n' + self.prompt
-            + f"\n本轮最多 {self.policy['max_calls']} 次工具调用，聊天检索范围为此前 {days} 天。"
+            + f"\n本轮最多 {self.policy['max_calls']} 次工具调用，聊天检索范围为{days_range}。"
             + ('' if self.policy['web_enabled'] else '\n本轮为历史回放，web_search 和 browse_url 均禁用。'))
 
     def parse(self, raw, forced_reply, allow_tool):
