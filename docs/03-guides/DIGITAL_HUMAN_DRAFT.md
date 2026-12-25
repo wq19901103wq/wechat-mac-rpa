@@ -74,7 +74,7 @@ worker 启动后，第一条 JSONL 消息为 `initialize`，携带协议版本�
 
 示例配置中 `online_lookup` 为 `null`。启用后，适用的线上输入会增加信息准备和非空草稿核对。以 `DH worker ready` 日志中的 `online_lookup` 和实际调用记录为准。
 
-`online_lookup` 可配置为 `{"history_days":7,"max_calls":3,"web_enabled":true}`：先读当前上下文，缺少相关个人近况时只读检索此前的本机聊天，公开事实需要核实时使用 DH 网页工具。`history_days` 为 1–30，`max_calls` 为 1–4，聊天、Wiki 与网页共用此调用额度；原生成器必须已启用 Wiki 工具背景。检索保留聊天与说话人身份，不按同名合并人物，也不纳入回复截止时间之后才观察或导入的消息。历史回放须设置 `web_enabled:false`，运行时也会拒绝网页调用。检索结果随生成材料进入现有两轮回复审核，草稿响应中的 `lookup_calls` 可核对实际查询与来源。
+`online_lookup` 可配置为 `{"history_days":7,"max_calls":3,"web_enabled":true}`：先读当前上下文，缺少相关个人近况时只读检索此前的本机聊天，公开事实需要核实时使用 DH 网页工具。`history_days` 为 0–30（0 表示不限天数、检索全部已入库历史；1–30 与原含义相同），`max_calls` 为 1–4，聊天、Wiki 与网页共用此调用额度；原生成器必须已启用 Wiki 工具背景。检索保留聊天与说话人身份，不按同名合并人物，也不纳入回复截止时间之后才观察或导入的消息。历史回放须设置 `web_enabled:false`，运行时也会拒绝网页调用。检索结果随生成材料进入现有两轮回复审核，草稿响应中的 `lookup_calls` 可核对实际查询与来源。
 
 可用 `online_lookup.group_history_file` 绑定一个群的私有背景清单。路径相对 RPA 根目录，清单仅放在本机被忽略的 `data/` 下。`local_chat_id` 和 `source_chat_id` 必须与 `source_chat_ids` 的一对一映射一致。`history_days` 为 1–30 天，按当轮最后一条消息的时间回看。`messages` 将原库行号的十进制字符串映射到 [history_digest](../../src/reply/chat_history.py) 对发言人标识、显示名、原文、消息时间、观察时间和入库时间计算的摘要。清单只收来源经过核对的群成员文字，不凭显示名推断身份。新增记录要另行核对，更新清单后重新加载 worker。
 

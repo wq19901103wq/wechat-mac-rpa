@@ -58,7 +58,7 @@ class ChatHistorySearch:
         terms = list(dict.fromkeys(query.lower().split()))
         scoped = self.scoped(chat_type, source_chat_id)
         days = self.group['history_days'] if scoped else self.history_days
-        lower = cutoff - days * 86400
+        lower = cutoff - days * 86400 if days else 1
         connection = None
         try:
             connection = sqlite3.connect(self.database, uri=True, timeout=2)
