@@ -1233,6 +1233,7 @@ def test_history_days_zero_unlimited_and_compatible_with_explicit_scope(history,
     assert unlimited['history_days'] == 0 and 'error' not in unlimited
     stamps = [m['timestamp'] for match in unlimited['matches'] for m in match['messages']]
     texts = [m['text'] for match in unlimited['matches'] for m in match['messages']]
+    assert stamps and all(1 <= ts < now for ts in stamps)
     assert '联合检索词 after-cutoff' not in texts and '联合检索词 zero-time' not in texts
     assert '联合检索词 self-room2' in texts and '联合检索词 recent-room1' in texts
     assert any('old-room2' in x for x in texts)
