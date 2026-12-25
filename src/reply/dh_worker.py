@@ -179,6 +179,12 @@ def main():
                   client_identity={key: client.cache_identity() for key, client in runtime.generator._llm.items()
                                    if hasattr(client, "cache_identity")},
                   models={key: client.model_name for key, client in runtime.generator._llm.items()}))
+        # JEV 单稿审核常驻预热：模型在后台加载，避免首条草稿冷启动超时
+        try:
+            from src.review.pointwise import preheat
+            preheat()
+        except Exception:
+            logging.getLogger(__name__).warning("JEV 预热失败，首条草稿可能走兜底审核", exc_info=True)
         while line := sys.stdin.buffer.readline(16 * 1024 * 1024 + 1):
             request = None
             try:
