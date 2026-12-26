@@ -140,11 +140,12 @@ class MacOSSystemAutomation(SystemAutomation):
             return False, str(e)
 
     def get_window_rect(self, app_name: str) -> tuple[bool, Rect | None, str]:
-        """通过 AppleScript 获取应用主窗口的位置和大小。"""
+        """按键只会发往焦点窗口，window 1 可能是浮窗。"""
         script = f'''
             tell application "System Events"
                 tell process "{app_name}"
-                    tell window 1
+                    set targetWindow to value of attribute "AXFocusedWindow"
+                    tell targetWindow
                         set winPos to position
                         set winSize to size
                         return ((item 1 of winPos) as text) & "," & ((item 2 of winPos) as text) & "," & ((item 1 of winSize) as text) & "," & ((item 2 of winSize) as text)

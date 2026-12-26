@@ -5,10 +5,12 @@
 不再直接依赖 subprocess.run。
 """
 
+from unittest.mock import Mock
+
 import pytest
 
 from src.action.message_sender import WeChatMessageSender
-from src.action.system_automation import SystemAutomation
+from src.action.system_automation import MacOSSystemAutomation, SystemAutomation
 from src.models.base import Rect
 
 
@@ -99,6 +101,27 @@ class MockSystemAutomation(SystemAutomation):
 @pytest.fixture
 def sender():
     return WeChatMessageSender()
+
+
+def test_input_and_title_follow_keyboard_focus_when_panel_is_first(monkeypatch):
+    automation = MacOSSystemAutomation()
+    sender = WeChatMessageSender(automation=automation)
+
+    def window(script, timeout):
+        bounds = "10,20,900,700" if '"AXFocusedWindow"' in script else "400,300,80,70"
+        return 0, bounds, ""
+
+    click = Mock(return_value=True)
+    title = Mock(return_value="测试群")
+    monkeypatch.setattr(automation, "run_applescript", window)
+    monkeypatch.setattr(automation, "click_at", click)
+    monkeypatch.setattr("src.action.message_sender.read_title", title)
+    monkeypatch.setattr("src.action.message_sender.time.sleep", lambda _: None)
+
+    assert sender._focus_input() == (0, "")
+    click.assert_called_once_with(460, 660)
+    assert sender.target_matches("测试群")
+    title.assert_called_once_with(Rect(10, 20, 900, 700), None)
 
 
 class TestPasteVerification:
