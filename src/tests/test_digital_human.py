@@ -442,6 +442,42 @@ def test_mixed_chats_and_empty_inputs_are_rejected():
         messages_input([], source_chat_id='source-test', is_group=False)
 
 
+@pytest.mark.parametrize('decision', ['allow', 'block', None])
+def test_versioned_review_is_bound_to_exact_draft(endpoint, monkeypatch, decision):
+    class Bound(FakeRuntime):
+        def __init__(self, instance, **options):
+            super().__init__(instance, **options)
+            self.binding['reply_pipeline'] = dict(schema=1, sha256='d' * 64)
+
+        def draft(self, request, *, review=None):
+            assert review is None
+            result = super().draft(request)
+            if decision:
+                result['pipeline'] = dict(decision=decision, stage='pointwise')
+            return result
+
+        def review(self, *args, **kwargs):
+            pytest.fail('second external review')
+
+    monkeypatch.setattr('src.reply.digital_human._load_runtime', lambda repository: Bound)
+    value = dict(chat_type='group', kind='observed', text='test')
+    with DigitalHumanDraftClient(endpoint, 'test') as client:
+        if decision != 'allow':
+            with pytest.raises(DigitalHumanError, match='审核'):
+                client.draft(value, target_indices=[0])
+            return
+        draft = client.draft(value, target_indices=[0])
+        assert client.review(draft['replies'], value, [0])['decision'] == 'allow'
+        with pytest.raises(DigitalHumanError):
+            client.review(draft['replies'], value, [0])
+        client.draft(value)
+        with pytest.raises(DigitalHumanError):
+            client.review(['changed'], value, [0])
+        client.draft(value)
+        with pytest.raises(DigitalHumanError):
+            client.review(draft['replies'], dict(value, text='changed'), [0])
+
+
 def test_client_environment_and_multiple_drafts(endpoint, monkeypatch):
     monkeypatch.setenv('DH_INSTANCE', 'must-not-inherit')
     environment = dict(os.environ)
