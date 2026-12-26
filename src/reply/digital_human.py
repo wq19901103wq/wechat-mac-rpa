@@ -345,6 +345,13 @@ class DigitalHumanReplyGenerator:
             self.last_active_llm = f"digital-human:{binding['instance']}/{binding['generator']}/{binding['data']}"
             self.last_generation_trace.append({"type": "digital_human_draft", "tick_id": tick_id,
                                               "response": response, "capture_scope": "draft_protocol"})
+            pipeline_outcome = response.get("pipeline") or {}
+            if not response["replies"] and pipeline_outcome.get("decision") == "block":
+                self.last_exposure_block = {
+                    "rule": f"reply_pipeline:{pipeline_outcome.get('stage', 'review')}",
+                    "issues": [], "replies": []}
+                self.last_generation_trace.append({"type": "reply_review", "tick_id": tick_id,
+                    **pipeline_outcome, "issues": [], "policy": "reply_pipeline"})
             if response["replies"]:
                 started = time.perf_counter()
                 try:
