@@ -1910,3 +1910,31 @@ def test_ocr_preserves_missing_or_original_time(timestamp):
     converted = pipeline._convert_api_messages([dict(sender='对方', text='hello', timestamp=timestamp)], 'example')
     expected = int(datetime.strptime(timestamp, '%Y-%m-%d %H:%M:%S').timestamp()) if timestamp.startswith('2026') else None
     assert converted[0].create_time == expected
+
+
+@pytest.mark.parametrize('decision,expected_block', [('block', True), ('silence', False)])
+def test_pipeline_blocked_silence_is_recorded_as_review_block(tmp_path, monkeypatch, decision, expected_block):
+    class FakePipelineClient:
+        def draft(self, online_input, **kwargs):
+            return {
+                'draft_only': True, 'sent': False, 'status': 'silence', 'replies': [],
+                'binding': {'instance': 'test', 'generator': 'g', 'data': 'd',
+                            'reply_pipeline': {'schema': 1, 'sha256': 'd' * 64}},
+                'pipeline': {'decision': decision, 'stage': 'information' if decision == 'block' else 'base'},
+            }
+
+        def review(self, *args, **kwargs):
+            pytest.fail('pipeline draft already has its final review decision')
+
+    monkeypatch.setattr(DigitalHumanReplyGenerator, '_ensure_client',
+                        lambda self: FakePipelineClient())
+    generator = DigitalHumanReplyGenerator(tmp_path, 'test')
+    try:
+        m = message()
+        assert generator.generate([m], [m], is_group=False) == []
+        assert generator.last_generation_failed is False
+        assert bool(generator.last_exposure_block) is expected_block
+        if expected_block:
+            assert generator.last_exposure_block['rule'] == 'reply_pipeline:information'
+    finally:
+        generator.close()
