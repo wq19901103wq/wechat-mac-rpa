@@ -158,7 +158,15 @@ def main():
                 ledger = SentReplyLedger(args.sent_replies_db, args.source_chat_ids,
                     history_database=args.sent_replies_history_db, history_sources=runtime.inputs.sources)
                 runtime.update_sent_replies(ledger.read())
-            if args.online_lookup is not None:
+            bound_pipeline = "reply_pipeline" in runtime.binding
+            if bound_pipeline:
+                aliases = {}
+                mapping = ledger.mapping if ledger is not None else args.source_chat_ids
+                for local, raw in (mapping or {}).items():
+                    aliases.setdefault(raw, []).append(local)
+                runtime.generator.pipeline.bind_sources(database=args.sent_replies_history_db,
+                    aliases=aliases, sent_index=runtime.inputs._sent_reply_index)
+            elif args.online_lookup is not None:
                 if args.sent_replies_history_db is None:
                     raise ValueError("线上检索要求明确聊天记录数据库")
                 identity = getattr(getattr(runtime.generator, '_builder', None), 'identity', None)
@@ -181,8 +189,11 @@ def main():
                   models={key: client.model_name for key, client in runtime.generator._llm.items()}))
         # JEV 单稿审核常驻预热：模型在后台加载，避免首条草稿冷启动超时
         try:
-            from src.review.pointwise import preheat
-            preheat()
+            if bound_pipeline:
+                runtime.generator.pipeline.guard.warm()
+            else:
+                from src.review.pointwise import preheat
+                preheat()
         except Exception:
             logging.getLogger(__name__).warning("JEV 预热失败，首条草稿可能走兜底审核", exc_info=True)
         while line := sys.stdin.buffer.readline(16 * 1024 * 1024 + 1):
@@ -209,7 +220,7 @@ def main():
                             if evidence:
                                 runtime.update_sent_replies(evidence)
                         pending = None
-                        review = request.get("review")
+                        review = None if bound_pipeline else request.get("review")
                         candidate = None
                         reviewer = None
                         if review is not None and review.get("overlap"):
@@ -236,9 +247,13 @@ def main():
                                 lookup.retry_information = partial(
                                     truncated_review_client, deadline=request["draft_deadline"])
                             with request_trace(request.get("trace_dir"), runtime, request["request"]) as trace_ref:
-                                with capture_generation(runtime.generator._llm,
-                                        on_messages=pending.start if pending is not None else None) as messages:
+                                if bound_pipeline:
                                     result = runtime.draft(request["request"])
+                                    messages = []
+                                else:
+                                    with capture_generation(runtime.generator._llm,
+                                            on_messages=pending.start if pending is not None else None) as messages:
+                                        result = runtime.draft(request["request"])
                             if trace_ref is not None:
                                 result["trace_ref"] = trace_ref
                             result["generation_messages"] = messages
@@ -277,6 +292,8 @@ def main():
                         result = runtime.generator._llm[request["client"]].chat(
                             request["messages"], **request["kwargs"])
                     elif request["operation"] == "review":
+                        if bound_pipeline:
+                            raise ValueError("已绑定生成器内审核，禁止额外审核覆盖结果")
                         prefetch, pending = pending, None
                         client = review_client(runtime, request, prefetch)
                         review_options = {"early_review": early_review}

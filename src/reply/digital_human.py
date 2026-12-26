@@ -155,13 +155,16 @@ class DigitalHumanDraftClient:
               production_review=False) -> dict:
         started = time.perf_counter()
         self._review_messages = []
+        self._approved = None
         self._review_started = None
         if self._runtime is None:
             raise DigitalHumanError("DH 草稿客户端已关闭")
         request_id = uuid.uuid4().hex
         try:
             request = {"request_id": request_id, "input": online_input}
-            if self.overlap_review and target_indices is not None and online_input.get("kind") == "observed":
+            if "reply_pipeline" in self.binding:
+                response = self._runtime.draft(request)
+            elif self.overlap_review and target_indices is not None and online_input.get("kind") == "observed":
                 response = self._runtime.draft(request, review=dict(client=self.review_client or online_input["chat_type"],
                     target_indices=target_indices, overlap=True, production_review=production_review))
                 self._review_started = response.pop("review_started", None)
@@ -186,6 +189,15 @@ class DigitalHumanDraftClient:
                     or any(not isinstance(reply, str) or not reply.strip() for reply in replies)
                     or response.get("status") != ("draft" if replies else "silence")):
                 raise DigitalHumanError("DH 草稿结果未通过协议核验")
+            if "reply_pipeline" in binding:
+                outcome = response.get("pipeline") or {}
+                decisions = ("allow",) if replies else ("block", "silence")
+                if (binding["reply_pipeline"].get("schema") != 1
+                        or outcome.get("decision") not in decisions
+                        or (replies and outcome.get("stage") != "pointwise")):
+                    raise DigitalHumanError("DH 流水线缺少对应的最终审核结果")
+                if replies:
+                    self._approved = (tuple(replies), json.dumps(online_input, sort_keys=True), dict(outcome))
             self.binding = dict(binding)
             response["rpa_timing_ms"] = {"startup": self.startup_ms,
                                          "draft": (time.perf_counter() - started) * 1000}
@@ -201,6 +213,11 @@ class DigitalHumanDraftClient:
     def review(self, replies, online_input, target_indices):
         if self._runtime is None:
             raise DigitalHumanError("DH 草稿客户端已关闭")
+        if "reply_pipeline" in self.binding:
+            approved, self._approved = getattr(self, "_approved", None), None
+            if not approved or approved[:2] != (tuple(replies), json.dumps(online_input, sort_keys=True)):
+                raise DigitalHumanError("草稿或输入与本次已审核结果不符")
+            return {**approved[2], "issues": [], "policy": "reply_pipeline"}
         name = self.review_client or online_input["chat_type"]
         started, self._review_started = self._review_started, None
         options = {"review_started": started} if started is not None else {}
