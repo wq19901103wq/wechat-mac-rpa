@@ -199,6 +199,13 @@ class WorkerRuntime:
             if counts["errors"]:
                 _health.warning("DH retrieval source error source=%s errors=%d kind=%s", name, counts["errors"], kind)
 
+        browse = sources["browse"]
+        browse_empty = max(0, browse["calls"] - browse["skipped"] - browse["errors"] - browse["hits"])
+        if browse["skipped"] or browse_empty:
+            _health.warning("DH retrieval browse incomplete kind=%s calls=%d skipped=%d errors=%d hits=%d empty=%d",
+                            kind, browse["calls"], browse["skipped"], browse["errors"],
+                            browse["hits"], browse_empty)
+
         def streak(metric, failed, limit, message):
             key = (kind, metric)
             rounds = self._retrieval_rounds
