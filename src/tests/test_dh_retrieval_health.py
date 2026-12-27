@@ -61,6 +61,26 @@ class RetrievalHealthTests(unittest.TestCase):
         warnings = [msg for level, msg in self.records if level >= logging.WARNING]
         self.assertEqual(warnings, ["DH retrieval local hits not passed to writer for 5 rounds kind=unknown"])
 
+    def test_browse_skips_and_empty_bodies_warn_even_after_success(self):
+        self.runtime._log_retrieval(
+            response(web={"calls": 1, "hits": 1, "to_writer": 1}), "group")
+        sources = {k: dict(calls=0, hits=0, skipped=0, errors=0, to_writer=0)
+                   for k in ("web", "self", "history", "wiki", "browse")}
+        sources["browse"] = {"calls": 4, "hits": 2, "skipped": 1, "errors": 0, "to_writer": 2}
+        result = {"pipeline": {"retrieval": {"sources": sources, "writer_called": True}}}
+        self.runtime._log_retrieval(result, "private")
+        warnings = [msg for level, msg in self.records if level >= logging.WARNING]
+        self.assertEqual(warnings, [
+            "DH retrieval browse incomplete kind=private calls=4 skipped=1 errors=0 hits=2 empty=1"])
+
+    def test_browse_all_calls_accounted_for_does_not_warn(self):
+        result = response()
+        result["pipeline"]["retrieval"]["sources"]["browse"] = {
+            "calls": 3, "hits": 2, "skipped": 0, "errors": 1, "to_writer": 2}
+        self.runtime._log_retrieval(result, "group")
+        warnings = [msg for level, msg in self.records if level >= logging.WARNING]
+        self.assertEqual(warnings, ["DH retrieval source error source=browse errors=1 kind=group"])
+
     def test_errors_warn_immediately_and_logs_only_whitelisted_values(self):
         self.runtime._log_retrieval(response(web={"calls": 1, "errors": 1, "error": "private secret"},
                                              cited="private secret"))
