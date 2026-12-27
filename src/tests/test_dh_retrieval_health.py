@@ -5,7 +5,7 @@ import logging
 import unittest
 from unittest.mock import Mock
 
-from src.reply.dh_runtime import WorkerRuntime
+from src.reply.dh_runtime import WorkerRequestError, WorkerRuntime
 
 
 def response(*, web=None, history=None, writer=True, cited="history"):
@@ -96,6 +96,28 @@ class RetrievalHealthTests(unittest.TestCase):
         self.assertEqual(self.runtime._retrieval_rounds["unknown", "local"], 4)
         self.assertEqual(self.records, [])
 
+    def test_external_and_internal_issues_remain_visible_on_reviewed_draft(self):
+        result = response()
+        result["pipeline"].update(decision="allow", stage="pointwise")
+        result["pipeline"]["retrieval"]["issues"] = [
+            dict(origin="external", stage="web_search", cause="http", http=429),
+            dict(origin="internal", stage="filter", cause="invalid_action"),
+            dict(origin="external", stage="revision", cause="access_denied", http=403),
+            dict(origin="secret", stage="secret", cause="secret", http="secret")]
+        self.runtime.call = Mock(return_value=result)
+        self.assertIs(self.runtime.draft({"input": {"chat_type": "private"}}), result)
+        messages = [msg for _, msg in self.records]
+        self.assertIn("origin=external stage=web_search cause=http http=429", messages[0])
+        self.assertIn("origin=internal stage=filter cause=invalid_action", messages[1])
+        self.assertIn("origin=external stage=revision cause=access_denied http=403", messages[2])
+        self.assertNotIn("secret", "".join(messages))
+
+    def test_failed_request_without_pipeline_still_warns_and_raises(self):
+        self.runtime.call = Mock(side_effect=WorkerRequestError("LLMError"))
+        with self.assertRaises(WorkerRequestError):
+            self.runtime.draft({"input": {}})
+        self.assertIn("DH draft failed reason=LLMError", self.records[0][1])
+
     def test_filter_failure_and_missing_telemetry(self):
         hit = response(web={"calls": 1, "hits": 2})
         for _ in range(5):
@@ -105,7 +127,17 @@ class RetrievalHealthTests(unittest.TestCase):
         self.runtime._log_retrieval({"pipeline": {"stage": "information"}})
         self.assertEqual([msg for _, msg in self.records], [
             "DH retrieval web hits not passed to writer for 5 rounds kind=unknown",
-            "DH retrieval web filter failed", "DH retrieval telemetry missing"])
+            "DH retrieval filter failed kind=unknown", "DH retrieval telemetry missing"])
+
+    def test_interruption_identifies_stage_without_assuming_web_or_logging_payloads(self):
+        result = response()
+        result["pipeline"]["retrieval"]["filter_error"] = True
+        for stage in ("investigate", "brief", "private secret"):
+            result["pipeline"]["failed_stage"] = stage
+            self.runtime._log_retrieval(result, "private")
+        self.assertEqual([msg for _, msg in self.records], [
+            f"DH retrieval pipeline interrupted stage={stage} kind=private writer_called=True"
+            for stage in ("investigate", "brief", "unknown")])
 
     def test_group_hits_do_not_hide_private_search_disabled(self):
         for _ in range(10):

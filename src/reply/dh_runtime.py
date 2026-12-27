@@ -21,6 +21,10 @@ _health = logging.getLogger("src.runtime.retrieval")
 _LIMIT = 16 * 1024 * 1024
 _RETRIEVAL_SOURCES = ("web", "history", "self", "wiki", "browse")
 _LOCAL_SOURCES = ("history", "self", "wiki")
+_RETRIEVAL_STAGES = ("focus", "lookup", "investigate", "filter", "brief", "examples", "preserve",
+                     "page", "follow", "revision", "local_lookup", "web_search", "browse_url", "score")
+_ISSUE_CAUSES = ("timeout", "connection", "http", "access_denied", "invalid_response", "invalid_action", "missing_reason", "unavailable",
+                 "budget", "invalid_query", "ineligible", "no_passages", "empty", "model", "score_missing")
 _CITED = {"history", "web", "self", "wiki", "chat", "base", "none"}
 
 
@@ -161,7 +165,13 @@ class WorkerRuntime:
         options = {}
         if request["input"].get("kind") == "observed":
             options["draft_deadline"] = time.monotonic() + self.timeout
-        result = self.call("draft", request=request, review=review, **options)
+        try:
+            result = self.call("draft", request=request, review=review, **options)
+        except (WorkerRequestError, TimeoutError) as exc:
+            reason = exc.remote_type if isinstance(exc, WorkerRequestError) else "TimeoutError"
+            known = ("TimeoutError", "LLMError", "StageInvalid", "ConfigError", "DraftRejected", "MaterialAccessDenied")
+            _health.warning("DH draft failed reason=%s", reason if reason in known else "unknown")
+            raise
         self._log_retrieval(result, request["input"].get("chat_type"))
         return result
 
@@ -175,6 +185,18 @@ class WorkerRuntime:
                     and not (isinstance(pipeline, dict) and pipeline.get("stage") == "base")):
                 _health.warning("DH retrieval telemetry missing")
             return
+        issues = retrieval.get("issues")
+        if isinstance(issues, list):
+            for issue in issues:
+                if not isinstance(issue, dict):
+                    continue
+                stage, origin = issue.get("stage"), issue.get("origin")
+                cause, code = issue.get("cause"), issue.get("http")
+                _health.warning("DH retrieval issue origin=%s stage=%s cause=%s http=%s kind=%s",
+                                origin if origin in ("internal", "external", "unknown") else "unknown",
+                                stage if stage in _RETRIEVAL_STAGES else "unknown",
+                                cause if cause in _ISSUE_CAUSES else "unknown",
+                                code if type(code) is int and 400 <= code < 600 else "-", kind)
         raw_sources = retrieval.get("sources")
         if not isinstance(raw_sources, dict):
             _health.warning("DH retrieval source counters missing")
@@ -191,10 +213,12 @@ class WorkerRuntime:
         cited_value = retrieval.get("cited")
         cited = cited_value if isinstance(cited_value, str) and cited_value in _CITED else "none"
         _logger.info("DH retrieval kind=%s cited=%s writer_called=%s sources=%s", kind, cited, writer_called, sources)
-        if retrieval.get("filter_error") is True:
-            _health.warning("DH retrieval web filter failed")
-        if pipeline.get("budget_hit") or pipeline.get("failed_stage"):
-            _health.warning("DH retrieval pipeline interrupted writer_called=%s", writer_called)
+        stage = pipeline.get("failed_stage") or pipeline.get("budget_stage")
+        if pipeline.get("budget_hit") or stage:
+            _health.warning("DH retrieval pipeline interrupted stage=%s kind=%s writer_called=%s",
+                            stage if stage in _RETRIEVAL_STAGES else "unknown", kind, writer_called)
+        elif retrieval.get("filter_error") is True:
+            _health.warning("DH retrieval filter failed kind=%s", kind)
         for name, counts in sources.items():
             if counts["errors"]:
                 _health.warning("DH retrieval source error source=%s errors=%d kind=%s", name, counts["errors"], kind)
