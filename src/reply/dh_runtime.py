@@ -165,10 +165,6 @@ class WorkerRuntime:
         self._log_retrieval(result, request["input"].get("chat_type"))
         return result
 
-    @staticmethod
-    def _count(value):
-        return value if type(value) is int and value >= 0 else 0
-
     def _log_retrieval(self, result, chat_type=None):
         kind = chat_type if chat_type in ("group", "private") else "unknown"
         pipeline = result.get("pipeline") if isinstance(result, dict) else None
@@ -186,9 +182,11 @@ class WorkerRuntime:
         sources = {}
         for name in _RETRIEVAL_SOURCES:
             raw = raw_sources.get(name, {})
-            raw = raw if isinstance(raw, dict) else {}
-            sources[name] = {key: self._count(raw.get(key)) for key in
-                             ("calls", "hits", "errors", "skipped", "to_writer")}
+            metrics = ("calls", "hits", "errors", "skipped", "to_writer")
+            if not isinstance(raw, dict) or any(type(raw.get(k)) is not int or raw[k] < 0 for k in metrics):
+                _health.warning("DH retrieval invalid counters source=%s kind=%s", name, kind)
+                return
+            sources[name] = {key: raw[key] for key in metrics}
         writer_called = retrieval.get("writer_called") is True
         cited_value = retrieval.get("cited")
         cited = cited_value if isinstance(cited_value, str) and cited_value in _CITED else "none"

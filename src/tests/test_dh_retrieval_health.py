@@ -9,11 +9,10 @@ from src.reply.dh_runtime import WorkerRuntime
 
 
 def response(*, web=None, history=None, writer=True, cited="history"):
-    sources = {}
-    if web is not None:
-        sources["web"] = web
-    if history is not None:
-        sources["history"] = history
+    sources = {k: dict(calls=0, hits=0, skipped=0, errors=0, to_writer=0)
+               for k in ("web", "self", "history", "wiki", "browse")}
+    sources["web"].update(web or {})
+    sources["history"].update(history or {})
     return {"pipeline": {"retrieval": {"sources": sources,
             "writer_called": writer, "cited": cited}}}
 
@@ -21,13 +20,14 @@ def response(*, web=None, history=None, writer=True, cited="history"):
 class RetrievalHealthTests(unittest.TestCase):
     def setUp(self):
         self.runtime = WorkerRuntime.__new__(WorkerRuntime)
+        self.runtime.timeout = 120
         self.runtime._retrieval_rounds = Counter()
         self.runtime.binding = {"reply_pipeline": {"retrieval_provider": "kimi-code-v1"}}
-        self.records = []
+        records = self.records = []
 
         class Capture(logging.Handler):
-            def emit(inner, record):
-                self.records.append((record.levelno, record.getMessage()))
+            def emit(self, record):
+                records.append((record.levelno, record.getMessage()))
 
         self.handler = Capture()
         logging.getLogger("src.runtime.retrieval").addHandler(self.handler)
@@ -95,11 +95,15 @@ class RetrievalHealthTests(unittest.TestCase):
                          ["DH retrieval no web queries in 10 drafting rounds kind=private"])
 
     def test_draft_observes_success_without_changing_return(self):
-        result = response(web={"calls": 1, "hits": 1})
+        result = response(web={"calls": 1, "errors": 1})
         self.runtime.call = Mock(return_value=result)
-        returned = self.runtime.draft({"input": {"kind": "synthetic"}})
+        returned = self.runtime.draft({"input": {"kind": "observed", "chat_type": "private"}})
         self.assertIs(returned, result)
         self.runtime.call.assert_called_once()
+        self.assertIn("source=web errors=1 kind=private", self.records[0][1])
+        del result["pipeline"]["retrieval"]["sources"]["web"]
+        self.runtime.draft({"input": {"kind": "synthetic", "chat_type": "group"}})
+        self.assertIn("invalid counters source=web kind=group", self.records[1][1])
 
 
 if __name__ == "__main__":
