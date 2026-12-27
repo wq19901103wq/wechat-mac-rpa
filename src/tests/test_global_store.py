@@ -330,6 +330,48 @@ class TestGlobalStore:
         # 未回复列表仍返回该消息（因为它本来就未回复）
         assert len(unreplied) == 1
 
+    def test_merge_tick_lcs_no_reappend_tick_variant_double(self, store):
+        """同一 tick 内同一历史块出现两个 OCR 变体版本时，只匹配其一，另一版本及其相邻旧锚点不得被追加"""
+        name = "群1"
+        history = [
+            ChatMessage("雪人的灯光太蓝了", "阿明", SenderType.OTHER, name),
+            ChatMessage("喝high了能发个红包吗", "小美", SenderType.OTHER, name),
+            ChatMessage("传统不能丢", "阿明", SenderType.OTHER, name),
+            ChatMessage("有福之人", "小美", SenderType.OTHER, name),
+            ChatMessage("确实好看", "大壮", SenderType.OTHER, name),
+        ]
+        store.merge_tick(name, history, is_group=True)
+
+        # 滚动重看：同一块的两个 OCR 变体版本 + 中间旧锚点，全部已在历史中
+        tick = [
+            ChatMessage("雪人的灯光太蓝啊", "阿明", SenderType.OTHER, name),
+            ChatMessage("喝high了能发个红包哈", "小美", SenderType.OTHER, name),
+            ChatMessage("传统不能丢吧", "阿明", SenderType.OTHER, name),
+            ChatMessage("确实好看", "大壮", SenderType.OTHER, name),
+            ChatMessage("雪人的灯光太蓝哦", "阿明", SenderType.OTHER, name),
+            ChatMessage("喝high了能发个红包咯", "小美", SenderType.OTHER, name),
+        ]
+        state, _ = store.merge_tick(name, tick, is_group=True)
+        # 一条都不应新增（全是历史副本）
+        assert len(state.messages) == 5
+
+    def test_merge_tick_lcs_suffix_allows_distant_repeat(self, store):
+        """有 LCS 锚点时，匹配段后再次出现窗口外的旧话属于新消息，不应按全量历史误删"""
+        name = "好友"
+        history = [ChatMessage("难受", name, SenderType.OTHER, name)] + [
+            ChatMessage(f"旧记录{i}", name, SenderType.OTHER, name) for i in range(60)
+        ]
+        store.merge_tick(name, history)
+
+        tick = [
+            ChatMessage("旧记录59", name, SenderType.OTHER, name),
+            ChatMessage("旧记录60", name, SenderType.OTHER, name),
+            ChatMessage("难受", name, SenderType.OTHER, name),
+        ]
+        state, _ = store.merge_tick(name, tick)
+        assert len(state.messages) == len(history) + 1
+        assert state.messages[-1].text == "难受"
+
     def test_merge_tick_scroll_no_new_messages(self, store):
         """用户向上滚动，tick 显示历史中间段，不应产生新消息"""
         # 构建历史：10 条消息
