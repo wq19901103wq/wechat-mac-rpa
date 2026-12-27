@@ -1,5 +1,6 @@
 """Persistent stdio bridge to the configured DH checkout."""
 
+from collections import Counter
 import json
 import logging
 import os
@@ -16,7 +17,11 @@ from . import pipeline_log
 
 
 _logger = logging.getLogger(__name__)
+_health = logging.getLogger("src.runtime.retrieval")
 _LIMIT = 16 * 1024 * 1024
+_RETRIEVAL_SOURCES = ("web", "history", "self", "wiki", "browse")
+_LOCAL_SOURCES = ("history", "self", "wiki")
+_CITED = {"history", "web", "self", "wiki", "chat", "base", "none"}
 
 
 class WorkerRequestError(RuntimeError):
@@ -66,13 +71,20 @@ class WorkerRuntime:
             if ready.get("type") != "ready" or ready.get("protocol") != 1:
                 raise RuntimeError("DH worker 初始化协议不符")
             self.binding = ready["binding"]
+            self._retrieval_rounds: Counter[tuple[str, str]] = Counter()
             self.source = ready["source"]
             self.client_identity = ready["client_identity"]
             self.clients = {key: _RemoteClient(self, key, model)
                 for key, model in ready["models"].items()}
-            _logger.info("DH worker ready pid=%s source=%s data=%s sent_replies=%s online_lookup=%s",
+            reply_pipeline = self.binding.get("reply_pipeline")
+            provider = reply_pipeline.get("retrieval_provider") if isinstance(reply_pipeline, dict) else None
+            provider = provider if provider == "kimi-code-v1" else "undeclared"
+            _logger.info("DH worker ready pid=%s source=%s data=%s sent_replies=%s "
+                         "bound=%s retrieval_backend=%s legacy_lookup=%s",
                          self._process.pid, self.source, self.binding.get("data"), self.binding.get("sent_replies"),
-                         bool(self.binding.get("online_lookup")))
+                         isinstance(reply_pipeline, dict), provider, bool(self.binding.get("online_lookup")))
+            if isinstance(reply_pipeline, dict) and provider == "undeclared":
+                _health.warning("DH retrieval backend undeclared in bound pipeline, check web configuration")
         except BaseException:
             self.close()
             raise
@@ -149,7 +161,61 @@ class WorkerRuntime:
         options = {}
         if request["input"].get("kind") == "observed":
             options["draft_deadline"] = time.monotonic() + self.timeout
-        return self.call("draft", request=request, review=review, **options)
+        result = self.call("draft", request=request, review=review, **options)
+        self._log_retrieval(result, request["input"].get("chat_type"))
+        return result
+
+    def _log_retrieval(self, result, chat_type=None):
+        kind = chat_type if chat_type in ("group", "private") else "unknown"
+        pipeline = result.get("pipeline") if isinstance(result, dict) else None
+        retrieval = pipeline.get("retrieval") if isinstance(pipeline, dict) else None
+        if not isinstance(retrieval, dict):
+            binding = self.binding.get("reply_pipeline")
+            if (isinstance(binding, dict) and binding.get("retrieval_provider") == "kimi-code-v1"
+                    and not (isinstance(pipeline, dict) and pipeline.get("stage") == "base")):
+                _health.warning("DH retrieval telemetry missing")
+            return
+        raw_sources = retrieval.get("sources")
+        if not isinstance(raw_sources, dict):
+            _health.warning("DH retrieval source counters missing")
+            return
+        sources = {}
+        for name in _RETRIEVAL_SOURCES:
+            raw = raw_sources.get(name, {})
+            metrics = ("calls", "hits", "errors", "skipped", "to_writer")
+            if not isinstance(raw, dict) or any(type(raw.get(k)) is not int or raw[k] < 0 for k in metrics):
+                _health.warning("DH retrieval invalid counters source=%s kind=%s", name, kind)
+                return
+            sources[name] = {key: raw[key] for key in metrics}
+        writer_called = retrieval.get("writer_called") is True
+        cited_value = retrieval.get("cited")
+        cited = cited_value if isinstance(cited_value, str) and cited_value in _CITED else "none"
+        _logger.info("DH retrieval kind=%s cited=%s writer_called=%s sources=%s", kind, cited, writer_called, sources)
+        if retrieval.get("filter_error") is True:
+            _health.warning("DH retrieval web filter failed")
+        if pipeline.get("budget_hit") or pipeline.get("failed_stage"):
+            _health.warning("DH retrieval pipeline interrupted writer_called=%s", writer_called)
+        for name, counts in sources.items():
+            if counts["errors"]:
+                _health.warning("DH retrieval source error source=%s errors=%d kind=%s", name, counts["errors"], kind)
+
+        def streak(metric, failed, limit, message):
+            key = (kind, metric)
+            rounds = self._retrieval_rounds
+            rounds[key] = rounds[key] + 1 if failed else 0
+            if rounds[key] == limit:
+                _health.warning("DH retrieval %s kind=%s", message, kind)
+
+        web = sources["web"]
+        if web["calls"] or writer_called:
+            streak("not_planned", not web["calls"], 10, "no web queries in 10 drafting rounds")
+        if web["calls"] > web["skipped"] and not web["errors"]:
+            streak("empty", not web["hits"], 3, "web empty for 3 effective rounds")
+        if writer_called and web["hits"]:
+            streak("web", not web["to_writer"], 5, "web hits not passed to writer for 5 rounds")
+        if writer_called and any(sources[name]["hits"] for name in _LOCAL_SOURCES):
+            streak("local", not any(sources[name]["to_writer"] for name in _LOCAL_SOURCES), 5,
+                   "local hits not passed to writer for 5 rounds")
 
     def review(self, client, *, review_started=None, **review):
         timeout = min(self.timeout, REVIEW_TIMEOUT_SECONDS)
