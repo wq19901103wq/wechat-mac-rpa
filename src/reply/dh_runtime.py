@@ -1,5 +1,6 @@
 """Persistent stdio bridge to the configured DH checkout."""
 
+from collections import Counter
 import json
 import logging
 import os
@@ -70,9 +71,7 @@ class WorkerRuntime:
             if ready.get("type") != "ready" or ready.get("protocol") != 1:
                 raise RuntimeError("DH worker 初始化协议不符")
             self.binding = ready["binding"]
-            self._empty_web_rounds = 0
-            self._missing_local_rounds = 0
-            self._missing_web_rounds = 0
+            self._retrieval_rounds: Counter[tuple[str, str]] = Counter()
             self.source = ready["source"]
             self.client_identity = ready["client_identity"]
             self.clients = {key: _RemoteClient(self, key, model)
@@ -163,14 +162,15 @@ class WorkerRuntime:
         if request["input"].get("kind") == "observed":
             options["draft_deadline"] = time.monotonic() + self.timeout
         result = self.call("draft", request=request, review=review, **options)
-        self._log_retrieval(result)
+        self._log_retrieval(result, request["input"].get("chat_type"))
         return result
 
     @staticmethod
     def _count(value):
         return value if type(value) is int and value >= 0 else 0
 
-    def _log_retrieval(self, result):
+    def _log_retrieval(self, result, chat_type=None):
+        kind = chat_type if chat_type in ("group", "private") else "unknown"
         pipeline = result.get("pipeline") if isinstance(result, dict) else None
         retrieval = pipeline.get("retrieval") if isinstance(pipeline, dict) else None
         if not isinstance(retrieval, dict):
@@ -192,31 +192,32 @@ class WorkerRuntime:
         writer_called = retrieval.get("writer_called") is True
         cited_value = retrieval.get("cited")
         cited = cited_value if isinstance(cited_value, str) and cited_value in _CITED else "none"
-        _logger.info("DH retrieval cited=%s writer_called=%s sources=%s", cited, writer_called, sources)
+        _logger.info("DH retrieval kind=%s cited=%s writer_called=%s sources=%s", kind, cited, writer_called, sources)
         if retrieval.get("filter_error") is True:
             _health.warning("DH retrieval web filter failed")
         if pipeline.get("budget_hit") or pipeline.get("failed_stage"):
             _health.warning("DH retrieval pipeline interrupted writer_called=%s", writer_called)
         for name, counts in sources.items():
             if counts["errors"]:
-                _health.warning("DH retrieval source error source=%s errors=%d", name, counts["errors"])
+                _health.warning("DH retrieval source error source=%s errors=%d kind=%s", name, counts["errors"], kind)
+
+        def streak(metric, failed, limit, message):
+            key = (kind, metric)
+            rounds = self._retrieval_rounds
+            rounds[key] = rounds[key] + 1 if failed else 0
+            if rounds[key] == limit:
+                _health.warning("DH retrieval %s kind=%s", message, kind)
 
         web = sources["web"]
-        if web["calls"] > web["skipped"] and web["errors"] == 0:
-            self._empty_web_rounds = self._empty_web_rounds + 1 if web["hits"] == 0 else 0
-            if self._empty_web_rounds == 3:
-                _health.warning("DH retrieval web empty for 3 effective rounds")
+        if web["calls"] or writer_called:
+            streak("not_planned", not web["calls"], 10, "no web queries in 10 drafting rounds")
+        if web["calls"] > web["skipped"] and not web["errors"]:
+            streak("empty", not web["hits"], 3, "web empty for 3 effective rounds")
         if writer_called and web["hits"]:
-            self._missing_web_rounds = self._missing_web_rounds + 1 if not web["to_writer"] else 0
-            if self._missing_web_rounds == 5:
-                _health.warning("DH retrieval web hits not passed to writer for 5 rounds")
-
-        local_hits = sum(sources[name]["hits"] for name in _LOCAL_SOURCES)
-        local_to_writer = sum(sources[name]["to_writer"] for name in _LOCAL_SOURCES)
-        if writer_called and local_hits:
-            self._missing_local_rounds = self._missing_local_rounds + 1 if local_to_writer == 0 else 0
-            if self._missing_local_rounds == 5:
-                _health.warning("DH retrieval local hits not passed to writer for 5 rounds")
+            streak("web", not web["to_writer"], 5, "web hits not passed to writer for 5 rounds")
+        if writer_called and any(sources[name]["hits"] for name in _LOCAL_SOURCES):
+            streak("local", not any(sources[name]["to_writer"] for name in _LOCAL_SOURCES), 5,
+                   "local hits not passed to writer for 5 rounds")
 
     def review(self, client, *, review_started=None, **review):
         timeout = min(self.timeout, REVIEW_TIMEOUT_SECONDS)

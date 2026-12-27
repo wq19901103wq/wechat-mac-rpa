@@ -1,5 +1,6 @@
 """Synthetic tests for privacy-safe DH retrieval health logging (stdlib unittest)."""
 
+from collections import Counter
 import logging
 import unittest
 from unittest.mock import Mock
@@ -20,9 +21,7 @@ def response(*, web=None, history=None, writer=True, cited="history"):
 class RetrievalHealthTests(unittest.TestCase):
     def setUp(self):
         self.runtime = WorkerRuntime.__new__(WorkerRuntime)
-        self.runtime._empty_web_rounds = 0
-        self.runtime._missing_local_rounds = 0
-        self.runtime._missing_web_rounds = 0
+        self.runtime._retrieval_rounds = Counter()
         self.runtime.binding = {"reply_pipeline": {"retrieval_provider": "kimi-code-v1"}}
         self.records = []
 
@@ -40,7 +39,7 @@ class RetrievalHealthTests(unittest.TestCase):
         skipped = {"calls": 1, "hits": 0, "errors": 0, "skipped": 1}
         empty = {"calls": 1, "hits": 0, "errors": 0, "skipped": 0}
         self.runtime._log_retrieval(response(web=skipped))
-        self.assertEqual(self.runtime._empty_web_rounds, 0)
+        self.assertEqual(self.runtime._retrieval_rounds["unknown", "empty"], 0)
         self.runtime._log_retrieval(response(web=empty))
         self.runtime._log_retrieval(response(web=empty))
         self.runtime._log_retrieval(response(web={"calls": 1, "hits": 1}))
@@ -49,18 +48,18 @@ class RetrievalHealthTests(unittest.TestCase):
         self.runtime._log_retrieval(response(web=empty))
         self.runtime._log_retrieval(response(web=empty))
         warnings = [msg for level, msg in self.records if level >= logging.WARNING]
-        self.assertEqual(warnings, ["DH retrieval web empty for 3 effective rounds"])
+        self.assertEqual(warnings, ["DH retrieval web empty for 3 effective rounds kind=unknown"])
 
     def test_local_missing_writer_alert_and_recovery(self):
         hit = {"calls": 1, "hits": 1, "to_writer": 0}
         given = {"calls": 1, "hits": 1, "to_writer": 1}
         for _ in range(4):
             self.runtime._log_retrieval(response(history=hit))
-        self.runtime._log_retrieval(response(history=given))
+        self.runtime._log_retrieval(response(history=given, web={"calls": 1, "hits": 1, "to_writer": 1}))
         for _ in range(5):
             self.runtime._log_retrieval(response(history=hit))
         warnings = [msg for level, msg in self.records if level >= logging.WARNING]
-        self.assertEqual(warnings, ["DH retrieval local hits not passed to writer for 5 rounds"])
+        self.assertEqual(warnings, ["DH retrieval local hits not passed to writer for 5 rounds kind=unknown"])
 
     def test_errors_warn_immediately_and_logs_only_whitelisted_values(self):
         self.runtime._log_retrieval(response(web={"calls": 1, "errors": 1, "error": "private secret"},
@@ -70,10 +69,11 @@ class RetrievalHealthTests(unittest.TestCase):
         self.assertNotIn("private secret", " ".join(msg for _, msg in self.records))
 
     def test_base_silence_is_not_an_effective_round(self):
-        self.runtime._empty_web_rounds = 2
-        self.runtime._missing_local_rounds = 4
+        self.runtime._retrieval_rounds["unknown", "empty"] = 2
+        self.runtime._retrieval_rounds["unknown", "local"] = 4
         self.runtime._log_retrieval({"pipeline": {"stage": "base"}})
-        self.assertEqual((self.runtime._empty_web_rounds, self.runtime._missing_local_rounds), (2, 4))
+        self.assertEqual(self.runtime._retrieval_rounds["unknown", "empty"], 2)
+        self.assertEqual(self.runtime._retrieval_rounds["unknown", "local"], 4)
         self.assertEqual(self.records, [])
 
     def test_filter_failure_and_missing_telemetry(self):
@@ -84,8 +84,15 @@ class RetrievalHealthTests(unittest.TestCase):
         self.runtime._log_retrieval(hit)
         self.runtime._log_retrieval({"pipeline": {"stage": "information"}})
         self.assertEqual([msg for _, msg in self.records], [
-            "DH retrieval web hits not passed to writer for 5 rounds",
+            "DH retrieval web hits not passed to writer for 5 rounds kind=unknown",
             "DH retrieval web filter failed", "DH retrieval telemetry missing"])
+
+    def test_group_hits_do_not_hide_private_search_disabled(self):
+        for _ in range(10):
+            self.runtime._log_retrieval(response(web={"calls": 1, "hits": 1, "to_writer": 1}), "group")
+            self.runtime._log_retrieval(response(), "private")
+        self.assertEqual([msg for _, msg in self.records],
+                         ["DH retrieval no web queries in 10 drafting rounds kind=private"])
 
     def test_draft_observes_success_without_changing_return(self):
         result = response(web={"calls": 1, "hits": 1})
