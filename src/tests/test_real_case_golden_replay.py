@@ -3,9 +3,10 @@
 Strict sequence replay per case + exact prompt comparison so divergences can be
 attributed to prompt/input drift vs code logic changes on identical prompts.
 Web/browse results are replayed from recorded FIFO batches (queries/URLs not re-compared)
-and pointwise scores from per-case draft-tuple lookup (call order not re-compared); native
-tool calls are rejected. Failure messages never print raw prompt/reply text; private debug
-records stay in 0o600 files under pytest's private tmp_path.
+and pointwise scores from per-case draft-tuple lookup (call order not re-compared);
+native tool calls are counted and fail strict checks. Failure messages never print
+raw prompt/reply text, and every assert only evaluates precomputed scalars (booleans,
+ints, non-private strings) so pytest assertion introspection cannot expand reply containers.
 Zero private data lives in this file; skips on GitHub CI or when fixtures are absent.
 """
 import json
@@ -54,7 +55,9 @@ def _write_report():
 def _search_stub(q, timeout=None):
     _sync_token()
     if STATE['web']:
-        return STATE['web'].pop(0)
+        out = STATE['web'].pop(0)
+        _write_report()
+        return out
     if STATE['reports']:
         STATE['reports'][-1]['extra_web'] += 1
         _write_report()
@@ -64,7 +67,9 @@ def _search_stub(q, timeout=None):
 def _browse_stub(url, timeout=None):
     _sync_token()
     if STATE['browse']:
-        return STATE['browse'].pop(0)
+        out = STATE['browse'].pop(0)
+        _write_report()
+        return out
     if STATE['reports']:
         STATE['reports'][-1]['extra_browse'] += 1
         _write_report()
@@ -99,7 +104,7 @@ def _chat_stub(self, turns, json_mode=False, **kwargs):
     if native:
         cur['native_tools'] += 1
     sys_raw = "\n".join(m.get('content', '') for m in turns if m.get('role') == 'system')
-    # Mirror ChatClient.chat (anthropic branch) so removing json_mode=True at a call site breaks prompt match.
+    # Mirror ChatClient.chat (anthropic branch): append JSON instruction only when json_mode and not native.
     sys_now = (sys_raw + "\n只输出合法 JSON，不要输出任何其他文字。").strip() if (json_mode and not native) else sys_raw
     non_sys = [dict(role=m.get('role'), content=m.get('content')) for m in turns if m.get('role') != 'system']
     if ptr < len(seq):
@@ -108,10 +113,10 @@ def _chat_stub(self, turns, json_mode=False, **kwargs):
             a_u = str(item['messages'][-1].get('content', '')) if item['messages'] else ''
             b_u = str(non_sys[-1].get('content', '')) if non_sys else ''
             pos = next((k for k in range(min(len(a_u), len(b_u))) if a_u[k] != b_u[k]), min(len(a_u), len(b_u)))
-            cur['prompt_diffs'].append(dict(step=ptr, sys_equal=item['system'] == sys_now,
-                                           msg_equal=list(item['messages']) == non_sys, first_diff_pos=pos,
-                                           rec_sys_sha=hashlib.sha256(item['system'].encode()).hexdigest()[:12],
-                                           got_sys_sha=hashlib.sha256(sys_now.encode()).hexdigest()[:12]))
+            cur['prompt_diffs'].append(dict(
+                step=ptr, sys_equal=item['system'] == sys_now, msg_equal=list(item['messages']) == non_sys,
+                first_diff_pos=pos, rec_sys_sha=hashlib.sha256(item['system'].encode()).hexdigest()[:12],
+                got_sys_sha=hashlib.sha256(sys_now.encode()).hexdigest()[:12]))
         STATE['ptr'] += 1
         _write_report()
         return item['response']
@@ -185,11 +190,6 @@ def _worktree():
     return Path(os.environ.get('GOLDEN_DH_WORKTREE') or str(Path(tempfile.gettempdir()) / 'dh-quality-v3'))
 
 
-def _chmod_private(path):
-    if path.exists():
-        path.chmod(0o600)
-
-
 @pytest.mark.skipif(bool(os.environ.get('CI')) or not _fixture_path().is_file(),
                     reason='仅本地运行：GitHub CI 或未生成本地私有黄金夹具时跳过')
 def test_frozen_golden_replay_through_real_worker_matches_recorded(tmp_path):
@@ -254,7 +254,8 @@ def test_frozen_golden_replay_through_real_worker_matches_recorded(tmp_path):
     cases_seen = []
     try:
         with DigitalHumanDraftClient(**cfg) as client:
-            assert client.binding['generator'] == data['candidate']
+            binding_ok = client.binding['generator'] == data['candidate']
+            assert binding_ok
             worker_proc = client._runtime._process
             for case in data['cases']:
                 n = case['n']
@@ -264,13 +265,14 @@ def test_frozen_golden_replay_through_real_worker_matches_recorded(tmp_path):
                     if case['expect_error']:
                         with pytest.raises(WorkerRequestError) as exc_info:
                             client.draft(case['input'], keep_worker_on_request_error=True)
-                        assert exc_info.value.remote_type == 'DraftRejected', (
-                            f'case {n} expected remote DraftRejected, got {exc_info.value.remote_type}: {exc_info.value}'
-                        )
-                        assert worker_proc.poll() is None, f'case {n} worker crashed instead of returning DraftRejected'
+                        remote_type = exc_info.value.remote_type
+                        assert remote_type == 'DraftRejected'
+                        worker_alive = worker_proc.poll() is None
+                        assert worker_alive, f'case {n} worker crashed'
                         continue
                     resp = client.draft(case['input'], keep_worker_on_request_error=True)
-                    assert resp.get('sent') is False and resp.get('draft_only') is True, f'case {n} not draft-only'
+                    draft_only_ok = resp.get('sent') is False and resp.get('draft_only') is True
+                    assert draft_only_ok, f'case {n} not draft-only'
                     exp = case['expected']
                     got = dict(replies=resp.get('replies'), decision=resp['pipeline'].get('decision'),
                                stage=resp['pipeline'].get('stage'), score=resp['pipeline'].get('score'))
@@ -283,19 +285,20 @@ def test_frozen_golden_replay_through_real_worker_matches_recorded(tmp_path):
                                       and abs(got['score'] - want['score']) < 1e-6))
                     if not (same_text and same_score):
                         mismatches.append(dict(n=n, got=got, want=want))
-            assert worker_proc.poll() is None
+            all_workers_alive = worker_proc.poll() is None
+            assert all_workers_alive
     except Exception:
-        if log_file.exists():
-            print('WORKER LOG TAIL:\n', log_file.read_text(encoding='utf-8', errors='replace')[-2000:])
+        print(f'Worker private log file path (contents not printed): {log_file}')
         raise
     finally:
         _sp.Popen = orig_popen
 
     expected_ns = [c['n'] for c in data['cases']]
-    assert expected_ns == list(range(1, 14)) and cases_seen == expected_ns
-    assert [c['n'] for c in data['cases'] if c['expect_error']] == [12]
-    assert report_file.is_file() and report_file.stat().st_size > 0, 'worker sequence report missing or empty'
-    _chmod_private(report_file)
+    ns_ok = expected_ns == list(range(1, 14)) and cases_seen == expected_ns
+    err_ns_ok = [c['n'] for c in data['cases'] if c['expect_error']] == [12]
+    rep_exists_ok = report_file.is_file() and report_file.stat().st_size > 0
+    assert ns_ok and err_ns_ok and rep_exists_ok, 'golden case/report coverage invariant failed'
+
     reports = json.loads(report_file.read_text(encoding='utf-8'))
     by_n = {}
     duplicate_ns = []
@@ -314,22 +317,26 @@ def test_frozen_golden_replay_through_real_worker_matches_recorded(tmp_path):
         n = case['n']
         rep = by_n.get(n)
         if rep is None:
-            seq_problems.append(dict(n=n, missing_report=True))
+            seq_problems.append(dict(n=n, problem='missing_report'))
             continue
         for field in ('prompt_diffs', 'extra_calls', 'score_misses'):
             if rep.get(field) != []:
-                seq_problems.append(dict(n=n, field=field, items=rep[field][:3]))
+                cnt = len(rep[field]) if isinstance(rep[field], list) else -1
+                seq_problems.append(dict(n=n, problem=field, count=cnt))
+        for field in ('extra_web', 'extra_browse', 'native_tools', 'unconsumed_web', 'unconsumed_browse'):
+            if rep.get(field) != 0:
+                seq_problems.append(dict(n=n, problem=field, count=rep.get(field)))
         if rep.get('consumed') != len(case['seq']) or rep.get('expected_calls') != len(case['seq']):
-            seq_problems.append(dict(n=n, consumed=rep.get('consumed'), want=len(case['seq'])))
-        if rep.get('extra_web') or rep.get('extra_browse'):
-            seq_problems.append(dict(n=n, extra_web=rep.get('extra_web'), extra_browse=rep.get('extra_browse')))
+            seq_problems.append(dict(n=n, problem='consumed_calls', count=rep.get('consumed'),
+                                    want=len(case['seq'])))
 
-    assert not duplicate_ns and set(by_n) == set(expected_ns) and len(reports) == len(expected_ns), (
-        f'worker case coverage mismatch: expected {expected_ns}, got {[r.get("n") for r in reports]}'
-    )
-    assert not mismatches and not seq_problems, (
-        f"黄金回放差异：结果不一致 {len(mismatches)}/{len(data['cases'])}, 序列/提示词问题 {len(seq_problems)}\n"
-        f"结果差异: {json.dumps(mismatches[:4], ensure_ascii=False)}\n"
-        f"序列/提示词问题: {json.dumps(seq_problems[:6], ensure_ascii=False)}\n"
-        f"完整报告: {report_out}"
+    coverage_ok = (not duplicate_ns and set(by_n) == set(expected_ns) and len(reports) == len(expected_ns))
+    total_errors = len(mismatches) + len(seq_problems)
+    mismatch_summary = [dict(n=m['n'], got_decision=m['got']['decision'], want_decision=m['want']['decision'],
+                             got_stage=m['got']['stage'], want_stage=m['want']['stage']) for m in mismatches[:4]]
+    summary_text = json.dumps(dict(seq_problems=seq_problems[:12], decision_summary=mismatch_summary),
+                              ensure_ascii=False)
+    assert coverage_ok, f'worker case coverage mismatch: report_out={report_out}'
+    assert total_errors == 0, (
+        f'黄金回放差异（题号/计数/决策摘要，不含私聊原文）: {summary_text}；私有详情见本地 0600 文件: {report_out}'
     )
