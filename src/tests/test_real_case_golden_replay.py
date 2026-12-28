@@ -2,6 +2,10 @@
 
 Strict sequence replay per case + exact prompt comparison so divergences can be
 attributed to prompt/input drift vs code logic changes on identical prompts.
+Web/browse results are replayed from recorded FIFO batches (queries/URLs not re-compared)
+and pointwise scores from per-case draft-tuple lookup (call order not re-compared); native
+tool calls are rejected. Failure messages never print raw prompt/reply text; private debug
+records stay in 0o600 files under pytest's private tmp_path.
 Zero private data lives in this file; skips on GitHub CI or when fixtures are absent.
 """
 import json
@@ -15,6 +19,7 @@ _DEFAULT_FIXTURE = _ROOT / 'data/reply-quality-knowledge/golden-fixtures/golden_
 
 _BOOTSTRAP = r'''
 import atexit
+import hashlib
 import json
 import os
 import sys
@@ -36,6 +41,8 @@ def _write_report():
     for rep in STATE['reports']:
         if rep.get('n') == STATE['n']:
             rep['consumed'] = STATE['ptr']
+            rep['unconsumed_web'] = len(STATE['web'])
+            rep['unconsumed_browse'] = len(STATE['browse'])
     tmp = _REPORT_PATH + f'.{os.getpid()}.tmp'
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
@@ -77,7 +84,8 @@ def _sync_token():
         STATE['browse'] = list(CASE_MAP[STATE['n']].get('browse_pages', []))
         STATE['reports'].append(dict(
             n=STATE['n'], prompt_diffs=[], extra_calls=[], score_misses=[],
-            extra_web=0, extra_browse=0, review_calls=0,
+            extra_web=0, extra_browse=0, review_calls=0, native_tools=0,
+            unconsumed_web=0, unconsumed_browse=0,
             consumed=0, expected_calls=len(CASE_MAP[STATE['n']]['seq'])))
         _write_report()
 
@@ -87,26 +95,27 @@ def _chat_stub(self, turns, json_mode=False, **kwargs):
     seq = CASE_MAP[STATE['n']]['seq'] if STATE['n'] in CASE_MAP else []
     ptr = STATE['ptr']
     cur = STATE['reports'][-1]
+    native = kwargs.get('tools') is not None
+    if native:
+        cur['native_tools'] += 1
     sys_raw = "\n".join(m.get('content', '') for m in turns if m.get('role') == 'system')
-    sys_now = (sys_raw + "\n只输出合法 JSON，不要输出任何其他文字。").strip()
+    # Mirror ChatClient.chat (anthropic branch) so removing json_mode=True at a call site breaks prompt match.
+    sys_now = (sys_raw + "\n只输出合法 JSON，不要输出任何其他文字。").strip() if (json_mode and not native) else sys_raw
     non_sys = [dict(role=m.get('role'), content=m.get('content')) for m in turns if m.get('role') != 'system']
     if ptr < len(seq):
         item = seq[ptr]
         if item['system'] != sys_now or list(item['messages']) != non_sys:
-            snippet = ''
-            try:
-                a_u = item['messages'][-1].get('content', '') if item['messages'] else ''
-                b_u = non_sys[-1].get('content', '') if non_sys else ''
-                pos = next((k for k in range(min(len(a_u), len(b_u))) if a_u[k] != b_u[k]), min(len(a_u), len(b_u)))
-                snippet = 'REC: ' + a_u[max(0, pos-80):pos+160] + '  ||  GOT: ' + b_u[max(0, pos-80):pos+160]
-            except Exception as e:
-                snippet = 'snippet err ' + str(e)
+            a_u = str(item['messages'][-1].get('content', '')) if item['messages'] else ''
+            b_u = str(non_sys[-1].get('content', '')) if non_sys else ''
+            pos = next((k for k in range(min(len(a_u), len(b_u))) if a_u[k] != b_u[k]), min(len(a_u), len(b_u)))
             cur['prompt_diffs'].append(dict(step=ptr, sys_equal=item['system'] == sys_now,
-                                           msg_equal=list(item['messages']) == non_sys, diff_snippet=snippet))
+                                           msg_equal=list(item['messages']) == non_sys, first_diff_pos=pos,
+                                           rec_sys_sha=hashlib.sha256(item['system'].encode()).hexdigest()[:12],
+                                           got_sys_sha=hashlib.sha256(sys_now.encode()).hexdigest()[:12]))
         STATE['ptr'] += 1
         _write_report()
         return item['response']
-    cur['extra_calls'].append(sys_now[:80])
+    cur['extra_calls'].append(len(cur['extra_calls']) + 1)
     _write_report()
     raise AssertionError('unexpected extra LLM call beyond recorded sequence')
 
@@ -118,7 +127,7 @@ def _review_stub(self, online_input, replies, *, trace=None, timeout=None):
     key = json.dumps(list(replies), ensure_ascii=False)
     scores = CASE_MAP[STATE['n']]['pointwise_scores']
     if key not in scores:
-        cur['score_misses'].append(key)
+        cur['score_misses'].append(hashlib.sha256(key.encode()).hexdigest()[:12])
         _write_report()
         raise AssertionError('unrecorded pointwise draft tuple for this case')
     s = scores[key]
