@@ -112,6 +112,15 @@ class RetrievalHealthTests(unittest.TestCase):
         self.assertIn("origin=external stage=revision cause=access_denied http=403", messages[2])
         self.assertNotIn("secret", "".join(messages))
 
+    def test_revision_evidence_issues_keep_their_cause(self):
+        result = response()
+        causes = ("quote_outside_excerpt", "unverified_evidence")
+        result["pipeline"]["retrieval"]["issues"] = [
+            dict(origin="internal", stage="revision", cause=cause) for cause in causes]
+        self.runtime._log_retrieval(result)
+        for cause in causes:
+            self.assertTrue(any("cause=" + cause in line for _, line in self.records))
+
     def test_failed_request_without_pipeline_still_warns_and_raises(self):
         self.runtime.call = Mock(side_effect=WorkerRequestError("LLMError"))
         with self.assertRaises(WorkerRequestError):

@@ -23,7 +23,8 @@ _RETRIEVAL_SOURCES = ("web", "history", "self", "wiki", "browse")
 _LOCAL_SOURCES = ("history", "self", "wiki")
 _RETRIEVAL_STAGES = ("focus", "lookup", "investigate", "filter", "brief", "examples", "preserve",
                      "page", "follow", "revision", "local_lookup", "web_search", "browse_url", "score")
-_ISSUE_CAUSES = ("timeout", "connection", "http", "access_denied", "invalid_response", "invalid_action", "missing_reason", "unavailable",
+_ISSUE_CAUSES = ("timeout", "connection", "http", "access_denied", "invalid_response", "quote_outside_excerpt",
+                 "unverified_evidence", "invalid_action", "missing_reason", "unavailable",
                  "budget", "invalid_query", "ineligible", "no_passages", "empty", "model", "score_missing")
 _CITED = {"history", "web", "self", "wiki", "chat", "base", "none"}
 
