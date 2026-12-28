@@ -17,6 +17,8 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_FIXTURE = _ROOT / 'data/reply-quality-knowledge/golden-fixtures/golden_g0339.json'
+# Verified deterministic pointwise call counts per case across repeated frozen g-0339 runs.
+EXPECTED_REVIEWS = {1: 4, 2: 4, 3: 4, 4: 4, 5: 5, 6: 0, 7: 4, 8: 1, 9: 5, 10: 2, 11: 3, 12: 2, 13: 1}
 
 _BOOTSTRAP = r'''
 import atexit
@@ -308,8 +310,9 @@ def test_frozen_golden_replay_through_real_worker_matches_recorded(tmp_path):
         by_n[r['n']] = r
 
     report_out = tmp_path / 'golden_seq_report.json'
-    report_out.write_text(
-        json.dumps(dict(mismatches=mismatches, reports=reports), ensure_ascii=False, indent=2), encoding='utf-8')
+    _rfd = os.open(str(report_out), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(_rfd, 'w', encoding='utf-8') as _rf:
+        json.dump(dict(mismatches=mismatches, reports=reports), _rf, ensure_ascii=False, indent=2)
     report_out.chmod(0o600)
 
     seq_problems = []
@@ -326,6 +329,8 @@ def test_frozen_golden_replay_through_real_worker_matches_recorded(tmp_path):
         for field in ('extra_web', 'extra_browse', 'native_tools', 'unconsumed_web', 'unconsumed_browse'):
             if rep.get(field) != 0:
                 seq_problems.append(dict(n=n, problem=field, count=rep.get(field)))
+        if rep.get('review_calls') != EXPECTED_REVIEWS.get(n):
+            seq_problems.append(dict(n=n, problem='review_calls', count=rep.get('review_calls')))
         if rep.get('consumed') != len(case['seq']) or rep.get('expected_calls') != len(case['seq']):
             seq_problems.append(dict(n=n, problem='consumed_calls', count=rep.get('consumed'),
                                     want=len(case['seq'])))
