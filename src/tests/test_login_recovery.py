@@ -311,3 +311,56 @@ class TestWeChatLoginHandler:
         result = handler.handle()
 
         assert result.status == LoginRecoveryStatus.NO_LOGIN_BUTTON
+
+
+def test_login_handles_retina_and_spaced_button():
+    automation = MockSystemAutomation()
+    handler = WeChatLoginHandler(automation=automation)
+    window = Rect(500, 200, 300, 400)
+    entry = OCRTextElement(text="进 入 微 信", bbox=Rect(240, 560, 120, 40),
+                           center=Point(300, 580), confidence=.98)
+    handler.ocr = Mock(image_width=600, image_height=800)
+    handler.ocr.recognize.return_value = [entry]
+    with patch.object(handler, "_find_window", side_effect=[window, Rect(10, 20, 1600, 1100)]), \
+            patch("src.action.login_recovery.time.sleep"):
+        assert handler.handle().status == LoginRecoveryStatus.SUCCESS
+    script, = next(args for name, args, _ in automation.calls if name == "run_applescript")
+    assert "{650, 490}" in script
+
+
+def test_login_does_not_click_a_sentence_containing_login():
+    handler = WeChatLoginHandler()
+    element = OCRTextElement(text="请扫码登录", bbox=Rect(0, 0, 30, 10),
+                             center=Point(15, 5), confidence=.95)
+    assert handler._detect_login_button([element]) is None
+
+
+def test_login_native_ocr_fallback(tmp_path):
+    automation = MockSystemAutomation()
+    capture = tmp_path / "login.png"
+    from PIL import Image
+    Image.new('RGB', (600, 800)).save(capture)
+    handler = WeChatLoginHandler(automation=automation, capture_output=str(capture))
+    handler.ocr = Mock(image_width=600, image_height=800)
+    handler.ocr.recognize.return_value = []
+    window = Rect(500, 200, 300, 400)
+    with patch.object(handler, "_find_window", side_effect=[window, Rect(10, 20, 1600, 1100)]), \
+            patch("src.action.login_recovery.time.sleep"), \
+            patch("subprocess.run", return_value=Mock(stdout='[["进入微信",0.4,0.25,0.2,0.05,0.98]]')):
+        assert handler.handle().status == LoginRecoveryStatus.SUCCESS
+    script, = next(args for name, args, _ in automation.calls if name == "run_applescript")
+    assert "{650, 490}" in script
+
+
+def test_login_recovers_when_primary_ocr_raises(tmp_path):
+    from PIL import Image
+    path = tmp_path / 'login.png'
+    Image.new('RGB', (600, 800)).save(path)
+    handler = WeChatLoginHandler(login_keywords=['Log in'], automation=MockSystemAutomation())
+    handler.ocr = Mock(image_width=0, image_height=0)
+    handler.ocr.recognize.side_effect = RuntimeError('unavailable')
+    with patch('subprocess.run', return_value=Mock(stdout='[["Log in",0.4,0.25,0.2,0.05,0.98]]')):
+        elements = handler._recognize(str(path))
+    assert handler._detect_login_button(elements) == Rect(240, 560, 120, 40)
+    assert handler._click_login_button(Rect(500, 200, 300, 400), elements[0].bbox)
+    assert '{650, 490}' in handler.automation.calls[0][1][0]

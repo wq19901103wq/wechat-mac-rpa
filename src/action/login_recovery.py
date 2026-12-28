@@ -5,18 +5,22 @@
 尝试自动点击登录按钮；若仍无法恢复，则提示用户扫码。
 """
 
+import json
 import logging
 import os
+import subprocess  # nosec B404
 import tempfile
 import time
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import List, Optional
 
 import Quartz
+from PIL import Image
 
 from src.action.system_automation import MacOSSystemAutomation, SystemAutomation
-from src.models.base import OCRTextElement, Rect
+from src.models.base import OCRTextElement, Point, Rect
 from src.ocr.vision_ocr import VisionOCREngine
 from src.perception.smart_pipeline import SmartPerceptionPipeline
 
@@ -51,7 +55,9 @@ class WeChatLoginHandler:
         if capture_output is None:
             capture_output = os.path.join(tempfile.gettempdir(), "wechat_login_capture.png")
         self.capture_output = capture_output
-        self.login_keywords = login_keywords or ["登录", "进入微信", "确认登录"]
+        keywords = login_keywords or ["登录", "进入微信", "确认登录"]
+        self.login_keywords = {"".join(word.split()) for word in keywords if word.strip()}
+        self._image_size: tuple[int, int] | None = None
         self.min_effective_width = min_effective_width
         self.min_effective_height = min_effective_height
         self.automation = automation or MacOSSystemAutomation()
@@ -92,19 +98,46 @@ class WeChatLoginHandler:
             raise RuntimeError(f"截图失败: {err}")
         return self.capture_output
 
+    def _recognize(self, image_path: str) -> List[OCRTextElement]:
+        self._image_size = None
+        try:
+            elements = self.ocr.recognize(image_path)
+        except (OSError, RuntimeError, ValueError) as exc:
+            _logger.warning("微信登录 OCR 失败: %s", type(exc).__name__)
+            elements = []
+        if elements or not Path(image_path).is_file():
+            return elements
+        # Vision can return CRImageReaderError under Rosetta even on a valid screenshot.
+        _logger.warning("微信登录 OCR 未返回文字，尝试系统原生 Vision")
+        try:
+            with Image.open(image_path) as image:
+                width, height = self._image_size = image.size
+            result = subprocess.run(  # nosec B603 - fixed native binary and script, no shell
+                ["/usr/bin/arch", "-arm64", "-x86_64", "/usr/bin/swift",
+                 str(Path(__file__).with_name("login_ocr.swift")), image_path],
+                check=True, capture_output=True, timeout=30,
+            )
+            for text, x, y, w, h, confidence in json.loads(result.stdout):
+                box = Rect(round(x * width), round((1 - y - h) * height), round(w * width), round(h * height))
+                center = Point(box.x + box.width // 2, box.y + box.height // 2)
+                elements.append(OCRTextElement(text=text, bbox=box, center=center, confidence=confidence))
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+            _logger.warning("系统原生 Vision 不可用: %s", type(exc).__name__)
+            return []
+        return elements
+
     def _detect_login_button(self, elements: List[OCRTextElement]) -> Optional[Rect]:
         """从 OCR 结果中查找登录按钮"""
         for elem in elements:
-            text = elem.text.strip()
-            for keyword in self.login_keywords:
-                if keyword in text:
-                    return elem.bbox
+            if "".join(elem.text.split()) in self.login_keywords:
+                return elem.bbox
         return None
 
     def _is_phone_confirm_state(self, elements: List[OCRTextElement]) -> bool:
         """判断是否已处于'等待手机确认登录'状态"""
         for elem in elements:
-            if "需在手机上完成登录" in elem.text or "请在手机上确认" in elem.text:
+            text = "".join(elem.text.split())
+            if "需在手机上完成登录" in text or "请在手机上确认" in text:
                 return True
         return False
 
@@ -116,8 +149,11 @@ class WeChatLoginHandler:
         因此此函数仅做最佳-effort 尝试，不保证一定成功。
         """
         try:
-            center_x = window_rect.x + btn_rect.x + btn_rect.width // 2
-            center_y = window_rect.y + btn_rect.y + btn_rect.height // 2
+            width, height = self._image_size or (self.ocr.image_width, self.ocr.image_height)
+            sx = window_rect.width / (width or window_rect.width)
+            sy = window_rect.height / (height or window_rect.height)
+            center_x = window_rect.x + round((btn_rect.x + btn_rect.width / 2) * sx)
+            center_y = window_rect.y + round((btn_rect.y + btn_rect.height / 2) * sy)
 
             # 方法 1: AppleScript 点击（需要辅助功能权限）
             script = f'''
@@ -153,7 +189,7 @@ class WeChatLoginHandler:
 
         # 截图 + OCR
         image_path = self._capture_window(window_rect)
-        elements = self.ocr.recognize(image_path)
+        elements = self._recognize(image_path)
 
         # 如果已经是等待手机确认状态，不需要再点击
         if self._is_phone_confirm_state(elements):
@@ -167,7 +203,7 @@ class WeChatLoginHandler:
         if button_rect is None:
             return LoginRecoveryResult(
                 status=LoginRecoveryStatus.NO_LOGIN_BUTTON,
-                message="未检测到登录按钮，无法自动恢复"
+                message="未检测到登录按钮，无法自动恢复" if elements else "登录截图未识别出文字，请检查 OCR 或手动登录"
             )
 
         # 点击登录按钮（最佳-effort）
@@ -189,7 +225,7 @@ class WeChatLoginHandler:
 
         # 窗口仍小，再次 OCR 判断是否已进入手机确认流程
         image_path2 = self._capture_window(new_rect or window_rect)
-        elements2 = self.ocr.recognize(image_path2)
+        elements2 = self._recognize(image_path2)
         if self._is_phone_confirm_state(elements2):
             return LoginRecoveryResult(
                 status=LoginRecoveryStatus.NEEDS_PHONE_CONFIRM,
