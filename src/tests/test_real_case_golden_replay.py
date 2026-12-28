@@ -29,36 +29,57 @@ with open(_FIXTURE_PATH, encoding='utf-8') as _f:
 CASE_MAP = {c['n']: c for c in _DATA['cases']}
 STATE = dict(token=None, n=None, ptr=0, reports=[], web=[], browse=[])
 
+
+def _write_report():
+    if not _REPORT_PATH:
+        return
+    for rep in STATE['reports']:
+        if rep.get('n') == STATE['n']:
+            rep['consumed'] = STATE['ptr']
+    tmp = _REPORT_PATH + f'.{os.getpid()}.tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        json.dump(STATE['reports'], f, ensure_ascii=False)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, _REPORT_PATH)
+
+
 def _search_stub(q, timeout=None):
+    _sync_token()
     if STATE['web']:
         return STATE['web'].pop(0)
+    if STATE['reports']:
+        STATE['reports'][-1]['extra_web'] += 1
+        _write_report()
     return []
 
+
 def _browse_stub(url, timeout=None):
+    _sync_token()
     if STATE['browse']:
         return STATE['browse'].pop(0)
+    if STATE['reports']:
+        STATE['reports'][-1]['extra_browse'] += 1
+        _write_report()
     return ''
-
-def _live():
-    with open('/tmp/golden_live_report.json', 'w', encoding='utf-8') as _f:
-        json.dump(STATE['reports'], _f, ensure_ascii=False)
-SCORES = {}
-for case in _DATA['cases']:
-    for k, v in case['pointwise_scores'].items():
-        SCORES[k] = v
 
 
 def _sync_token():
     if not _TOKEN_PATH or not os.path.exists(_TOKEN_PATH):
         return
-    tok = open(_TOKEN_PATH, encoding='utf-8').read().strip()
+    with open(_TOKEN_PATH, encoding='utf-8') as f:
+        tok = f.read().strip()
     if tok and tok != STATE['token']:
         STATE['token'] = tok
         STATE['n'] = int(tok)
         STATE['ptr'] = 0
         STATE['web'] = [list(b) for b in CASE_MAP[STATE['n']].get('web_batches', [])]
         STATE['browse'] = list(CASE_MAP[STATE['n']].get('browse_pages', []))
-        STATE['reports'].append(dict(n=STATE['n'], prompt_diffs=[], extra_calls=[]))
+        STATE['reports'].append(dict(
+            n=STATE['n'], prompt_diffs=[], extra_calls=[], score_misses=[],
+            extra_web=0, extra_browse=0, review_calls=0,
+            consumed=0, expected_calls=len(CASE_MAP[STATE['n']]['seq'])))
+        _write_report()
 
 
 def _chat_stub(self, turns, json_mode=False, **kwargs):
@@ -83,28 +104,31 @@ def _chat_stub(self, turns, json_mode=False, **kwargs):
             cur['prompt_diffs'].append(dict(step=ptr, sys_equal=item['system'] == sys_now,
                                            msg_equal=list(item['messages']) == non_sys, diff_snippet=snippet))
         STATE['ptr'] += 1
-        _live()
+        _write_report()
         return item['response']
-    cur['extra_calls'].append(sys_now[:40])
-    return '{"checks": []}' if sys_now.startswith('审阅未发送') else '{"replies": [], "keep": true}'
+    cur['extra_calls'].append(sys_now[:80])
+    _write_report()
+    raise AssertionError('unexpected extra LLM call beyond recorded sequence')
 
 
 def _review_stub(self, online_input, replies, *, trace=None, timeout=None):
+    _sync_token()
+    cur = STATE['reports'][-1]
+    cur['review_calls'] += 1
     key = json.dumps(list(replies), ensure_ascii=False)
-    s = SCORES.get(key)
-    if s is None:
-        s = 0.001
+    scores = CASE_MAP[STATE['n']]['pointwise_scores']
+    if key not in scores:
+        cur['score_misses'].append(key)
+        _write_report()
+        raise AssertionError('unrecorded pointwise draft tuple for this case')
+    s = scores[key]
     blocked = s < self.threshold
     return dict(decision='block' if blocked else 'allow', model=self.judge,
                 policy='pointwise', score=s, threshold=self.threshold,
                 seconds=0.0, parallel=False, issues=[])
 
 
-def _report():
-    if _REPORT_PATH:
-        with open(_REPORT_PATH, 'w', encoding='utf-8') as f:
-            json.dump(STATE['reports'], f, ensure_ascii=False)
-atexit.register(_report)
+atexit.register(_write_report)
 
 
 class _LoaderWrap:
@@ -152,12 +176,19 @@ def _worktree():
     return Path(os.environ.get('GOLDEN_DH_WORKTREE') or str(Path(tempfile.gettempdir()) / 'dh-quality-v3'))
 
 
+def _chmod_private(path):
+    if path.exists():
+        path.chmod(0o600)
+
+
 @pytest.mark.skipif(bool(os.environ.get('CI')) or not _fixture_path().is_file(),
                     reason='仅本地运行：GitHub CI 或未生成本地私有黄金夹具时跳过')
 def test_frozen_golden_replay_through_real_worker_matches_recorded(tmp_path):
     import subprocess as _sp
-    from src.reply.digital_human import DigitalHumanDraftClient, load_digital_human_config
+
     from src.reply import pipeline_log
+    from src.reply.dh_runtime import WorkerRequestError
+    from src.reply.digital_human import DigitalHumanDraftClient, load_digital_human_config
 
     fixture = _fixture_path()
     worktree = _worktree()
@@ -171,16 +202,23 @@ def test_frozen_golden_replay_through_real_worker_matches_recorded(tmp_path):
 
     dh_worker_path = _ROOT / 'src' / 'reply' / 'dh_worker.py'
     runner_file = tmp_path / 'golden_worker_runner.py'
-    runner_file.write_text(
-        "import runpy, sys, traceback\n"
+    runner_src = (
+        "import runpy, sys, traceback, os\n"
         f"sys.path.insert(0, {str(dh_worker_path.parent)!r})\n"
         f"sys.path.insert(0, {str(_ROOT)!r})\n"
         f"_LF = {str(log_file)!r}\n"
         "def _hook(t, v, tb):\n"
-        "    open(_LF, 'a', encoding='utf-8').write('EXC: ' + ''.join(traceback.format_exception(t, v, tb)))\n"
+        "    _fd = os.open(_LF, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)\n"
+        "    with os.fdopen(_fd, 'a', encoding='utf-8') as _f: _f.write('EXC: ' + ''.join(traceback.format_exception(t, v, tb)))\n"
         "sys.excepthook = _hook\n" + _BOOTSTRAP +
-        f"\nrunpy.run_path({str(dh_worker_path)!r}, run_name='__main__')\n",
-        encoding='utf-8')
+        f"\nrunpy.run_path({str(dh_worker_path)!r}, run_name='__main__')\n"
+    )
+    compile(runner_src, str(runner_file), 'exec')
+    runner_file.write_text(runner_src, encoding='utf-8')
+    runner_file.chmod(0o600)
+    _fd = os.open(str(token_file), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.close(_fd)
+    token_file.chmod(0o600)
 
     orig_popen = _sp.Popen
 
@@ -189,33 +227,41 @@ def test_frozen_golden_replay_through_real_worker_matches_recorded(tmp_path):
             cmd = [str(runner_file) if str(c).endswith('dh_worker.py') else str(c) for c in cmd]
             kwargs['env'] = dict(os.environ, DH_GOLDEN_FIXTURE=str(fixture),
                                  GOLDEN_REPORT_PATH=str(report_file),
-                                 GOLDEN_CASE_TOKEN_FILE=str(token_file))
+                                 GOLDEN_CASE_TOKEN_FILE=str(token_file),
+                                 PYTHONDONTWRITEBYTECODE='1')
         return orig_popen(cmd, *args, **kwargs)
 
     _sp.Popen = _patched_popen
 
     cfg = load_digital_human_config()
+    if os.environ.get('GOLDEN_DH_INSTANCES_ROOT'):
+        cfg['instances_root'] = Path(os.environ['GOLDEN_DH_INSTANCES_ROOT'])
+    if os.environ.get('GOLDEN_DH_ENV_FILE'):
+        cfg['env_file'] = Path(os.environ['GOLDEN_DH_ENV_FILE'])
     cfg['repository'] = worktree.resolve()
     cfg['generator_ref'] = data['candidate']
 
     mismatches = []
+    cases_seen = []
     try:
         with DigitalHumanDraftClient(**cfg) as client:
             assert client.binding['generator'] == data['candidate']
+            worker_proc = client._runtime._process
             for case in data['cases']:
                 n = case['n']
+                cases_seen.append(n)
                 token_file.write_text(str(n), encoding='utf-8')
                 with pipeline_log.step('golden_replay', dict(n=n), session_id='golden-test', tick_id=n):
                     if case['expect_error']:
-                        with pytest.raises(Exception):
+                        with pytest.raises(WorkerRequestError) as exc_info:
                             client.draft(case['input'], keep_worker_on_request_error=True)
+                        assert exc_info.value.remote_type == 'DraftRejected', (
+                            f'case {n} expected remote DraftRejected, got {exc_info.value.remote_type}: {exc_info.value}'
+                        )
+                        assert worker_proc.poll() is None, f'case {n} worker crashed instead of returning DraftRejected'
                         continue
-                    try:
-                        resp = client.draft(case['input'], keep_worker_on_request_error=True)
-                    except Exception as exc:
-                        mismatches.append(dict(n=n, got_error=f'{type(exc).__name__}: {exc}',
-                                              want_decision=case['expected']['pipeline'].get('decision')))
-                        continue
+                    resp = client.draft(case['input'], keep_worker_on_request_error=True)
+                    assert resp.get('sent') is False and resp.get('draft_only') is True, f'case {n} not draft-only'
                     exp = case['expected']
                     got = dict(replies=resp.get('replies'), decision=resp['pipeline'].get('decision'),
                                stage=resp['pipeline'].get('stage'), score=resp['pipeline'].get('score'))
@@ -228,6 +274,7 @@ def test_frozen_golden_replay_through_real_worker_matches_recorded(tmp_path):
                                       and abs(got['score'] - want['score']) < 1e-6))
                     if not (same_text and same_score):
                         mismatches.append(dict(n=n, got=got, want=want))
+            assert worker_proc.poll() is None
     except Exception:
         if log_file.exists():
             print('WORKER LOG TAIL:\n', log_file.read_text(encoding='utf-8', errors='replace')[-2000:])
@@ -235,14 +282,45 @@ def test_frozen_golden_replay_through_real_worker_matches_recorded(tmp_path):
     finally:
         _sp.Popen = orig_popen
 
-    reports = json.loads(report_file.read_text(encoding='utf-8')) if report_file.exists() else []
+    expected_ns = [c['n'] for c in data['cases']]
+    assert expected_ns == list(range(1, 14)) and cases_seen == expected_ns
+    assert [c['n'] for c in data['cases'] if c['expect_error']] == [12]
+    assert report_file.is_file() and report_file.stat().st_size > 0, 'worker sequence report missing or empty'
+    _chmod_private(report_file)
+    reports = json.loads(report_file.read_text(encoding='utf-8'))
+    by_n = {}
+    duplicate_ns = []
+    for r in reports:
+        if r['n'] in by_n:
+            duplicate_ns.append(r['n'])
+        by_n[r['n']] = r
+
     report_out = tmp_path / 'golden_seq_report.json'
     report_out.write_text(
         json.dumps(dict(mismatches=mismatches, reports=reports), ensure_ascii=False, indent=2), encoding='utf-8')
-    diff_cases = [r for r in reports if r.get('prompt_diffs') or r.get('extra_calls')]
-    assert not mismatches and not diff_cases, (
-        f"黄金回放差异：结果不一致 {len(mismatches)}/{len(data['cases'])}, 提示词有差异 {len(diff_cases)}/{len(data['cases'])}\n"
+    report_out.chmod(0o600)
+
+    seq_problems = []
+    for case in data['cases']:
+        n = case['n']
+        rep = by_n.get(n)
+        if rep is None:
+            seq_problems.append(dict(n=n, missing_report=True))
+            continue
+        for field in ('prompt_diffs', 'extra_calls', 'score_misses'):
+            if rep.get(field) != []:
+                seq_problems.append(dict(n=n, field=field, items=rep[field][:3]))
+        if rep.get('consumed') != len(case['seq']) or rep.get('expected_calls') != len(case['seq']):
+            seq_problems.append(dict(n=n, consumed=rep.get('consumed'), want=len(case['seq'])))
+        if rep.get('extra_web') or rep.get('extra_browse'):
+            seq_problems.append(dict(n=n, extra_web=rep.get('extra_web'), extra_browse=rep.get('extra_browse')))
+
+    assert not duplicate_ns and set(by_n) == set(expected_ns) and len(reports) == len(expected_ns), (
+        f'worker case coverage mismatch: expected {expected_ns}, got {[r.get("n") for r in reports]}'
+    )
+    assert not mismatches and not seq_problems, (
+        f"黄金回放差异：结果不一致 {len(mismatches)}/{len(data['cases'])}, 序列/提示词问题 {len(seq_problems)}\n"
         f"结果差异: {json.dumps(mismatches[:4], ensure_ascii=False)}\n"
-        f"提示词差异概况: {json.dumps(diff_cases[:6], ensure_ascii=False)}\n"
+        f"序列/提示词问题: {json.dumps(seq_problems[:6], ensure_ascii=False)}\n"
         f"完整报告: {report_out}"
     )
