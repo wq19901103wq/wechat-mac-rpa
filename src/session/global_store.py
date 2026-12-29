@@ -1,7 +1,8 @@
 """RPA reply state over the shared raw WeChat store."""
 
 import time
-from dataclasses import dataclass, field
+import unicodedata
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import List, Optional
 
@@ -21,6 +22,65 @@ class ChatState(RawChatState):
     new_self_messages: List[ChatMessage] = field(default_factory=list)
 
 
+def _sender_width_key(sender):
+    chars = []
+    for char in sender:
+        tag, _, codepoint = unicodedata.decomposition(char).partition(" ")
+        chars.append(chr(int(codepoint, 16)) if tag in ("<wide>", "<narrow>") else char)
+    return "".join(chars)
+
+
+def _group_speaker(msg):
+    return (msg.sender_type == SenderType.OTHER and bool(msg.sender)
+            and msg.sender != "自己" and not is_system_message(msg))
+
+
+def _align_group_images(state, chat_name, messages):
+    """Only correct a re-observed bubble, never rename later messages."""
+    if not state or len(messages) < 2:
+        return messages
+    history = state.messages[-len(messages):]
+    images = [m for m in messages if _group_speaker(m) and m.message_type == "image"
+              and m.image_description]
+    if not images or len(history) < 2:
+        return messages
+    previous = [m for m in history if _group_speaker(m) and m.message_type == "image"
+                and m.image_description]
+    visible = [*history, *messages]
+    if len({m.chatroom_id for m in visible if m.chatroom_id}) > 1:
+        return messages
+
+    def same_image(old, new):
+        return _match_single(old, replace(new, sender=old.sender), chat_name, True)
+
+    def reobserved(old, new):
+        if old not in previous or new not in images:
+            return False
+        if _sender_width_key(old.sender) != _sender_width_key(new.sender):
+            return False
+        if any(m.sender == old.sender for m in messages) or any(m.sender == new.sender for m in history):
+            return False
+        ids = {m.sender_wxid for m in visible if m.sender in (old.sender, new.sender) and m.sender_wxid}
+        return (len(ids) <= 1 and same_image(old, new)
+                and not any(same_image(m, new) for m in previous if m is not old)
+                and not any(same_image(old, m) for m in images if m is not new))
+
+    # Forward scroll: the history suffix must match the screen prefix in order.
+    for size in range(len(history), 1, -1):
+        aligned = []
+        for old, new in zip(history[-size:], messages):
+            if (old.sender_type == new.sender_type and old.sender == new.sender
+                    and _msg_id(chat_name, old, True) == _msg_id(chat_name, new, True)):
+                aligned.append(new)
+            elif reobserved(old, new):
+                aligned.append(replace(new, sender=old.sender))
+            else:
+                break
+        else:
+            return aligned + messages[size:]
+    return messages
+
+
 class GlobalStore(RawMessageStore):
     state_type = ChatState
 
@@ -33,6 +93,8 @@ class GlobalStore(RawMessageStore):
                          max_messages=max_messages, strict=False)
 
     def merge_tick(self, chat_name, messages, is_group=False):
+        if is_group:
+            messages = _align_group_images(self.chats.get(chat_name), chat_name, messages)
         state, new = super().merge_tick(chat_name, messages, is_group)
         state.new_self_messages = [m for m in new if m.sender_type == SenderType.SELF]
         unreplied = [m for m in state.messages if not m.replied

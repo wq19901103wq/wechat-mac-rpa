@@ -135,6 +135,119 @@ class TestGlobalStore:
         assert [msg.sender for msg in state.messages] == ['A', 'B']
         assert [msg.sender for msg in unreplied] == ['A', 'B']
 
+    @staticmethod
+    def _width_drift_images(name, sender):
+        return [
+            ChatMessage('', sender, SenderType.OTHER, name, message_type='image',
+                        image_description=description)
+            for description in ('蓝色帆船驶过波光粼粼的湖面', '橘色狐狸趴在积雪覆盖的松树下')
+        ]
+
+    @pytest.mark.parametrize('first, variant', [('纸风车？', '纸风车?'), ('纸风车?', '纸风车？')])
+    def test_group_width_drift_reuses_previous_image_sender(self, store, first, variant):
+        name = '合成测试群'
+        images = self._width_drift_images(name, first)
+        _, unread = store.merge_tick(name, images, is_group=True)
+        assert len(unread) == 2
+        for image in unread:
+            store.mark_replied(name, image, '收到')
+
+        repeated = [replace(image, sender=variant, image_description=image.image_description + '。')
+                    for image in images]
+        other = ChatMessage('集合时间改到九点', '木棉', SenderType.OTHER, name)
+        state, unread = store.merge_tick(name, [*repeated, other], is_group=True)
+        assert [(msg.sender, msg.text) for msg in unread] == [('木棉', other.text)]
+        assert [(msg.sender, msg.image_description) for msg in state.messages[:2]] == [
+            (first, image.image_description) for image in images
+        ]
+        assert len(state.messages) == 3
+        assert [msg.sender for msg in repeated] == [variant, variant]
+        store.mark_replied(name, unread[0], '收到')
+
+        first_text = ChatMessage('我已买好船票', variant, SenderType.OTHER, name)
+        second_text = replace(first_text, text='码头入口在南门')
+        state, unread = store.merge_tick(name, [other, first_text, second_text], is_group=True)
+        assert [(msg.sender, msg.text) for msg in unread] == [
+            (variant, first_text.text), (variant, second_text.text),
+        ]
+        assert len(state.messages) == 5
+
+    def test_width_drift_keeps_new_short_reply_from_namesake(self, store):
+        name, first, variant = '合成会话', '帆船！', '帆船!'
+        images = self._width_drift_images(name, first)
+        old = ChatMessage('收到', first, SenderType.OTHER, name)
+        _, unread = store.merge_tick(name, [old, *images], is_group=True)
+        for msg in unread:
+            store.mark_replied(name, msg, '已读')
+        new = [replace(m, sender=variant) for m in [*images, old]]
+        _, unread = store.merge_tick(name, new, is_group=True)
+        assert [(m.sender, m.text) for m in unread] == [(variant, '收到')]
+
+    def test_width_drift_image_with_neighbor_after_reload(self, store):
+        name, first, variant = '合成会话', '帆船！', '帆船!'
+        image = self._width_drift_images(name, first)[0]
+        anchor = ChatMessage('集合到东门', '梧桐', SenderType.OTHER, name)
+        store.merge_tick(name, [anchor, image], is_group=True)
+        store.save()
+        loaded = GlobalStore(state_file=store._state_file)
+        state, _ = loaded.merge_tick(name, [anchor, replace(image, sender=variant)], is_group=True)
+        assert [m.sender for m in state.messages] == ['梧桐', first]
+
+    def test_width_alias_ends_when_screens_stop_overlapping(self, store):
+        name, first, variant = '合成会话', '木棉！', '木棉!'
+        images = self._width_drift_images(name, first)
+        store.merge_tick(name, images, is_group=True)
+        store.merge_tick(name, [replace(m, sender=variant) for m in images], is_group=True)
+        fresh = ChatMessage('这里有新消息', variant, SenderType.OTHER, name)
+        state, _ = store.merge_tick(name, [fresh], is_group=True)
+        assert state.messages[-1].sender == variant
+
+    @pytest.mark.parametrize('case', ['sender_id_conflict', 'same_name_conflict', 'both_names',
+                                     'another_sender', 'one_image', 'self', 'private', 'room_conflict',
+                                     'interleaved', 'reversed'])
+    def test_width_drift_requires_unambiguous_group_evidence(self, store, case):
+        name, first, variant = '合成会话', '纸风车？', '纸风车?'
+        images = self._width_drift_images(name, first)
+        repeated = [replace(image, sender=variant) for image in images]
+        other = ChatMessage('备用钥匙在桌上', first, SenderType.OTHER, name)
+        if case == 'sender_id_conflict':
+            images = [replace(image, sender_wxid='synthetic-a') for image in images]
+            repeated = [replace(image, sender_wxid='synthetic-b') for image in repeated]
+        elif case == 'same_name_conflict':
+            images = [replace(image, sender_wxid=f'synthetic-{i}') for i, image in enumerate(images)]
+        elif case == 'both_names':
+            repeated.insert(0, other)
+        elif case == 'another_sender':
+            images = [*images, replace(images[0], sender='木棉')]
+        elif case == 'interleaved':
+            repeated.insert(1, replace(images[0], sender='木棉', image_description='山顶的白云'))
+        elif case == 'reversed':
+            repeated.reverse()
+        elif case == 'one_image':
+            repeated.pop()
+        elif case == 'self':
+            repeated = [replace(image, sender_type=SenderType.SELF) for image in repeated]
+        elif case == 'room_conflict':
+            images = [replace(image, chatroom_id='synthetic-room-a') for image in images]
+            repeated = [replace(image, chatroom_id='synthetic-room-b') for image in repeated]
+
+        is_group = case != 'private'
+        store.merge_tick(name, images, is_group=is_group)
+        fresh = ChatMessage('集合时间改到九点', variant, SenderType.OTHER, name)
+        state, unread = store.merge_tick(name, [*repeated, fresh], is_group=is_group)
+        assert [(msg.sender, msg.text) for msg in unread if msg.text == fresh.text] == [
+            (variant, fresh.text),
+        ]
+        if is_group:
+            assert [msg.image_description for msg in state.messages
+                    if msg.sender == variant and msg.message_type == 'image'] == [
+                msg.image_description for msg in repeated if msg.sender == variant and msg.message_type == 'image'
+            ]
+        if case == 'interleaved':
+            assert [(m.sender, m.image_description) for m in state.messages[2:-1]] == [
+                (m.sender, m.image_description) for m in repeated
+            ]
+
     def test_same_sticker_can_be_sent_again_after_later_messages(self, store):
         old = ChatMessage('', 'A', SenderType.OTHER, '群1', message_type='sticker',
                           image_description='一只戴墨镜的小狗', image_text='顺带路过')
