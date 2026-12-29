@@ -63,6 +63,18 @@
 
 流程参考 [OpenTelemetry 的跨步骤追踪](https://opentelemetry.io/docs/concepts/signals/traces/)、[DVC 的参数与指标对照](https://doc.dvc.org/user-guide/experiment-management/comparing-experiments)、[Langfuse 的逐题与整轮评测](https://langfuse.com/docs/evaluation/experiments/experiments-via-sdk)和 [autoresearch 的定额实验及取舍记录](https://github.com/karpathy/autoresearch)。复用本机记录和看板，不向外部平台上传对话。
 
+<a id="auto-trials"></a>
+### 自动化试验怎么运行和查看
+
+手机实验看板首页选「自动化实验」，同一轮也保留在「回放」。首页显示当前节点、各步完成量、产出和停止原因。点逐题对照可核对原始输入、各次返回及判断依据。看板每分钟同步，更新时间属于最近一次进度写入。状态不明时先核对进程和落盘记录。
+
+1. 在共享回放入口登记本轮。提前写明要改变的变量、最大轮数、开发集和独立核验集的划分、决胜规则与停止条件。先读回首页再调用模型。
+2. 用开发集的逐题差异决定下一轮试什么。保存分支依据、所有候选和失败尝试。在查看核验结果前锁定一个候选。核验只做一次，结果不再用于本轮选择。
+3. 每个节点记录完成量、时间、异常和产出。分别列出首答、重试、最终有效结果及复用来源，缺失和未执行单列。只观察行为的无标签样本独立汇报。
+4. 结论写清主指标能说明什么、哪些步骤没有测试。自动筛选结束后保留原版和证据。进入正式评测或生产采用仍按相应实验范围和准入条件执行。
+
+本机 DH 入口为 `private/reply-pilots/mobile-board/run_replay.py`。进度状态由 `auto_panel.py` 维护，具体试验配方和逐题证据留在本机。自动化卡片复用首页、签名链接和逐题组件。
+
 <a id="pilot-acceptance"></a>
 ### 开发试点验收
 
