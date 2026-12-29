@@ -83,8 +83,9 @@ class WeChatBot:
         self.global_store = GlobalStore()
         self.policy = ReplyPolicy(require_at_in_group=False)
         self.group_reply_enabled = os.environ.get("WECHAT_GROUP_REPLY_ENABLED", "0") == "1"
-        self.draft_only_groups = {_chat_name_key(name) for name in
-                                  os.environ.get("WECHAT_DRAFT_ONLY_GROUPS", "").split(",") if name.strip()}
+        self.live_lists: Callable[[], tuple[str, str]] | None = None
+        self._lists = os.environ.get("SILENT_WHITELIST", ""), os.environ.get("WECHAT_DRAFT_ONLY_GROUPS", "")
+        self.draft_only_groups = self._draft_groups(self._lists[1])
         if self.draft_only_groups:
             self.logger.info("仅生成群聊已启用，JEV 发送阈值 1.0，禁止发送：%s", sorted(self.draft_only_groups))
 
@@ -178,6 +179,29 @@ class WeChatBot:
             except Exception as e:
                 raise RuntimeError("生产回放安全初始化失败；已拒绝退回普通生产模式") from e
 
+    @staticmethod
+    def _draft_groups(raw: str) -> set[str]:
+        return {_chat_name_key(name) for name in raw.split(",") if name.strip()}
+
+    def _draft_only(self, frame: PerceptionResult) -> bool:
+        return frame.is_group and _chat_name_key(frame.chat_name) in self.draft_only_groups
+
+    def _refresh_lists(self) -> bool:
+        if self.live_lists is None or self.replay_archive is not None:
+            return False
+        try:
+            lists = self.live_lists()
+        except (OSError, UnicodeError):
+            self.logger.error("读取 .env 失败，保留原白名单", exc_info=True)
+            return False
+        if lists == self._lists:
+            return False
+        self.sender.set_silent_whitelist(lists[0])
+        self.draft_only_groups = self._draft_groups(lists[1])
+        self._lists = lists
+        self.logger.info("白名单已热更新，静默例外=%s，仅生成群聊=%s", lists[0], sorted(self.draft_only_groups))
+        return True
+
     @exclusive_capture
     def tick(self) -> None:
         """执行一轮: 感知 -> 去重 -> 决策 -> 回复."""
@@ -194,6 +218,7 @@ class WeChatBot:
                 raise DecisionPointCutoff("生产回放 tick 起点归档失败，已安全停止") from e
 
         try:
+            self._refresh_lists()
             result = self._perceive(tick_id)
             if result is None:
                 return
@@ -220,7 +245,7 @@ class WeChatBot:
                 reply_log.confirm_pending(self.logger, chat_name, result, new_self)
 
             self._log_session(tick_id, chat_name, messages, unreplied, state)
-            draft_only = result.is_group and _chat_name_key(result.chat_name) in self.draft_only_groups
+            draft_only = self._draft_only(result)
             targets = self._reply_targets(tick_id, result, chat_name, state, unreplied, draft_only)
             if not targets:
                 return
@@ -234,14 +259,14 @@ class WeChatBot:
             if self._waiting_for_title(batch, new_self):
                 return
             replies, trace, send_policy = self._generate_replies(batch)
-            results = [] if draft_only else [dict(text=reply, status="not_attempted") for reply in replies]
+            results = [] if send_policy else [dict(text=reply, status="not_attempted") for reply in replies]
             row_id = reply_log.record_generation(
                 self.logger, session_id=self.session_id, tick_id=tick_id, chat_name=chat_name,
                 frame=result, history=batch.history, unread=unreplied, generator=self.generator, results=results,
             )
-            if draft_only and replies:
-                reason = "群聊仅生成，不发送"
-                if send_policy["below_threshold"]:
+            if send_policy and replies:
+                reason = "生成期间移出白名单，不发送" if send_policy.get("revoked") else "群聊仅生成，不发送"
+                if send_policy.get("below_threshold"):
                     reason += f"（JEV {send_policy['score']:.5f} 低于发送阈值 {send_policy['threshold']}）"
                 self.logger.log_decision(tick_id, should_reply=False, reason=reason,
                                          latest_text=unreplied[-1].text, reply_text=" | ".join(replies))
@@ -532,12 +557,16 @@ class WeChatBot:
                 exposure_block=self.generator.last_exposure_block,
             )
             send_policy = {}
-            if batch.draft_only:
+            changed = bool(replies) and self._refresh_lists()
+            if batch.draft_only or (changed and self._draft_only(batch.frame)):
                 score = next((step.get("score") for step in reversed(self.generator.last_generation_trace)
                               if step.get("type") == "reply_review"), None)
                 threshold = 1.0
                 send_policy = dict(draft_only=True, threshold=threshold, score=score,
                                    below_threshold=score < threshold if score is not None else None)
+            elif changed and self.sender.silent_mode and not self.sender.in_silent_whitelist(batch.chat_name):
+                send_policy = dict(revoked=True)
+            if send_policy:
                 record.result["send_policy"] = send_policy
         elapsed_ms = (time.monotonic() - started) * 1000
         if self.debug_logger.current is not None:
@@ -549,7 +578,7 @@ class WeChatBot:
             )
         self.debug_logger.log_bot_decision(
             chat_name=batch.chat_name, new_messages_count=len(batch.unread),
-            should_reply=not batch.draft_only, reply_target=batch.unread[-1].text, reply_text=" | ".join(replies),
+            should_reply=not send_policy, reply_target=batch.unread[-1].text, reply_text=" | ".join(replies),
         )
         if self.replay_archive is not None:
             try:

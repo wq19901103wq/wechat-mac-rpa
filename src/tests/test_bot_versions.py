@@ -16,6 +16,18 @@ import bot_versions
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_live_lists_respect_launch_environment_and_saved_versions(tmp_path, monkeypatch):
+    monkeypatch.setenv("SILENT_WHITELIST", "explicit")
+    monkeypatch.delenv("WECHAT_DRAFT_ONLY_GROUPS", raising=False)
+    read = bot_bundle.live_lists(tmp_path, tmp_path)
+    assert bot_bundle.live_lists(tmp_path, tmp_path / "bundle") is None
+    monkeypatch.setenv("WECHAT_DRAFT_ONLY_GROUPS", "startup")
+    (tmp_path / ".env").write_text("SILENT_WHITELIST=ignored\nWECHAT_DRAFT_ONLY_GROUPS=new")
+    assert read() == ("explicit", "new")
+    (tmp_path / ".env").write_text("SILENT_WHITELIST=other\n")
+    assert read() == ("explicit", "")
+
+
 def test_only_same_launcher_and_exact_bot_entry_are_accepted(monkeypatch):
     launcher = "/Library/Frameworks/Python.framework/Resources/Python.app/Contents/MacOS/Python"
     command = f"{launcher} -u {ROOT / 'run_bot.py'}"

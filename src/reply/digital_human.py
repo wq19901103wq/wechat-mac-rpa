@@ -1,5 +1,6 @@
 """Shared-checkout digital-human drafts; this module has no sending capability."""
 
+import hashlib
 import json
 import logging
 from functools import partial
@@ -121,6 +122,7 @@ class DigitalHumanDraftClient:
         if type(direct_context) is not bool:
             raise DigitalHumanError("直接原文审查选项必须为布尔值")
         repository = repository.resolve()
+        self._profiles = Path(instances_root or repository / "instances") / instance / "live-review"
         self.instance, self.timeout = instance, timeout
         self.review_client = review_client
         self.direct_context = direct_context
@@ -152,6 +154,25 @@ class DigitalHumanDraftClient:
             self.close()
             raise
 
+    def _live_review(self) -> dict:
+        current = self.binding["live_review"]
+        path = self._profiles / (self.binding["generator"] + ".json")
+
+        def digest(profile):
+            return hashlib.sha256(json.dumps(profile, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+        try:
+            profile = json.loads(path.read_text(encoding="utf-8"))
+            threshold = profile["threshold"]
+            if type(threshold) not in (int, float) or not 0 < threshold < 1:
+                raise ValueError("JEV 审核阈值须大于 0 且小于 1")
+            if digest(dict(profile, threshold=current["threshold"])) != current["sha256"]:
+                raise ValueError("仅支持热更新 threshold，其他审核配置也有变化")
+            return dict(threshold=threshold, sha256=digest(profile))
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            _logger.error("无法热更新 %s，保留原阈值 %s：%s", path, current["threshold"], exc)
+            return current
+
     def draft(self, online_input: dict, *, target_indices=None, keep_worker_on_request_error=False,
               production_review=False) -> dict:
         started = time.perf_counter()
@@ -163,8 +184,13 @@ class DigitalHumanDraftClient:
         request_id = uuid.uuid4().hex
         try:
             request = {"request_id": request_id, "input": online_input}
+            expected = self.binding
             if "reply_pipeline" in self.binding:
-                response = self._runtime.draft(request)
+                if production_review and "live_review" in self.binding and online_input.get("kind") == "observed":
+                    expected = dict(self.binding, live_review=self._live_review())
+                    response = self._runtime.draft(request, review={"live_review": expected["live_review"]})
+                else:
+                    response = self._runtime.draft(request)
             elif self.overlap_review and target_indices is not None and online_input.get("kind") == "observed":
                 response = self._runtime.draft(request, review=dict(client=self.review_client or online_input["chat_type"],
                     target_indices=target_indices, overlap=True, production_review=production_review))
@@ -180,7 +206,7 @@ class DigitalHumanDraftClient:
             binding = response.get("binding")
             if (response.get("request_id") != request_id or not isinstance(binding, dict)
                     or {key: value for key, value in binding.items() if key != "sent_replies"}
-                    != {key: value for key, value in self.binding.items() if key != "sent_replies"}):
+                    != {key: value for key, value in expected.items() if key != "sent_replies"}):
                 raise DigitalHumanError("DH 响应身份或版本绑定不符")
             if response.get("status") == "error":
                 raise DigitalHumanError("DH 生成失败：" + str(response.get("error", "unknown")))
@@ -199,6 +225,9 @@ class DigitalHumanDraftClient:
                     raise DigitalHumanError("DH 流水线缺少对应的最终审核结果")
                 if replies:
                     self._approved = (tuple(replies), json.dumps(online_input, sort_keys=True), dict(outcome))
+            if self.binding.get("live_review") != binding.get("live_review"):
+                _logger.info("线上 JEV 审核阈值已热更新 %s → %s", self.binding["live_review"]["threshold"],
+                             binding["live_review"]["threshold"])
             self.binding = dict(binding)
             response["rpa_timing_ms"] = {"startup": self.startup_ms,
                                          "draft": (time.perf_counter() - started) * 1000}
@@ -336,7 +365,7 @@ class DigitalHumanReplyGenerator:
             if observed:
                 options: dict[str, list[int] | bool] = (
                     {"target_indices": target_indices} if getattr(client, "overlap_review", False) is True else {})
-                if options and self._production_pointers is not None:
+                if self._production_pointers is not None and (options or "live_review" in client.binding):
                     options["production_review"] = True
                 response = client.draft(online_input, keep_worker_on_request_error=True, **options)
             else:
