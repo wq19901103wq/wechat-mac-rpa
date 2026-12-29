@@ -54,7 +54,8 @@ def _message_text(message: ChatMessage) -> str:
     text = message.text
     if message.message_type != "text":
         label = {"image": "图片", "sticker": "表情包", "mixed": "图文",
-                 "link_card": "链接卡片", "video": "视频"}.get(message.message_type)
+                 "link_card": "链接卡片", "video": "视频", "file": "文件",
+                 "voice": "语音", "emoji": "表情"}.get(message.message_type)
         if label is None:
             raise DigitalHumanError(f"未知消息类型：{message.message_type}")
         parts = [f"[{label}]"]
