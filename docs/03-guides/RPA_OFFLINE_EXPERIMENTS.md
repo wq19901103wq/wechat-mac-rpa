@@ -75,6 +75,17 @@
 
 本机 DH 入口为 `private/reply-pilots/mobile-board/run_replay.py`。进度状态由 `auto_panel.py` 维护，具体试验配方和逐题证据留在本机。自动化卡片复用首页、签名链接和逐题组件。
 
+#### 按研究方向分工
+
+主 Agent 先查旧轮，确定假设、可改范围、预算和反证条件。独立方向可并行，每个方向由同一子 Agent 负责诊断、提出可执行改动和设计反例。方向重复或已有同条件产物时复用。仅在需要独立判断时另派复核者。调度通过 MAC，保留任务名、回执、失败与分歧。
+
+1. **分发材料。** 候选作者只拿对应方向的开发证据。文本任务关闭文件与命令工具。固定执行器只接收声明过的可变参数。题单、核验答案、评测代码与取舍规则由主流程持有。分开记录输入隔离和文件权限的实际边界。
+2. **保留不同优势。** 在同一份冻结开发题上逐项比较预先指定的指标。只有另一方案每项都不差且至少一项更好时，才按优势淘汰该方案。失败和缺题保留在全量记录内。记录候选来源、父版本和去留依据，等分保留来源。探索池与独立核验的唯一入选方案分开。
+3. **独立复核。** 复核者拿明确标注版本的必要材料，核对诊断、反例和过度限制。主 Agent 回查原始证据，记录争议与修订。新提案不能继承父版本成绩。需要新题验证的方案标记为未测，旧记录只用于复盘。
+4. **停止并归档。** 核验后不回调参数。程序到预算、无新方向或核验结束时停下。中断后核对每个已完成节点的产物，重启仍按项目约定。手机看板展示方向、节点、候选取舍、异常和下一步。
+
+设计参考 [RD-Agent 的研究循环](https://github.com/microsoft/RD-Agent/blob/main/rdagent/components/workflow/rd_loop.py)、[GEPA 的分场景候选选择](https://github.com/gepa-ai/gepa)、[autoresearch 的固定评测](https://github.com/karpathy/autoresearch/blob/master/program.md)和 [Anthropic 的按需分工](https://www.anthropic.com/research/multi-agent-research-system)。
+
 <a id="pilot-acceptance"></a>
 ### 开发试点验收
 
