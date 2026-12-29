@@ -86,7 +86,11 @@ worker 启动后，第一条 JSONL 消息为 `initialize`，携带协议版本�
 
 示例配置中 `online_lookup` 为 `null`。查看 `DH worker ready` 的 `bound` 区分绑定回复流水线与旧版检索。
 
-**绑定回复流水线**可用 `online_lookup.group_wiki_file` 指向相对 RPA 根目录的本机私有文件（例如 `data/memory/overrides/group_wiki.json`）。按本地群 ID 分组，`known_at` 是补入时间的 Unix 秒数。合成示例如下。
+**绑定回复流水线**在 `online_lookup` 下可配置 `"legacy_wiki": {"directory":"data/memory/wiki","known_at":1700000000}`。路径相对 RPA 根目录，`known_at` 填实际补入时间的 Unix 秒数。worker 启动时加载 `groups`、`users`、`topics` 直接下属的全部 Markdown 页面，单列空模板，不读备份或生成提示词。
+
+跟随生产指针的 Bot 在补入时间后观察到有本机会话 ID 的群聊或私聊时，Wiki 查询会同时检索 DH 原库和本机旧资料。旧资料优先匹配当前会话和明确点名的页面，保留更正、来源和行号。两库共用返回条数和字符预算。不会改写冻结版本、聊天记录、账号映射或发送范围。
+
+跨旧群的称呼可在 `legacy_wiki` 中另设 `room_notes`，指向本机私有 JSON 文件。只有本地群 ID、群名和时间均匹配时才优先用对应的补充条目。保留重名歧义和推断依据。文件格式示例如下。
 
 ```json
 {
@@ -100,7 +104,7 @@ worker 启动后，第一条 JSONL 消息为 `initialize`，携带协议版本�
 }
 ```
 
-仅跟随生产指针的 Bot 观察到同 ID、同群名且不早于补入时间的群聊时，Wiki 查询才会合并匹配条目。完整称呼匹配优先，单字只匹配整个查询。保留原库候选，共用返回条数和字符上限。歧义和推断写入条目并保留出处，不改账号映射或聊天历史。文件在 worker 初始化时读取，更新后须经授权重新加载。核对 `binding.group_wiki` 中的摘要与条数、`material_results` 的实际候选、`material_handoff` 的留用编号及写稿输入 `<materials>`。查到的条目仍需资料筛选。
+变更资料后更新补入时间，经授权重新加载 worker。验收时核对 `binding.legacy_wiki` 的摘要、各类页数和空页数，逐项对照 `material_results` 的候选、`material_handoff` 的留用编号和写稿输入 `<materials>`。单独验证查询不能证明模型会主动查或采用。
 
 **旧版检索**使用以下配置。启用后，适用的线上输入会增加信息准备和非空草稿核对。以 `DH worker ready` 日志中的 `legacy_lookup` 和实际调用记录为准。
 

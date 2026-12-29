@@ -174,7 +174,7 @@ class DigitalHumanDraftClient:
             return current
 
     def draft(self, online_input: dict, *, target_indices=None, keep_worker_on_request_error=False,
-              production_review=False, group_wiki_id=None) -> dict:
+              production_review=False, legacy_wiki_id=None) -> dict:
         started = time.perf_counter()
         self._review_messages = []
         self._approved = None
@@ -190,8 +190,8 @@ class DigitalHumanDraftClient:
                 if production_review and "live_review" in self.binding and online_input.get("kind") == "observed":
                     expected = dict(self.binding, live_review=self._live_review())
                     review["live_review"] = expected["live_review"]
-                if group_wiki_id and "group_wiki" in self.binding:
-                    review["group_wiki_id"] = group_wiki_id
+                if legacy_wiki_id and "legacy_wiki" in self.binding:
+                    review["legacy_wiki_id"] = legacy_wiki_id
                 response = self._runtime.draft(request, review=review) if review else self._runtime.draft(request)
             elif self.overlap_review and target_indices is not None and online_input.get("kind") == "observed":
                 response = self._runtime.draft(request, review=dict(client=self.review_client or online_input["chat_type"],
@@ -370,8 +370,8 @@ class DigitalHumanReplyGenerator:
                     {"target_indices": target_indices} if getattr(client, "overlap_review", False) is True else {})
                 if self._production_pointers is not None and (options or "live_review" in client.binding):
                     options["production_review"] = True
-                if self._production_pointers is not None and is_group and source_id and "group_wiki" in client.binding:
-                    options["group_wiki_id"] = source_id
+                if self._production_pointers is not None and source_id and "legacy_wiki" in client.binding:
+                    options["legacy_wiki_id"] = source_id
                 response = client.draft(online_input, keep_worker_on_request_error=True, **options)
             else:
                 response = client.draft(online_input)
