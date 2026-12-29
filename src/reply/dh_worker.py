@@ -159,6 +159,8 @@ def main():
                     history_database=args.sent_replies_history_db, history_sources=runtime.inputs.sources)
                 runtime.update_sent_replies(ledger.read())
             bound_pipeline = "reply_pipeline" in runtime.binding
+            legacy_wiki = None
+            wiki_config = (args.online_lookup or {}).pop("legacy_wiki", None)
             if bound_pipeline:
                 aliases = {}
                 mapping = ledger.mapping if ledger is not None else args.source_chat_ids
@@ -166,7 +168,16 @@ def main():
                     aliases.setdefault(raw, []).append(local)
                 runtime.generator.pipeline.bind_sources(database=args.sent_replies_history_db,
                     aliases=aliases, sent_index=runtime.inputs._sent_reply_index)
+                if wiki_config:
+                    from legacy_wiki import LegacyWiki
+                    background = runtime.generator.pipeline.background
+                    legacy_wiki = LegacyWiki(background.library, **wiki_config)
+                    background.library = legacy_wiki
+                    runtime.binding = dict(runtime.binding, legacy_wiki=legacy_wiki.binding)
+                    logging.info("旧 Wiki 已载入，页数=%s", legacy_wiki.binding["pages"])
             elif args.online_lookup is not None:
+                if wiki_config:
+                    logging.warning("当前生成器无绑定回复流水线，未加载 legacy_wiki")
                 if args.sent_replies_history_db is None:
                     raise ValueError("线上检索要求明确聊天记录数据库")
                 identity = getattr(getattr(runtime.generator, '_builder', None), 'identity', None)
@@ -209,6 +220,8 @@ def main():
                     raise ValueError("DH worker 输入超过协议限制")
                 request = json.loads(line)
                 if bound_pipeline and request.get("operation") == "draft":
+                    if legacy_wiki is not None:
+                        legacy_wiki.room_id = (request.get("review") or {}).get("legacy_wiki_id")
                     live = (request.get("review") or {}).get("live_review")
                     if live is not None and live != runtime.binding.get("live_review"):
                         pipeline = runtime.generator.pipeline

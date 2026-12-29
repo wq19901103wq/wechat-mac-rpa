@@ -847,6 +847,89 @@ class DraftRuntime(DraftRuntime):
         gen.close()
 
 
+def test_bound_worker_merges_legacy_wiki_for_observed_chats(worker_repository, tmp_path):
+    instance = worker_repository / "instances/test"
+    instance.mkdir(parents=True)
+    (instance / "pointers.json").write_text(json.dumps(dict(production_gen="g-test")))
+    wiki = tmp_path / "groups.json"
+    wiki.write_text(json.dumps({"_chats_local": dict(name="example", known_at=150, records=[
+        dict(terms=["小南", "南南"], text="小南也叫南南", source="old.md:3"),
+        dict(terms=["别的事"], text="无关记录", source="old.md:8"),
+        dict(terms=["长记录"], text="甲" * 16000, source="old.md:9")])}))
+    root = tmp_path / "wiki"
+    for folder in ("users", "groups", "topics", "prompts"):
+        (root / folder).mkdir(parents=True)
+    (root / "users/person.md").write_text("# 小北\n## 别名\n- 别名：北北\n")
+    (root / "groups/room.md").write_text("# example\n- 阿圆旧称甲\n- 纠正：阿圆现称乙\n")
+    (root / "groups/other.md").write_text("# 另一群\n- 阿圆也叫丙\n")
+    (root / "groups/empty.md").write_text("# 空白群\n## 群基本信息\n（暂无）\n")
+    (root / "topics/food.md").write_text("# 餐饮\n- [去年] 小北 @ 另一群: \n推荐竹筒饭\n")
+    (root / "topics/food.md.bak").write_text("备份记录")
+    (root / "prompts/ignored.md").write_text("生成记录")
+    with (worker_repository / "src/generator/draft.py").open("a") as source:
+        source.write('''
+class Library:
+    def search(self, case, query, top_k, *, project_result, recover_prior_people):
+        return dict(results=[project_result(dict(card=dict(text="base")))], matched_facts=1, omitted=0)
+
+class DraftRuntime(DraftRuntime):
+    def __init__(self, instance, **options):
+        super().__init__(instance, **options)
+        from types import SimpleNamespace
+        self.inputs._sent_reply_index = None
+        self.binding.update(reply_pipeline=dict(schema=1))
+        self.generator.pipeline = SimpleNamespace(bind_sources=lambda **kw: None,
+            guard=SimpleNamespace(warm=lambda:None), background=SimpleNamespace(library=Library()))
+
+    def draft(self, request):
+        value = request["input"]
+        last = value["context"][-1]
+        case = dict(value, input_kind=value["kind"], input_cutoff=dict(timestamp=last["timestamp"]))
+        def lookup(k):
+            return self.generator.pipeline.background.library.search(case, last["text"], k,
+                project_result=lambda item: item["card"], recover_prior_people=True)
+        return dict(request_id=request["request_id"], binding=self.binding, draft_only=True, sent=False,
+            replies=["ok"], status="draft", pipeline=dict(decision="allow", stage="pointwise"),
+            materials=lookup(3), first=lookup(1))
+''')
+    lookup = dict(legacy_wiki=dict(directory=str(root), known_at=160, room_notes=str(wiki)))
+    gen = DigitalHumanReplyGenerator(worker_repository, "test", timeout=10, online_lookup=lookup)
+    try:
+        def query(text="南南是谁", room="_chats_local", name="example", group=True, at=200):
+            msg = message(text=text, chatroom_id=room, chat_name=name, observed_at=at)
+            assert gen.generate([msg], [msg], is_group=group) == ["ok"]
+            return json.loads(gen.last_raw_response)
+
+        result = query()
+        binding = result["binding"]["legacy_wiki"]
+        assert binding["pages"] == {"groups": 3, "users": 1, "topics": 1} and binding["empty"] == 1
+        assert binding["room_notes"] == 3 and len(binding["sha256"]) == 64
+        card, base = result["materials"]["results"]
+        assert card["text"] == "小南也叫南南" and card["source"] == "old.md:3"
+        assert base == {"text": "base"} and result["materials"]["matched_facts"] == 2
+        assert result["first"] == dict(results=[card], matched_facts=2, omitted=1)
+        assert query(text="长记录")["materials"] == dict(results=[base], matched_facts=2, omitted=1)
+        for other in (query(group=False), query(room="_chats_other"), query(name="example2"),
+                      query(at=149), query(text="吃饭吗"), query(room=None)):
+            assert other["materials"]["results"] == [base]
+        assert query(text="小南")["materials"]["results"][0] == card
+        def first(text, **kwargs):
+            return query(text=text, **kwargs)["first"]["results"][0]
+
+        assert "阿圆现称乙" in first("阿圆")["text"]
+        assert "阿圆也叫丙" in first("阿圆", name="另一群", room="elsewhere")["text"]
+        person = first("小北 别名", name="小北", room="friend", group=False)
+        assert "北北" in person["text"] and person["source"] == "users/person.md:3"
+        assert first("小北是谁") == person
+        assert first("空白群") == base
+        topic = first("竹筒饭", name="小北", room="friend", group=False)
+        assert "小北 @ 另一群" in topic["text"] and "竹筒饭" in topic["text"]
+        assert first("竹筒饭") == topic
+        assert first("竹筒饭", at=159) == first("生成记录") == first("备份记录") == base
+    finally:
+        gen.close()
+
+
 def test_shared_worker_isolates_imports_environment_and_reuses_runtime(worker_repository, monkeypatch):
     from src import models
     original_src = sys.modules['src']
