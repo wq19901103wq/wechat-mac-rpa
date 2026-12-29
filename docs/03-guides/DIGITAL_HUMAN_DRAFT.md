@@ -84,7 +84,25 @@ worker 启动后，第一条 JSONL 消息为 `initialize`，携带协议版本�
 
 配置中的相对路径以 RPA 根目录为基准。本机配置、环境文件、聊天与实例材料不进入 Git。
 
-示例配置中 `online_lookup` 为 `null`。启用后，适用的线上输入会增加信息准备和非空草稿核对。以 `DH worker ready` 日志中的 `online_lookup` 和实际调用记录为准。
+示例配置中 `online_lookup` 为 `null`。查看 `DH worker ready` 的 `bound` 区分绑定回复流水线与旧版检索。
+
+**绑定回复流水线**可用 `online_lookup.group_wiki_file` 指向相对 RPA 根目录的本机私有文件（例如 `data/memory/overrides/group_wiki.json`）。按本地群 ID 分组，`known_at` 是补入时间的 Unix 秒数。合成示例如下。
+
+```json
+{
+  "_chats_example": {
+    "name": "示例群",
+    "known_at": 1700000000,
+    "records": [
+      {"terms": ["小南", "南南"], "text": "旧群里小南也叫南南", "source": "old.md:3"}
+    ]
+  }
+}
+```
+
+仅跟随生产指针的 Bot 观察到同 ID、同群名且不早于补入时间的群聊时，Wiki 查询才会合并匹配条目。完整称呼匹配优先，单字只匹配整个查询。保留原库候选，共用返回条数和字符上限。歧义和推断写入条目并保留出处，不改账号映射或聊天历史。文件在 worker 初始化时读取，更新后须经授权重新加载。核对 `binding.group_wiki` 中的摘要与条数、`material_results` 的实际候选、`material_handoff` 的留用编号及写稿输入 `<materials>`。查到的条目仍需资料筛选。
+
+**旧版检索**使用以下配置。启用后，适用的线上输入会增加信息准备和非空草稿核对。以 `DH worker ready` 日志中的 `legacy_lookup` 和实际调用记录为准。
 
 `online_lookup` 可配置为 `{"history_days":7,"max_calls":3,"web_enabled":true}`：先读当前上下文，缺少相关个人近况时只读检索此前的本机聊天，公开事实需要核实时使用 DH 网页工具。`history_days` 为 0–30（0 表示不限天数、检索全部已入库历史；1–30 与原含义相同），`max_calls` 为 1–4，聊天、Wiki 与网页共用此调用额度；原生成器必须已启用 Wiki 工具背景。检索保留聊天与说话人身份，不按同名合并人物，也不纳入回复截止时间之后才观察或导入的消息。历史回放须设置 `web_enabled:false`，运行时也会拒绝网页调用。检索结果随生成材料进入现有两轮回复审核，草稿响应中的 `lookup_calls` 可核对实际查询与来源。
 

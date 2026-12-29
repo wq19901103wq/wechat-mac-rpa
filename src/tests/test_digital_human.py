@@ -847,6 +847,64 @@ class DraftRuntime(DraftRuntime):
         gen.close()
 
 
+def test_bound_worker_merges_group_wiki_only_for_current_observed_room(worker_repository, tmp_path):
+    instance = worker_repository / "instances/test"
+    instance.mkdir(parents=True)
+    (instance / "pointers.json").write_text(json.dumps(dict(production_gen="g-test")))
+    wiki = tmp_path / "groups.json"
+    wiki.write_text(json.dumps({"_chats_local": dict(name="example", known_at=150, records=[
+        dict(terms=["小南", "南南"], text="小南也叫南南", source="old.md:3"),
+        dict(terms=["别的事"], text="无关记录", source="old.md:8"),
+        dict(terms=["长记录"], text="甲" * 16000, source="old.md:9")])}))
+    with (worker_repository / "src/generator/draft.py").open("a") as source:
+        source.write('''
+class Library:
+    def search(self, case, query, top_k, *, project_result, recover_prior_people):
+        return dict(results=[project_result(dict(card=dict(text="base")))], matched_facts=1, omitted=0)
+
+class DraftRuntime(DraftRuntime):
+    def __init__(self, instance, **options):
+        super().__init__(instance, **options)
+        from types import SimpleNamespace
+        self.inputs._sent_reply_index = None
+        self.binding.update(reply_pipeline=dict(schema=1))
+        self.generator.pipeline = SimpleNamespace(bind_sources=lambda **kw: None,
+            guard=SimpleNamespace(warm=lambda:None), background=SimpleNamespace(library=Library()))
+
+    def draft(self, request):
+        value = request["input"]
+        last = value["context"][-1]
+        case = dict(value, input_kind=value["kind"], input_cutoff=dict(timestamp=last["timestamp"]))
+        def lookup(k):
+            return self.generator.pipeline.background.library.search(case, last["text"], k,
+                project_result=lambda item: item["card"], recover_prior_people=True)
+        return dict(request_id=request["request_id"], binding=self.binding, draft_only=True, sent=False,
+            replies=["ok"], status="draft", pipeline=dict(decision="allow", stage="pointwise"),
+            materials=lookup(3), first=lookup(1))
+''')
+    gen = DigitalHumanReplyGenerator(worker_repository, "test", timeout=10,
+                                     online_lookup=dict(group_wiki_file=str(wiki)))
+    try:
+        def query(text="南南是谁", room="_chats_local", name="example", group=True, at=200):
+            msg = message(text=text, chatroom_id=room, chat_name=name, observed_at=at)
+            assert gen.generate([msg], [msg], is_group=group) == ["ok"]
+            return json.loads(gen.last_raw_response)
+
+        result = query()
+        assert result["binding"]["group_wiki"]["sha256"] == hashlib.sha256(wiki.read_bytes()).hexdigest()
+        card, base = result["materials"]["results"]
+        assert card["text"] == "小南也叫南南" and card["source"] == "old.md:3"
+        assert base == {"text": "base"} and result["materials"]["matched_facts"] == 2
+        assert result["first"] == dict(results=[card], matched_facts=2, omitted=1)
+        assert query(text="长记录")["materials"] == dict(results=[base], matched_facts=2, omitted=1)
+        for other in (query(group=False), query(room="_chats_other"), query(name="example2"),
+                      query(at=149), query(text="吃饭吗"), query(room=None)):
+            assert other["materials"]["results"] == [base]
+        assert query(text="小南")["materials"]["results"][0] == card
+    finally:
+        gen.close()
+
+
 def test_shared_worker_isolates_imports_environment_and_reuses_runtime(worker_repository, monkeypatch):
     from src import models
     original_src = sys.modules['src']

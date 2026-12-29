@@ -174,7 +174,7 @@ class DigitalHumanDraftClient:
             return current
 
     def draft(self, online_input: dict, *, target_indices=None, keep_worker_on_request_error=False,
-              production_review=False) -> dict:
+              production_review=False, group_wiki_id=None) -> dict:
         started = time.perf_counter()
         self._review_messages = []
         self._approved = None
@@ -186,11 +186,13 @@ class DigitalHumanDraftClient:
             request = {"request_id": request_id, "input": online_input}
             expected = self.binding
             if "reply_pipeline" in self.binding:
+                review = {}
                 if production_review and "live_review" in self.binding and online_input.get("kind") == "observed":
                     expected = dict(self.binding, live_review=self._live_review())
-                    response = self._runtime.draft(request, review={"live_review": expected["live_review"]})
-                else:
-                    response = self._runtime.draft(request)
+                    review["live_review"] = expected["live_review"]
+                if group_wiki_id and "group_wiki" in self.binding:
+                    review["group_wiki_id"] = group_wiki_id
+                response = self._runtime.draft(request, review=review) if review else self._runtime.draft(request)
             elif self.overlap_review and target_indices is not None and online_input.get("kind") == "observed":
                 response = self._runtime.draft(request, review=dict(client=self.review_client or online_input["chat_type"],
                     target_indices=target_indices, overlap=True, production_review=production_review))
@@ -353,7 +355,8 @@ class DigitalHumanReplyGenerator:
                                                      "skipped": skipped})
                 self.last_generation_failed = False
                 return []
-            online_input = messages_input([history[i] for i in visible], source_chat_id=next(iter(source_ids), None),
+            source_id = next(iter(source_ids), None)
+            online_input = messages_input([history[i] for i in visible], source_chat_id=source_id,
                 source_chat_ids=self.runtime_config.get("source_chat_ids"), is_group=is_group)
             cutoff = min(online_input["context"][index]["timestamp"] for index in target_indices) - 24 * 60 * 60
             retained = [index for index, row in enumerate(online_input["context"])
@@ -363,10 +366,12 @@ class DigitalHumanReplyGenerator:
             self.last_user_prompt = json.dumps(online_input, ensure_ascii=False)
             client = self._ensure_client()
             if observed:
-                options: dict[str, list[int] | bool] = (
+                options: dict[str, list[int] | bool | str] = (
                     {"target_indices": target_indices} if getattr(client, "overlap_review", False) is True else {})
                 if self._production_pointers is not None and (options or "live_review" in client.binding):
                     options["production_review"] = True
+                if self._production_pointers is not None and is_group and source_id and "group_wiki" in client.binding:
+                    options["group_wiki_id"] = source_id
                 response = client.draft(online_input, keep_worker_on_request_error=True, **options)
             else:
                 response = client.draft(online_input)
