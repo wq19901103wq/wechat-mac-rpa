@@ -67,12 +67,14 @@ class WeChatMessageSender(MessageSender):
         self.silent_mode = silent_mode
         self.automation = automation or MacOSSystemAutomation()
         # 白名单：静默模式下仍然实际发送的聊天（逗号分隔的聊天名）
-        raw = os.environ.get("SILENT_WHITELIST", "")
-        self._silent_whitelist = {n.strip() for n in raw.split(",") if n.strip()}
+        self.set_silent_whitelist(os.environ.get("SILENT_WHITELIST", ""))
         # 发送锁：确保整个 save_clipboard → send → restore_clipboard 流程串行，
         # 防止并发 send 导致剪贴板内容互相覆盖/丢失
         self._send_lock = threading.Lock()
         self._title_reference: TitleReference | None = None
+
+    def set_silent_whitelist(self, raw: str) -> None:
+        self._silent_whitelist = {n.strip() for n in raw.split(",") if n.strip()}
 
     def _in_silent_whitelist(self, chat_name: str) -> bool:
         """判断 chat_name 是否在静默白名单内。

@@ -788,6 +788,65 @@ class DraftRuntime:
     return tmp_path
 
 
+@pytest.mark.parametrize("pinned", [False, True])
+def test_live_threshold_refreshes_in_same_worker_only_for_production(worker_repository, pinned, caplog):
+    instance = worker_repository / "instances/test"
+    profile = instance / "live-review/g-test.json"
+    profile.parent.mkdir(parents=True)
+    (instance / "pointers.json").write_text(json.dumps(dict(production_gen="g-test")))
+    original = dict(threshold=0.1, instructions="synthetic")
+    profile.write_text(json.dumps(original))
+    with (worker_repository / "src/generator/draft.py").open("a") as source:
+        source.write('''
+class DraftRuntime(DraftRuntime):
+    def __init__(self, instance, **options):
+        super().__init__(instance, **options)
+        from types import SimpleNamespace
+        from pathlib import Path
+        profile = json.loads((Path("instances/test/live-review/g-test.json")).read_text())
+        self.binding.update(reply_pipeline=dict(schema=1), live_review=dict(threshold=profile["threshold"],
+            sha256=hashlib.sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()))
+        self.inputs._sent_reply_index = None
+        self.model = object()
+        self.generator.pipeline = SimpleNamespace(bind_sources=lambda **kw: None,
+            guard=SimpleNamespace(threshold=profile["threshold"], worker=self.model, warm=lambda: None))
+
+    def draft(self, request):
+        guard = self.generator.pipeline.guard
+        assert guard.worker is self.model
+        allow = .4 >= guard.threshold
+        return dict(request_id=request["request_id"], binding=self.binding, draft_only=True, sent=False,
+            replies=["ok"] if allow else [], status="draft" if allow else "silence",
+            pipeline=dict(decision="allow" if allow else "block", stage="pointwise", score=.4))
+''')
+    gen = DigitalHumanReplyGenerator(worker_repository, "test", timeout=10,
+                                     generator_ref="g-test" if pinned else None)
+    process = gen._client._runtime._process
+    try:
+        def check(expected, group):
+            msg = message(observed_at=time.time())
+            assert gen.generate([msg], [msg], is_group=group) == (["ok"] if expected <= .4 else [])
+            assert not gen.last_generation_failed
+            actual = json.loads(gen.last_raw_response)["binding"]["live_review"]
+            assert actual == dict(threshold=expected, sha256=input_digest(dict(original, threshold=expected)))
+            assert gen._client._runtime._process is process and process.poll() is None
+
+        check(.1, True)
+        profile.write_text(json.dumps(dict(original, threshold=.7)))
+        check(.1 if pinned else .7, True)
+        profile.write_text("{")
+        check(.1 if pinned else .7, False)
+        profile.write_text(json.dumps(dict(original, threshold=True)))
+        check(.1 if pinned else .7, False)
+        profile.write_text(json.dumps(dict(threshold=.2, instructions="edited")))
+        check(.1 if pinned else .7, False)
+        assert ("保留原阈值" in caplog.text) is not pinned
+        profile.write_text(json.dumps(dict(original, threshold=.4)))
+        check(.1 if pinned else .4, False)
+    finally:
+        gen.close()
+
+
 def test_shared_worker_isolates_imports_environment_and_reuses_runtime(worker_repository, monkeypatch):
     from src import models
     original_src = sys.modules['src']

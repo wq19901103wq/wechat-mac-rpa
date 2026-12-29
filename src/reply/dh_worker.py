@@ -208,6 +208,13 @@ def main():
                             break
                     raise ValueError("DH worker 输入超过协议限制")
                 request = json.loads(line)
+                if bound_pipeline and request.get("operation") == "draft":
+                    live = (request.get("review") or {}).get("live_review")
+                    if live is not None and live != runtime.binding.get("live_review"):
+                        pipeline = runtime.generator.pipeline
+                        pipeline.guard = copy(pipeline.guard)
+                        pipeline.guard.threshold = live["threshold"]
+                        runtime.binding = dict(runtime.binding, live_review=live)
                 early_review, pending_review = pending_review, None
                 local_review, pending_local = pending_local, None
                 with pipeline_log.bind(request.get("pipeline_context")), \

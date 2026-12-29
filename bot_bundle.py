@@ -39,6 +39,20 @@ def runtime_env(root, tree):
     return values
 
 
+def live_lists(root, tree):
+    if tree != root:
+        return None
+    keys = ("SILENT_WHITELIST", "WECHAT_DRAFT_ONLY_GROUPS")
+    explicit = {k: os.environ[k] for k in keys if k in os.environ}
+
+    def read():
+        values = env_file(root / ".env")
+        values.update(explicit)
+        return tuple(values.get(k, "") for k in keys)
+
+    return read
+
+
 def _name(value):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
         raise ValueError("实例或生成器版本名无效")

@@ -226,6 +226,57 @@ class TestWeChatBot:
             assert client.draft.call_count == 2
             assert bot.sender.send.call_count == int(score >= 0.1)
 
+    def test_live_lists_change_between_ticks_and_during_draft(self, bot, monkeypatch, tmp_path):
+        import bot_bundle
+
+        monkeypatch.delenv("SILENT_WHITELIST", raising=False)
+        monkeypatch.delenv("WECHAT_DRAFT_ONLY_GROUPS", raising=False)
+        path = tmp_path / ".env"
+        bot.live_lists = bot_bundle.live_lists(tmp_path, tmp_path)
+        bot.group_reply_enabled = True
+        bot.global_store = GlobalStore(state_file=tmp_path / "global_state.json")
+        bot.sender.silent_mode = True
+        bot.sender.send = Mock(return_value=ActionResult(success=True, sent_text="ok"))
+        bot._try_switch_to_unread_chat = Mock(return_value="")
+        client = bot.generator._client
+
+        def draft(*args, **kwargs):
+            if during_draft is not None:
+                path.write_text(during_draft)
+            return dict(replies=["ok"], binding=dict(instance="test", generator="g-test", data="d-test"))
+
+        client.draft.side_effect = draft
+
+        def tick(n, config):
+            path.write_text(config)
+            msg = ChatMessage(str(n), "A", SenderType.OTHER, "example", observed_at=time.time())
+            bot.perception.perceive.return_value = PerceptionResult("example (4)", [msg], [], "", is_group=True)
+            bot.tick()
+            return client.draft.call_count, bot.sender.send.call_count
+
+        allow = "SILENT_WHITELIST=example\n"
+        preview = "WECHAT_DRAFT_ONLY_GROUPS=example\n"
+        during_draft = None
+        assert tick(1, "") == (0, 0)
+        assert tick(2, allow) == (1, 1)
+        assert tick(3, allow + preview) == (2, 1)
+        assert tick(4, preview) == (3, 1)
+        assert tick(5, "") == (3, 1)
+        during_draft = preview
+        assert tick(6, allow) == (4, 1)
+        during_draft = ""
+        assert tick(7, allow) == (5, 1)
+        during_draft = allow
+        assert tick(8, preview) == (6, 1)
+        assert tick(9, allow) == (7, 2)
+        assert not bot.global_store.get_unreplied("example")
+        with sqlite3.connect(os.environ["WECHAT_REPLY_TRACE_DB"]) as db:
+            rows = db.execute("select kind, result_json from reply_steps order by rowid").fetchall()
+        policies = [json.loads(r).get("send_policy", {}) for kind, r in rows if kind == "reply"]
+        assert [p.get("draft_only", False) for p in policies] == [False, True, True, True, False, True, False]
+        assert policies[4] == {"revoked": True}
+        assert sum(kind == "send" for kind, _ in rows) == 2
+
     @pytest.mark.parametrize('setting,is_group,should_generate', [
         (None, True, False), ('0', True, False), ('1', True, True), ('0', False, True),
     ])

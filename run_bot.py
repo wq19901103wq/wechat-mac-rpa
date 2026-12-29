@@ -23,12 +23,9 @@ if __name__ == "__main__":
             if source.name == "bundle":
                 bot_bundle.ensure_intact(source)
 
-for key, value in bot_bundle.runtime_env(entry.parent, source).items():
-    if key != "WECHAT_RPA_PYTHON" or __name__ == "__main__":
-        os.environ.setdefault(key, value)
-
+options = bot_bundle.runtime_env(entry.parent, source)
 if __name__ == "__main__":
-    configured_python = os.environ.get("WECHAT_RPA_PYTHON")
+    configured_python = os.environ.get("WECHAT_RPA_PYTHON", options.get("WECHAT_RPA_PYTHON"))
     if configured_python:
         project_python = Path(os.path.abspath(entry.parent / configured_python))
         switch_python = project_python != Path(sys.executable)
@@ -42,6 +39,11 @@ if __name__ == "__main__":
         os.execv(str(project_python), [str(project_python), "-u", str(entry), *sys.argv[1:]])
 
     os.environ.pop("WECHAT_BOT_START_VERSION", None)
+
+live_lists = bot_bundle.live_lists(entry.parent, source)
+for key, value in options.items():
+    if key != "WECHAT_RPA_PYTHON" or __name__ == "__main__":
+        os.environ.setdefault(key, value)
 
 sys.path.insert(0, str(source))
 
@@ -123,6 +125,8 @@ def main():
                 bot = WeChatBot(
                     profile=PROFILE_WECHAT_MAC_1760X1280,
                 )
+                if live_lists is not None:
+                    bot.live_lists = live_lists
             except Exception:
                 get_logger().error("Bot 启动失败", exc_info=True)
                 raise
