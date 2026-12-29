@@ -177,6 +177,55 @@ class TestWeChatBot:
         bot.sender.send.assert_not_called()
         assert [m.text for m in bot.global_store.chats['example'].messages] == ['出发了', '系统通知', '到了']
 
+    @pytest.mark.parametrize('score,silent,listed', [
+        (0.02, True, False), (0.8, True, False), (1.0, True, True), (0.9, False, False),
+    ])
+    def test_draft_only_group_keeps_review_without_sending(self, bot, monkeypatch, tmp_path, score, silent, listed):
+        monkeypatch.setenv('WECHAT_SILENT_MODE', str(int(silent)))
+        monkeypatch.setenv('WECHAT_GROUP_REPLY_ENABLED', '1')
+        monkeypatch.setenv('WECHAT_DRAFT_ONLY_GROUPS', '预览群')
+        monkeypatch.setenv('SILENT_WHITELIST', '正常群,预览群' if listed else '正常群')
+        cases = CaseDB(tmp_path / 'cases.db')
+        monkeypatch.setattr('src.badcase.case_db.get_db', lambda: cases)
+        bot = WeChatBot(PROFILE_WECHAT_MAC_1760X1280, perception=Mock())
+        bot.global_store = GlobalStore(state_file=tmp_path / 'global_state.json')
+        bot.debug_logger = Mock(current=None)
+        bot.sender.send = Mock(return_value=ActionResult(success=True, sent_text='收到'))
+        bot._try_switch_to_unread_chat = Mock(return_value='')
+        client = bot.generator._client
+        outcome = dict(decision='allow' if score >= 0.1 else 'block', stage='pointwise', score=score)
+        client.draft.return_value = dict(replies=['收到'] if score >= 0.1 else [], pipeline=outcome,
+            binding=dict(instance='test', generator='g-test', data='d-test', live_review=dict(threshold=0.1)))
+        client.review.return_value = dict(outcome, issues=[])
+
+        def tick(name, group=True):
+            msg = ChatMessage('在吗', 'A', SenderType.OTHER, name, observed_at=time.time())
+            title = name + '（69）' if group else name
+            bot.perception.perceive.return_value = PerceptionResult(title, [msg], [], '', is_group=group)
+            bot.tick()
+
+        tick('预览群')
+        bot.tick()
+        client.draft.assert_called_once()
+        bot.sender.send.assert_not_called()
+        assert not bot.global_store.get_unreplied('预览群')
+        with sqlite3.connect(os.environ['WECHAT_REPLY_TRACE_DB']) as db:
+            rows = db.execute('select kind, result_json from reply_steps').fetchall()
+        assert [kind for kind, _ in rows] == ['reply']
+        result = json.loads(rows[0][1])
+        assert result['send_policy'] == dict(draft_only=True, threshold=1.0, score=score, below_threshold=score < 1)
+        assert json.loads(result['raw_response'])['pipeline'] == outcome
+        with cases._get_conn() as db:
+            rows = db.execute('select should_reply, replies_sent_json, send_success from tick_log')
+            assert list(map(tuple, rows)) == [(0, '[]', None)]
+        if silent and not listed:
+            tick('预览群2')
+            tick('预览群', group=False)
+            client.draft.assert_called_once()
+            tick('正常群')
+            assert client.draft.call_count == 2
+            assert bot.sender.send.call_count == int(score >= 0.1)
+
     @pytest.mark.parametrize('setting,is_group,should_generate', [
         (None, True, False), ('0', True, False), ('1', True, True), ('0', False, True),
     ])
