@@ -31,7 +31,7 @@ from src.reply import pipeline_log
 from src.reply.send_confirmation import send_context
 from src.session.global_store import ChatState, GlobalStore
 from wechat_reader.capture_lease import exclusive_capture
-from src.utils.chat_utils import _chat_names_match, _normalize_chat_name
+from src.utils.chat_utils import _chat_name_key, _chat_names_match, _normalize_chat_name
 from src.utils.debug_logger import DebugLogger
 
 
@@ -44,6 +44,7 @@ class _ReplyBatch:
     unread: list[ChatMessage]
     targets: list[ChatMessage]
     reference: TitleReference | None
+    draft_only: bool
 
     @property
     def target(self) -> tuple[str, bool]:
@@ -82,6 +83,10 @@ class WeChatBot:
         self.global_store = GlobalStore()
         self.policy = ReplyPolicy(require_at_in_group=False)
         self.group_reply_enabled = os.environ.get("WECHAT_GROUP_REPLY_ENABLED", "0") == "1"
+        self.draft_only_groups = {_chat_name_key(name) for name in
+                                  os.environ.get("WECHAT_DRAFT_ONLY_GROUPS", "").split(",") if name.strip()}
+        if self.draft_only_groups:
+            self.logger.info("仅生成群聊已启用，JEV 发送阈值 1.0，禁止发送：%s", sorted(self.draft_only_groups))
 
         # 启动时自动同步 knowledge_source.md → JSON / wiki
         try:
@@ -215,7 +220,8 @@ class WeChatBot:
                 reply_log.confirm_pending(self.logger, chat_name, result, new_self)
 
             self._log_session(tick_id, chat_name, messages, unreplied, state)
-            targets = self._reply_targets(tick_id, result, chat_name, state, unreplied)
+            draft_only = result.is_group and _chat_name_key(result.chat_name) in self.draft_only_groups
+            targets = self._reply_targets(tick_id, result, chat_name, state, unreplied, draft_only)
             if not targets:
                 return
 
@@ -223,16 +229,25 @@ class WeChatBot:
             batch = _ReplyBatch(
                 tick_id=tick_id, chat_name=chat_name, frame=result,
                 history=history if isinstance(history, list) else [],
-                unread=unreplied, targets=targets, reference=title_reference(result),
+                unread=unreplied, targets=targets, reference=title_reference(result), draft_only=draft_only,
             )
             if self._waiting_for_title(batch, new_self):
                 return
-            replies, trace = self._generate_replies(batch)
-            results = [dict(text=reply, status="not_attempted") for reply in replies]
+            replies, trace, send_policy = self._generate_replies(batch)
+            results = [] if draft_only else [dict(text=reply, status="not_attempted") for reply in replies]
             row_id = reply_log.record_generation(
                 self.logger, session_id=self.session_id, tick_id=tick_id, chat_name=chat_name,
                 frame=result, history=batch.history, unread=unreplied, generator=self.generator, results=results,
             )
+            if draft_only and replies:
+                reason = "群聊仅生成，不发送"
+                if send_policy["below_threshold"]:
+                    reason += f"（JEV {send_policy['score']:.5f} 低于发送阈值 {send_policy['threshold']}）"
+                self.logger.log_decision(tick_id, should_reply=False, reason=reason,
+                                         latest_text=unreplied[-1].text, reply_text=" | ".join(replies))
+                self.debug_logger.log_action("none", action_input="", success=True)
+                self._finish_batch(batch, [])
+                return
             self.logger.log_decision(
                 tick_id, should_reply=True,
                 reason=f"触发回复条件 (未读 {len(unreplied)} 条，需回复 {len(targets)} 条，生成 {len(replies)} 条回复)",
@@ -410,7 +425,7 @@ class WeChatBot:
         )
 
     def _reply_targets(self, tick_id: int, result: PerceptionResult, chat_name: str,
-                       state: ChatState, unreplied: list[ChatMessage]) -> list[ChatMessage]:
+                       state: ChatState, unreplied: list[ChatMessage], draft_only: bool) -> list[ChatMessage]:
         raw_chat_name = result.chat_name
         is_group = result.is_group
         if is_group and not self.group_reply_enabled:
@@ -460,7 +475,7 @@ class WeChatBot:
             self.debug_logger.log_action("none", action_input="", success=False, error=skip_reason)
             return []
 
-        if self.sender.silent_mode and not self.sender.in_silent_whitelist(chat_name):
+        if self.sender.silent_mode and not draft_only and not self.sender.in_silent_whitelist(chat_name):
             reason = error = f"静默模式非白名单，跳过 LLM: {chat_name}"
         elif chat_name in {_normalize_chat_name(c) for c in self.no_reply_chats}:
             reason = f"当前聊天 '{chat_name}' 在免回复列表中"
@@ -496,7 +511,7 @@ class WeChatBot:
         self._target_retries.pop(batch.target)
         return False
 
-    def _generate_replies(self, batch: _ReplyBatch) -> tuple[list[str], dict]:
+    def _generate_replies(self, batch: _ReplyBatch) -> tuple[list[str], dict, dict]:
         tick_id = batch.tick_id
         is_group = batch.frame.is_group
         started = time.monotonic()
@@ -516,6 +531,14 @@ class WeChatBot:
                 raw_response=self.generator.last_raw_response,
                 exposure_block=self.generator.last_exposure_block,
             )
+            send_policy = {}
+            if batch.draft_only:
+                score = next((step.get("score") for step in reversed(self.generator.last_generation_trace)
+                              if step.get("type") == "reply_review"), None)
+                threshold = 1.0
+                send_policy = dict(draft_only=True, threshold=threshold, score=score,
+                                   below_threshold=score < threshold if score is not None else None)
+                record.result["send_policy"] = send_policy
         elapsed_ms = (time.monotonic() - started) * 1000
         if self.debug_logger.current is not None:
             self.debug_logger.log_reply_generation(
@@ -526,7 +549,7 @@ class WeChatBot:
             )
         self.debug_logger.log_bot_decision(
             chat_name=batch.chat_name, new_messages_count=len(batch.unread),
-            should_reply=True, reply_target=batch.unread[-1].text, reply_text=" | ".join(replies),
+            should_reply=not batch.draft_only, reply_target=batch.unread[-1].text, reply_text=" | ".join(replies),
         )
         if self.replay_archive is not None:
             try:
@@ -545,7 +568,7 @@ class WeChatBot:
                 raise DecisionPointCutoff("生产回放决策点归档失败，已安全停止") from e
 
         self.logger.info(f"[Perf][Tick] LLM generate total={elapsed_ms:.0f}ms replies={len(replies)}")
-        return replies, trace
+        return replies, trace, send_policy
 
     def _handle_empty_reply(self, batch: _ReplyBatch) -> None:
         count = len(batch.unread)
