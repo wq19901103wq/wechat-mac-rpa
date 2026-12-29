@@ -94,7 +94,17 @@
 3. 并行试验后，按登记规则把剩余预算分给有新假设且有证据支持的方向。保留原始分数，关注分组退化和验证成本。样本少时只把排名用于分配试验机会。复查前锁定唯一方案，没达到条件就记录跳过，不补做更有利的对比。
 4. 从「Agent 进度」查看当前任务和每个方向的历史，从「自动化实验」核对假设、反馈、去留原因与逐题过程。验收自主性时核对后续任务收到的实测证据和据此做出的决定。仅提交一次提案的方向标明实际进度。按次启动的研究在授权轮次结束时停止。
 
-设计参考 [RD-Agent 的研究循环](https://github.com/microsoft/RD-Agent/blob/main/rdagent/components/workflow/rd_loop.py)、[GEPA 的分场景候选选择](https://github.com/gepa-ai/gepa)、[autoresearch 的固定评测](https://github.com/karpathy/autoresearch/blob/master/program.md)和 [Anthropic 的按需分工](https://www.anthropic.com/research/multi-agent-research-system)。
+#### 方向、预算与经验
+
+在「Agent 进度」里，当前任务按实际会话显示。研究方向按实验记录显示，跨任务保留假设、实际改动、逐轮成绩、未执行原因和最终决定。展开方向可追到各次回执和逐题记录。名额按新选题次数计，复用、重试和留给复查的额度分列。任务交回、实验成功和上线采用分别记录。
+
+- **独立执行与核对。** 主流程固定题单、基线、评测器、可改范围和调用上限。作者提交假设和可执行改动。独立审查对照两者，指出重合的机制和实现偏差。保存判断依据。先处理重复和偏差，再分配名额。评分由固定执行器根据原始返回计算。假设偏离、没有改善和调用失败分别记录。
+- **把预算用在不同问题上。** 先保留复查额度，再按完整开发对照的净收益、改对与改错、分组表现及重试情况安排追加。只在登记范围内分配，未用完的额度可退回。相同改动不重复计分。开发阶段的探索机会与进入复查的条件分别冻结。旧研究仍按登记时的规则复算。
+- **跨批接续。** 研究记录保留原始任务和失败。后续作者收到经复核的开发经验、来源和已试改动，也能看到哪些假设没有真正测到。核验明细和未执行题面不进入作者材料。研究按已授权批次进行，主 Agent 负责按回执推进和解释分歧。
+
+机制参考 [Outerloop](https://outerloop.science/) 的独立测量、[AIM](https://imhgchoi.github.io/agentic-idea-manager/) 的想法管理和预算分配、[EvoScientist](https://github.com/EvoScientist/EvoScientist) 的经验复用。使用既有调度和本机评测入口。
+
+早期设计参考 [RD-Agent 的研究循环](https://github.com/microsoft/RD-Agent/blob/main/rdagent/components/workflow/rd_loop.py)、[GEPA 的分场景候选选择](https://github.com/gepa-ai/gepa)、[autoresearch 的固定评测](https://github.com/karpathy/autoresearch/blob/master/program.md)和 [Anthropic 的按需分工](https://www.anthropic.com/research/multi-agent-research-system)。
 
 <a id="pilot-acceptance"></a>
 ### 开发试点验收
