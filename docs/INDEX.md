@@ -41,6 +41,7 @@
 | 某题慢、如何查 profile、成功评分多少、提速多少 | [结果与日志](03-guides/RPA_OFFLINE_EXPERIMENTS.md#results) |
 | Judge 开发题数与群私分布，训练、开发和正式题集，Gen / Judge 版本 | [实例指针与 Data 用途清单](03-guides/RPA_OFFLINE_EXPERIMENTS.md#current-experiment-data) |
 | 新一轮选题前，查以前做过什么、结果如何、为何采用或淘汰 | [查历史迭代记录](#iteration-history) |
+| 怎样排查中间日志、复现异常、解释回复为什么变化 | [逐题对账与迭代记录](03-guides/RPA_OFFLINE_EXPERIMENTS.md#stage-audit) |
 | Judge 怎样定位错判、做同批回复对照、记结论和采用决定 | [Judge SOP](03-guides/RPA_OFFLINE_EXPERIMENTS.md#judge-sop) |
 | C0 怎样冻结 Judge、做生成 A/B、记录结果 | [Gen SOP](03-guides/RPA_OFFLINE_EXPERIMENTS.md#gen-sop) |
 | 小范围预览发现错误，如何判断与本轮改动的关系 | [逐题对照与归因](03-guides/RPA_OFFLINE_EXPERIMENTS.md#pilot-preview) |
