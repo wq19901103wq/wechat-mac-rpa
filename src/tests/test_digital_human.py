@@ -284,6 +284,23 @@ def test_image_context_preserves_uncertain_recognition_and_quotes(message_type):
 
 
 @pytest.mark.parametrize('is_group', [False, True])
+@pytest.mark.parametrize('kind,label,content', [
+    ('file', '文件', 'notes.txt'), ('voice', '语音', '5秒'), ('emoji', '表情', '[微笑]')])
+def test_recorded_media_before_new_text_reaches_draft(endpoint, is_group, kind, label, content):
+    earlier = message(message_type=kind, text=content, quoted_text='上一句')
+    target = message(text='收到了吗', observed_at=150)
+    generator = DigitalHumanReplyGenerator(endpoint, 'test')
+    try:
+        assert generator.generate([target], [earlier, target], is_group=is_group) == ['synthetic draft']
+        context = json.loads(generator.last_user_prompt)['context']
+        assert [row['text'] for row in context] == [f'「引用：上一句」\n[{label}]\n{content}', target.text]
+        assert [row['time_basis'] for row in context] == ['recorded', 'first_observed']
+        assert not generator.last_generation_failed
+    finally:
+        generator.close()
+
+
+@pytest.mark.parametrize('is_group', [False, True])
 def test_bot_adapter_generates_with_media_and_quoted_reply(endpoint, is_group):
     media = message(text='', message_type='image', observed_at=150)
     target = message(text='明天带给你', quoted_text='这个给我留着', observed_at=151)
