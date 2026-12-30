@@ -105,6 +105,7 @@ def main():
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     runtime = None
     ledger = None
+    snapshot = None
     lookup = None
     judges = {}
     pool = ThreadPoolExecutor(max_workers=2)
@@ -166,7 +167,13 @@ def main():
                 mapping = ledger.mapping if ledger is not None else args.source_chat_ids
                 for local, raw in (mapping or {}).items():
                     aliases.setdefault(raw, []).append(local)
-                runtime.generator.pipeline.bind_sources(database=args.sent_replies_history_db,
+                database = args.sent_replies_history_db
+                if "online_snapshot" in runtime.binding:
+                    from snapshot_history import SnapshotHistory
+                    snapshot = SnapshotHistory(runtime.inputs.sources.directory / "search.sqlite",
+                                               database, runtime.binding["online_snapshot"]["source_id"])
+                    database = snapshot.path
+                runtime.generator.pipeline.bind_sources(database=database,
                     aliases=aliases, sent_index=runtime.inputs._sent_reply_index)
                 if wiki_config:
                     from legacy_wiki import LegacyWiki
@@ -235,6 +242,8 @@ def main():
                                           dict(request=request, binding=runtime.binding)) as record, \
                         pipeline_log.capture_native(), redirect_stdout(sys.stderr):
                     if request["operation"] == "draft":
+                        if snapshot is not None:
+                            snapshot.refresh()
                         if ledger is not None:
                             evidence = ledger.read()
                             if evidence:
@@ -377,6 +386,8 @@ def main():
         return 1
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
+        if snapshot is not None:
+            snapshot.close()
         if runtime is not None:
             with redirect_stdout(sys.stderr):
                 runtime.close()
