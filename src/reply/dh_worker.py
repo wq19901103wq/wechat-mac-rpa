@@ -173,15 +173,18 @@ def main():
                     snapshot = SnapshotHistory(runtime.inputs.sources.directory / "search.sqlite",
                                                database, runtime.binding["online_snapshot"]["source_id"])
                     database = snapshot.path
-                runtime.generator.pipeline.bind_sources(database=database,
-                    aliases=aliases, sent_index=runtime.inputs._sent_reply_index)
+                providers = {}
                 if wiki_config:
                     from legacy_wiki import LegacyWiki
                     background = runtime.generator.pipeline.background
                     legacy_wiki = LegacyWiki(background.library, **wiki_config)
                     background.library = legacy_wiki
+                    if "peer_profiles" in legacy_wiki.binding:
+                        providers["peer_lookup"] = legacy_wiki.peer_context
                     runtime.binding = dict(runtime.binding, legacy_wiki=legacy_wiki.binding)
                     logging.info("旧 Wiki 已载入，页数=%s", legacy_wiki.binding["pages"])
+                runtime.generator.pipeline.bind_sources(database=database,
+                    aliases=aliases, sent_index=runtime.inputs._sent_reply_index, **providers)
             elif args.online_lookup is not None:
                 if wiki_config:
                     logging.warning("当前生成器无绑定回复流水线，未加载 legacy_wiki")
