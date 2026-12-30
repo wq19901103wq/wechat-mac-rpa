@@ -852,11 +852,14 @@ def test_bound_worker_merges_legacy_wiki_for_observed_chats(worker_repository, t
     instance.mkdir(parents=True)
     (instance / "pointers.json").write_text(json.dumps(dict(production_gen="g-test")))
     wiki = tmp_path / "groups.json"
-    wiki.write_text(json.dumps({"_chats_local": dict(name="example", known_at=150, records=[
+    wiki.write_text(json.dumps({"_chats_local": dict(name="example", known_at=150, peers={
+        "p1": dict(names=["南南", "小南", "小白"], cards=[dict(text="同事", source="profile")]),
+        "p2": dict(names=["小白", "南南的朋友"], cards=[dict(text="校友", source="school")])}, records=[
         dict(terms=["小南", "南南"], text="小南也叫南南", source="old.md:3"),
         dict(terms=["别的事"], text="无关记录", source="old.md:8"),
         dict(terms=["长记录"], text="甲" * 16000, source="old.md:9")]),
-        "friend": dict(name="小北", chat_type="private", known_at=180, records=[
+        "friend": dict(name="小北", chat_type="private", known_at=180,
+                       peers={"friend": dict(names=["小北"], cards=[dict(text="熟人", source="pair")])}, records=[
             dict(terms=["小北", "北北", "B"], text="以前接过这个梗", source="people.md:6",
                  match="name", origin="合并人物页")])}))
     root = tmp_path / "wiki"
@@ -881,7 +884,7 @@ class DraftRuntime(DraftRuntime):
         from types import SimpleNamespace
         self.inputs._sent_reply_index = None
         self.binding.update(reply_pipeline=dict(schema=1))
-        self.generator.pipeline = SimpleNamespace(bind_sources=lambda **kw: None,
+        self.generator.pipeline = SimpleNamespace(bind_sources=lambda **kw: setattr(self, 'lookup', kw.get('peer_lookup')),
             guard=SimpleNamespace(warm=lambda:None), background=SimpleNamespace(library=Library()))
 
     def draft(self, request):
@@ -893,7 +896,7 @@ class DraftRuntime(DraftRuntime):
                 project_result=lambda item: item["card"], recover_prior_people=True)
         return dict(request_id=request["request_id"], binding=self.binding, draft_only=True, sent=False,
             replies=["ok"], status="draft", pipeline=dict(decision="allow", stage="pointwise"),
-            materials=lookup(3), first=lookup(1))
+            materials=lookup(3), first=lookup(1), peer=self.lookup(case, last["text"]) if self.lookup else None)
 ''')
     lookup = dict(legacy_wiki=dict(directory=str(root), known_at=160, room_notes=str(wiki)))
     gen = DigitalHumanReplyGenerator(worker_repository, "test", timeout=10, online_lookup=lookup)
@@ -937,6 +940,15 @@ class DraftRuntime(DraftRuntime):
             assert first("北北 接话", **{**private, **change}) != merged
         assert first("b", **private) != merged
         assert first("北北方", **private) != merged
+        assert query("南南")["peer"] == query("小南")["peer"] == dict(
+            status="hit", account="p1", cards=[dict(text="同事", source="profile")])
+        assert query("小白")["peer"]["status"] == "ambiguous"
+        assert query("南南的朋友")["peer"]["account"] == "p2"
+        assert query("南南是谁")["peer"]["status"] == "unknown_speaker"
+        assert query("新昵称", **private)["peer"]["account"] == "friend"
+        for other in (query("南南", name="other"), query("南南", room="other"),
+                      query("南南", at=159), query("小北", **private, at=179), query("南南", group=False)):
+            assert not other["peer"].get("cards")
     finally:
         gen.close()
 

@@ -61,14 +61,44 @@ class LegacyWiki:
             raise ValueError("旧 Wiki 目录下没有正式页面")
         self.binding = dict(sha256=digest.hexdigest(), pages=counts, empty=empty,
                             room_notes=sum(len(r["records"]) for r in self.rooms.values()))
+        profiles = sum(len(r.get("peers", {})) for r in self.rooms.values())
+        if profiles:
+            self.binding["peer_profiles"] = profiles
 
     def __getattr__(self, name):
         return getattr(self.library, name)
 
-    def _notes(self, case, query):
+    def _room(self, case):
         room = self.rooms.get(self.room_id)
         if (not room or case["chat_type"] != room.get("chat_type", "group") or case["chat_name"] != room["name"]
                 or case["input_cutoff"]["timestamp"] < room["known_at"]):
+            return None
+        return room
+
+    def peer_context(self, case, sender):
+        room = self._room(case)
+        if not room or case.get("input_kind") != "observed" or case["input_cutoff"]["timestamp"] < self.known_at:
+            return dict(status="outside_scope")
+        peers = room.get("peers", {})
+        source = case.get("source_chat_id", "")
+        linked = room.get("source_chat_id")
+        if linked and source and not source.startswith("observed-") and source != linked:
+            return dict(status="outside_scope")
+        if case["chat_type"] == "private":
+            account = linked or source
+            if account not in peers:
+                return dict(status="unknown_speaker")
+        else:
+            matches = [key for key, row in peers.items() if sender in row["names"]]
+            if len(matches) != 1:
+                return dict(status="ambiguous" if matches else "unknown_speaker")
+            account = matches[0]
+        cards = peers[account]["cards"]
+        return dict(status="hit" if cards else "empty", account=account, cards=cards)
+
+    def _notes(self, case, query):
+        room = self._room(case)
+        if not room:
             return []
         phrase = _key(query)
         names = set(query.split()) | {query.strip()}
