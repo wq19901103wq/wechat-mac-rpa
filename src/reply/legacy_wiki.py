@@ -67,15 +67,20 @@ class LegacyWiki:
 
     def _notes(self, case, query):
         room = self.rooms.get(self.room_id)
-        if (not room or case["chat_type"] != "group" or case["chat_name"] != room["name"]
+        if (not room or case["chat_type"] != room.get("chat_type", "group") or case["chat_name"] != room["name"]
                 or case["input_cutoff"]["timestamp"] < room["known_at"]):
             return []
+        phrase = _key(query)
+        names = set(query.split()) | {query.strip()}
         hits = []
         for row in room["records"]:
-            terms = [_key(t) for t in row["terms"]]
-            score = max((len(t) for t in terms if t == query or (len(t) > 1 and t in query)), default=0)
+            if row.get("match") == "name":
+                score = max((len(t) for t in row["terms"] if t in names), default=0)
+            else:
+                terms = [_key(t) for t in row["terms"]]
+                score = max((len(t) for t in terms if t == phrase or (len(t) > 1 and t in phrase)), default=0)
             if score:
-                hits.append((score, dict(origin="旧群 Wiki", text=row["text"], source=row["source"])))
+                hits.append((score, dict(origin=row.get("origin", "旧群 Wiki"), text=row["text"], source=row["source"])))
         return [card for _, card in sorted(hits, key=lambda hit: -hit[0])]
 
     def _pages(self, case, query):
@@ -123,7 +128,7 @@ class LegacyWiki:
         if (not self.room_id or case.get("input_kind") != "observed"
                 or case["input_cutoff"]["timestamp"] < self.known_at):
             return result
-        hits = self._notes(case, _key(query)) or self._pages(case, query)
+        hits = self._notes(case, query) or self._pages(case, query)
         if not hits:
             return result
         local = []

@@ -855,7 +855,10 @@ def test_bound_worker_merges_legacy_wiki_for_observed_chats(worker_repository, t
     wiki.write_text(json.dumps({"_chats_local": dict(name="example", known_at=150, records=[
         dict(terms=["小南", "南南"], text="小南也叫南南", source="old.md:3"),
         dict(terms=["别的事"], text="无关记录", source="old.md:8"),
-        dict(terms=["长记录"], text="甲" * 16000, source="old.md:9")])}))
+        dict(terms=["长记录"], text="甲" * 16000, source="old.md:9")]),
+        "friend": dict(name="小北", chat_type="private", known_at=180, records=[
+            dict(terms=["小北", "北北", "B"], text="以前接过这个梗", source="people.md:6",
+                 match="name", origin="合并人物页")])}))
     root = tmp_path / "wiki"
     for folder in ("users", "groups", "topics", "prompts"):
         (root / folder).mkdir(parents=True)
@@ -903,7 +906,7 @@ class DraftRuntime(DraftRuntime):
         result = query()
         binding = result["binding"]["legacy_wiki"]
         assert binding["pages"] == {"groups": 3, "users": 1, "topics": 1} and binding["empty"] == 1
-        assert binding["room_notes"] == 3 and len(binding["sha256"]) == 64
+        assert binding["room_notes"] == 4 and len(binding["sha256"]) == 64
         card, base = result["materials"]["results"]
         assert card["text"] == "小南也叫南南" and card["source"] == "old.md:3"
         assert base == {"text": "base"} and result["materials"]["matched_facts"] == 2
@@ -918,7 +921,7 @@ class DraftRuntime(DraftRuntime):
 
         assert "阿圆现称乙" in first("阿圆")["text"]
         assert "阿圆也叫丙" in first("阿圆", name="另一群", room="elsewhere")["text"]
-        person = first("小北 别名", name="小北", room="friend", group=False)
+        person = first("小北 别名", name="小北", room="other", group=False)
         assert "北北" in person["text"] and person["source"] == "users/person.md:3"
         assert first("小北是谁") == person
         assert first("空白群") == base
@@ -926,6 +929,14 @@ class DraftRuntime(DraftRuntime):
         assert "小北 @ 另一群" in topic["text"] and "竹筒饭" in topic["text"]
         assert first("竹筒饭") == topic
         assert first("竹筒饭", at=159) == first("生成记录") == first("备份记录") == base
+        private = dict(name="小北", room="friend", group=False)
+        merged = first("北北 接话", **private)
+        assert merged == dict(origin="合并人物页", text="以前接过这个梗", source="people.md:6")
+        assert first("小北", **private) == first("B 以前的称呼", **private) == merged
+        for change in (dict(group=True), dict(name="另一个人"), dict(room="other"), dict(at=179)):
+            assert first("北北 接话", **{**private, **change}) != merged
+        assert first("b", **private) != merged
+        assert first("北北方", **private) != merged
     finally:
         gen.close()
 
