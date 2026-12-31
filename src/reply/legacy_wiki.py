@@ -75,7 +75,7 @@ class LegacyWiki:
             return None
         return room
 
-    def peer_context(self, case, sender):
+    def peer_context(self, case, sender, *, scene=False):
         room = self._room(case)
         if not room or case.get("input_kind") != "observed" or case["input_cutoff"]["timestamp"] < self.known_at:
             return dict(status="outside_scope")
@@ -93,6 +93,10 @@ class LegacyWiki:
             if len(matches) != 1:
                 return dict(status="ambiguous" if matches else "unknown_speaker")
             account = matches[0]
+        if scene:
+            if "profile" not in peers[account]:
+                return dict(status="missing_profile", account=account, errors=["人物索引缺少按场景取用的资料"])
+            return dict(status="hit", account=account, profile=peers[account]["profile"])
         cards = peers[account]["cards"]
         return dict(status="hit" if cards else "empty", account=account, cards=cards)
 
